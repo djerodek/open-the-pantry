@@ -156,6 +156,11 @@ let pinnedScrollY = null;
 function pinPage() {
   if (pinnedScrollY !== null) return;
   pinnedScrollY = window.scrollY;
+  // A fixed body takes the page's scrollbar away; where scrollbars take
+  // room (a desktop with classic scrollbars), padding in its place keeps
+  // the page from shifting sideways (DeepSeek review of 0245).
+  const bar = window.innerWidth - document.documentElement.clientWidth;
+  if (bar > 0) document.body.style.paddingRight = `${bar}px`;
   document.body.style.top = `-${pinnedScrollY}px`;
   document.documentElement.classList.add("modal-open");
 }
@@ -165,6 +170,7 @@ function unpinPage() {
   pinnedScrollY = null;
   document.documentElement.classList.remove("modal-open");
   document.body.style.top = "";
+  document.body.style.paddingRight = "";
   window.scrollTo(0, y);
 }
 
@@ -3540,7 +3546,10 @@ function shareActionButtons(recipe, onDone) {
       type: "button", text: tx("Copy as text"),
       onclick: async () => {
         onDone();
-        try { await window.OTP_SHARE.copyText(window.OTP_SHARE.recipeText(await fullRecipe(recipe))); announce(tx("Recipe copied as text.")); }
+        // A failed load says so, not "could not copy" (DeepSeek review of 0245).
+        let full;
+        try { full = await fullRecipe(recipe); } catch { announceError(tx("Could not load recipe.")); return; }
+        try { await window.OTP_SHARE.copyText(window.OTP_SHARE.recipeText(full)); announce(tx("Recipe copied as text.")); }
         catch { announceError(tx("Could not copy to clipboard.")); }
       },
     }),

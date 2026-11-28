@@ -1486,6 +1486,21 @@ def test_no_print_in_an_ios_home_screen_app(server, api, page):
         pg.click(f".recipe-card:has-text('{r['title']}') .card-share-btn")
         items = pg.locator("#share-sheet-actions button").all_inner_texts()
         assert "Print" not in items and "Download PDF" in items
+        # An iPad asking for desktop sites (iPadOS 13+): a Mac with a touch
+        # screen in a standalone window; a Mac's own web app still prints.
+        # DeepSeek review of 0244.
+        for touch, has_print in ((5, False), (0, True)):
+            q = page()
+            q.context.add_init_script(
+                "Object.defineProperty(navigator, 'platform', { value: 'MacIntel' });"
+                f"Object.defineProperty(navigator, 'maxTouchPoints', {{ value: {touch} }});"
+                "const mm = window.matchMedia.bind(window);"
+                "window.matchMedia = (q) => q === '(display-mode: standalone)'"
+                " ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : mm(q);")
+            q.page.goto(f"{server['picker_url']}/#recipe-{r['id']}")
+            q.page.wait_for_selector("#reader-overlay:not([hidden]) #reader-share")
+            q.page.click("#reader-share")
+            assert ("Print" in q.page.locator("#reader-share-menu button").all_inner_texts()) is has_print, touch
     finally:
         api.put("/api/picker/settings", json={"enabled": False})
 
@@ -1548,3 +1563,14 @@ def test_the_page_stays_put_behind_a_dialog(server, api, page):
     pg.wait_for_selector("#add-recipe-modal", state="hidden")
     assert pg.evaluate("getComputedStyle(document.body).position") == "static"
     assert pg.evaluate("window.scrollY") == 600
+    # Classic scrollbars (DeepSeek review of 0245): padding takes the
+    # scrollbar's place so the page doesn't shift sideways. Headless
+    # Chromium's scrollbars take no room, so one 17px wide is simulated.
+    pg.evaluate("Object.defineProperty(document.documentElement, 'clientWidth',"
+                " { configurable: true, get: () => window.innerWidth - 17 }); null")
+    pg.click("#add-recipe-fab")
+    pg.wait_for_selector("#add-recipe-modal:not([hidden])")
+    assert pg.evaluate("document.body.style.paddingRight") == "17px"
+    pg.keyboard.press("Escape")
+    pg.wait_for_selector("#add-recipe-modal", state="hidden")
+    assert pg.evaluate("document.body.style.paddingRight") == ""

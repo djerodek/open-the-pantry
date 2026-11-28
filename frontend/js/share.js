@@ -11,8 +11,14 @@
 
   // A web app opened from an iPhone's or iPad's Home Screen. window.print()
   // does nothing there (iOS), so neither app offers Print in it (owner,
-  // 2026-11-28). navigator.standalone exists only on iOS.
-  const iosHomeScreen = navigator.standalone === true;
+  // 2026-11-28). navigator.standalone is iOS's own flag. An iPad asking for
+  // desktop sites (iPadOS 13+) passes for a Mac, so it is also recognised
+  // as a standalone window on a Mac-like platform with a touch screen; a
+  // Mac's own installed web app (no touch) and Android's still print
+  // (DeepSeek review of 0244).
+  const iosHomeScreen = navigator.standalone === true
+    || (window.matchMedia("(display-mode: standalone)").matches
+        && /^Mac/.test(navigator.platform || "") && navigator.maxTouchPoints > 1);
 
   // The main app gives ingredients as objects and steps as {text}; the
   // picker gives both as the lines shown.

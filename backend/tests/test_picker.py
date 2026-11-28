@@ -873,7 +873,7 @@ def test_picker_shares_the_main_apps_exports(client, picker_client, pk):
             here = c.get(f"/api/picker/recipes/{rid}/export.{kind}")
             assert here.status_code == 200 and here.headers["content-type"].startswith(media), kind
             assert here.headers["content-disposition"] == mine.headers["content-disposition"], kind
-            if kind != "pdf":
+            if kind != "pdf":   # two PDFs differ by their creation time in the metadata
                 assert here.content == mine.content, kind
             for drink in ("r4", "r5"):
                 assert c.get(f"/api/picker/recipes/{pk['ids'][drink]}/export.{kind}").status_code == 404
