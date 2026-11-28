@@ -468,3 +468,27 @@ def _attachment_disposition(title: str, ext: str) -> str:
     utf8_name = re.sub(r"[\\/:*?\"<>|\r\n]+", "_", base.replace(" ", "_")) or "recipe"
     return (f'attachment; filename="{ascii_name}.{ext}"; '
             f"filename*=UTF-8''{quote(utf8_name + '.' + ext, safe='')}")
+
+
+def recipe_export_response(recipe, kind: str, include_notes: bool = False):
+    """One recipe as a download: "pdf", "html" or "json" (schema.org), for
+    Share -> Download … in the main app and in What to eat?. The photo is
+    never in the PDF (a fixed choice, unlike include_notes); a .json has
+    nowhere to put one."""
+    import json
+    from fastapi.responses import Response
+    from ..export import render_recipe_html, render_recipe_pdf
+    from .. import interchange
+    if kind == "json":
+        body = json.dumps(interchange.recipe_to_jsonld(recipe), ensure_ascii=False, indent=1)
+        media = "application/ld+json"
+    else:
+        abs_image = safe_join(UPLOADS_DIR, recipe.image_path) if recipe.image_path else None
+        if kind == "pdf":
+            body = render_recipe_pdf(recipe, abs_image, include_notes=include_notes, include_image=False)
+            media = "application/pdf"
+        else:
+            body = render_recipe_html(recipe, abs_image, include_notes=include_notes)
+            media = "text/html"
+    return Response(content=body, media_type=media,
+                    headers={"Content-Disposition": _attachment_disposition(recipe.title, kind)})

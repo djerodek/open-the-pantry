@@ -167,6 +167,13 @@ def test_what_to_eat_page(server, api, page, library, lang, scheme):
         pg.goto(f"{server['picker_url']}/#recipe-{library['soup']['id']}")
         pg.wait_for_selector("#reader-overlay:not([hidden]) #reader-title")
         s.scan("recipe")
+        # Share (2026-11-28): its menu, then the image sheet, each on its own.
+        pg.click("#reader-share")
+        s.scan("share menu", within="#reader-share-wrap")
+        pg.click("#reader-share-menu button >> nth=4")        # Image (JPG)
+        pg.wait_for_selector("#image-sheet-preview img")
+        s.scan("recipe image", within=".image-sheet")
+        pg.keyboard.press("Escape")
         # The main page's top bar on a phone: What to eat? in the charts' menu (0233).
         pg.goto(server["url"])
         wait_until(pg, "document.querySelector('#topbar-ref')?.classList.contains('is-merged')")

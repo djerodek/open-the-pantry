@@ -1415,3 +1415,75 @@ def test_quick_reference_search(server, page):
     fr.fill("#reference-search", "160°F")
     wait_until(fr, "/résultats/.test(document.querySelector('#reference-found').textContent)")
     assert fr.is_visible("#reference-body .ref-block[data-title='Porc']")
+
+
+def test_picker_share_menu(server, api, page):
+    """Owner, 2026-11-28: What to eat?'s recipe view has the main app's share
+    options (Print, Download PDF/HTML/JSON, Image (JPG), Copy as text), not
+    Email PDF. Over plain http, Copy as text uses the copy command."""
+    r = add_recipe(api, f"Picker share {uuid.uuid4().hex[:6]}", tags=[{"name": "Dinner", "category": "meal_type"}])
+    api.patch(f"/api/recipes/{r['id']}/notes", json={"notes": "A share note"})
+    assert api.put("/api/picker/settings", json={"enabled": True}).status_code == 200
+    try:
+        p = page()
+        pg = p.page
+        # As over plain http on the network (localhost counts as secure):
+        # no clipboard API; the copied text is kept.
+        p.context.add_init_script(
+            "Object.defineProperty(window, 'isSecureContext', { value: false });"
+            "window.__copied = [];"
+            "document.execCommand = (cmd) => { if (cmd === 'copy') window.__copied.push(document.activeElement.value);"
+            " return true; };")
+        pg.goto(f"{server['picker_url']}/#recipe-{r['id']}")
+        pg.wait_for_selector("#reader-overlay:not([hidden]) #reader-share")
+        pg.click("#reader-share")
+        items = pg.locator("#reader-share-menu button").all_inner_texts()
+        assert items == ["Print", "Download PDF", "Download HTML", "Download JSON (schema.org)",
+                         "Image (JPG)", "Copy as text"]
+        assert pg.evaluate("document.activeElement.textContent") == "Print"
+        pg.keyboard.press("Escape")                            # the menu closes, the recipe stays
+        assert pg.is_hidden("#reader-share-menu") and pg.is_visible("#reader")
+        # Download PDF (notes asked; the dialog is accepted): a .pdf, the page stays.
+        pg.click("#reader-share")
+        with pg.expect_download() as dl:
+            pg.click("#reader-share-menu button:has-text('Download PDF')")
+        assert dl.value.suggested_filename.endswith(".pdf")
+        # Copy as text
+        pg.click("#reader-share")
+        pg.click("#reader-share-menu button:has-text('Copy as text')")
+        wait_until(pg, "window.__copied.length === 1")
+        copied = pg.evaluate("window.__copied[0]")
+        assert copied.startswith(r["title"]) and "- 1 cup flour" in copied and "2. Bake 20 minutes." in copied
+        # Image (JPG): drawn, Download ready, notes offered; Escape closes it back to Share.
+        pg.click("#reader-share")
+        pg.click("#reader-share-menu button:has-text('Image (JPG)')")
+        pg.wait_for_selector("#image-sheet-preview img")
+        assert pg.is_enabled("#image-sheet-download") and pg.is_visible(".image-sheet-notes")
+        pg.keyboard.press("Escape")
+        assert pg.is_hidden("#image-sheet-overlay") and pg.is_visible("#reader")
+        assert pg.evaluate("document.activeElement.id") == "reader-share"
+    finally:
+        api.put("/api/picker/settings", json={"enabled": False})
+
+
+def test_no_print_in_an_ios_home_screen_app(server, api, page):
+    """Owner, 2026-11-28: window.print() does nothing in a Home Screen web
+    app on iOS (navigator.standalone), so neither app offers Print there."""
+    r = add_recipe(api, f"No print {uuid.uuid4().hex[:6]}", tags=[{"name": "Dinner", "category": "meal_type"}])
+    assert api.put("/api/picker/settings", json={"enabled": True}).status_code == 200
+    try:
+        p = page()
+        pg = p.page
+        p.context.add_init_script("Object.defineProperty(navigator, 'standalone', { value: true });")
+        pg.goto(f"{server['picker_url']}/#recipe-{r['id']}")
+        pg.wait_for_selector("#reader-overlay:not([hidden]) #reader-share")
+        pg.click("#reader-share")
+        items = pg.locator("#reader-share-menu button").all_inner_texts()
+        assert "Print" not in items and "Download PDF" in items
+        pg.goto(server["url"])
+        pg.wait_for_selector(f"text={r['title']}")
+        pg.click(f".recipe-card:has-text('{r['title']}') .card-share-btn")
+        items = pg.locator("#share-sheet-actions button").all_inner_texts()
+        assert "Print" not in items and "Download PDF" in items
+    finally:
+        api.put("/api/picker/settings", json={"enabled": False})

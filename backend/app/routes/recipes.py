@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session, selectinload
 from .. import models, schemas
 from ..database import get_db, SessionLocal, UPLOADS_DIR, TMP_DIR
 from ..ingestion.tagger import suggest_tags, explain_tags, meat_tag_names
-from ..export import render_recipe_html, render_recipe_pdf
 from ..backup import remove_upload_file
 from ..time_utils import available_time_buckets
 from .. import review
@@ -22,10 +21,9 @@ from .. import picker
 from .. import search
 from .. import seasons
 from .. import duplicates
-from .. import interchange
 from ..ml import service as learning
 from ..file_validation import safe_join
-from .common import _add_lines, _apply_tags, _attachment_disposition, _copy_upload, _demote_to_tmp, _get_or_create_tags, _ingredient_fields, _iso_utc, _logged_minutes, _promote_temp_file, _remove_photo, _split_keywords, _utc_now, refresh_user_keywords
+from .common import recipe_export_response, _add_lines, _apply_tags, _copy_upload, _demote_to_tmp, _get_or_create_tags, _ingredient_fields, _iso_utc, _logged_minutes, _promote_temp_file, _remove_photo, _split_keywords, _utc_now, refresh_user_keywords
 from fastapi import APIRouter
 from ..logging_setup import get_logger
 
@@ -1023,45 +1021,24 @@ def list_tags(db: Session = Depends(get_db)):
     return db.query(models.Tag).order_by(models.Tag.category, models.Tag.subgroup, models.Tag.name).all()
 
 
-@router.get("/api/recipes/{recipe_id}/export.pdf")
-def export_pdf(recipe_id: schemas.DbId, include_notes: bool = False, db: Session = Depends(get_db)):
+def _recipe_or_404(db: Session, recipe_id: int):
     recipe = db.get(models.Recipe, recipe_id)
     if not recipe:
         raise HTTPException(status_code=404, detail="Recipe not found")
-    abs_image = safe_join(UPLOADS_DIR, recipe.image_path) if recipe.image_path else None
-    # The showcase image is deliberately never included in the shared PDF --
-    # not a query param/user choice, unlike include_notes.
-    pdf_bytes = render_recipe_pdf(recipe, abs_image, include_notes=include_notes, include_image=False)
-    disposition = _attachment_disposition(recipe.title, "pdf")
-    return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers={"Content-Disposition": disposition},
-    )
+    return recipe
+
+
+@router.get("/api/recipes/{recipe_id}/export.pdf")
+def export_pdf(recipe_id: schemas.DbId, include_notes: bool = False, db: Session = Depends(get_db)):
+    return recipe_export_response(_recipe_or_404(db, recipe_id), "pdf", include_notes)
 
 
 @router.get("/api/recipes/{recipe_id}/export.html")
 def export_html(recipe_id: schemas.DbId, include_notes: bool = False, db: Session = Depends(get_db)):
-    recipe = db.get(models.Recipe, recipe_id)
-    if not recipe:
-        raise HTTPException(status_code=404, detail="Recipe not found")
-    abs_image = safe_join(UPLOADS_DIR, recipe.image_path) if recipe.image_path else None
-    html_str = render_recipe_html(recipe, abs_image, include_notes=include_notes)
-    disposition = _attachment_disposition(recipe.title, "html")
-    return Response(
-        content=html_str,
-        media_type="text/html",
-        headers={"Content-Disposition": disposition},
-    )
+    return recipe_export_response(_recipe_or_404(db, recipe_id), "html", include_notes)
 
 
 @router.get("/api/recipes/{recipe_id}/export.json")
 def export_json(recipe_id: schemas.DbId, db: Session = Depends(get_db)):
-    """One recipe as a schema.org Recipe .json (Share -> Download JSON).
-    Without its photo: a single .json file has nowhere to put it."""
-    recipe = db.get(models.Recipe, recipe_id)
-    if not recipe:
-        raise HTTPException(status_code=404, detail="Recipe not found")
-    body = json.dumps(interchange.recipe_to_jsonld(recipe), ensure_ascii=False, indent=1)
-    return Response(content=body, media_type="application/ld+json",
-                    headers={"Content-Disposition": _attachment_disposition(recipe.title, "json")})
+    """One recipe as a schema.org Recipe .json (Share -> Download JSON)."""
+    return recipe_export_response(_recipe_or_404(db, recipe_id), "json")

@@ -55,6 +55,7 @@ from .file_validation import safe_join
 from .language import LANGUAGES, recipe_language
 from .init_db import SEED_TAGS
 from .logging_setup import get_logger
+from .routes.common import recipe_export_response
 
 log = get_logger("picker")
 
@@ -541,11 +542,9 @@ def _web_link(value: Optional[str]) -> Optional[str]:
     return value if parts.scheme.lower() in ("http", "https") and parts.netloc else None
 
 
-@router.get("/api/picker/recipes/{recipe_id}")
-def picker_recipe(recipe_id: schemas.DbId, db: Session = Depends(get_db)):
-    """One pickable recipe, to read in the picker: what the main app's
-    recipe page shows, read-only. Cocktails are a 404 here as everywhere on
-    the picker, so this port shows nothing it couldn't pick."""
+def _pickable_recipe(db: Session, recipe_id: int):
+    """The recipe, if this port could pick it: cocktails are a 404 here as
+    everywhere on the picker, so this port shows nothing it couldn't pick."""
     is_drink = db.query(models.recipe_tags.c.recipe_id).filter(
         models.recipe_tags.c.recipe_id == recipe_id,
         models.recipe_tags.c.recipe_id.in_(_drink_recipe_ids())).first()
@@ -556,6 +555,14 @@ def picker_recipe(recipe_id: schemas.DbId, db: Session = Depends(get_db)):
         .filter(models.Recipe.id == recipe_id).first())
     if recipe is None:
         raise HTTPException(status_code=404, detail="Recipe not found")
+    return recipe
+
+
+@router.get("/api/picker/recipes/{recipe_id}")
+def picker_recipe(recipe_id: schemas.DbId, db: Session = Depends(get_db)):
+    """One pickable recipe, to read in the picker: what the main app's
+    recipe page shows, read-only."""
+    recipe = _pickable_recipe(db, recipe_id)
     out = _recipe_out(recipe)
     out.update({
         "source_url": _web_link(recipe.source_url),
@@ -576,6 +583,25 @@ def picker_recipe(recipe_id: schemas.DbId, db: Session = Depends(get_db)):
         "steps": [s.text for s in recipe.steps],
     })
     return out
+
+
+# Share -> Download PDF / HTML / JSON in the picker's recipe view (owner,
+# 2026-11-28): the main app's own exports, of a recipe this port can show.
+# Read-only, like everything here. Email PDF stays in the main app: it
+# sends from your email account, behind the settings password.
+@router.get("/api/picker/recipes/{recipe_id}/export.pdf")
+def picker_export_pdf(recipe_id: schemas.DbId, include_notes: bool = False, db: Session = Depends(get_db)):
+    return recipe_export_response(_pickable_recipe(db, recipe_id), "pdf", include_notes)
+
+
+@router.get("/api/picker/recipes/{recipe_id}/export.html")
+def picker_export_html(recipe_id: schemas.DbId, include_notes: bool = False, db: Session = Depends(get_db)):
+    return recipe_export_response(_pickable_recipe(db, recipe_id), "html", include_notes)
+
+
+@router.get("/api/picker/recipes/{recipe_id}/export.json")
+def picker_export_json(recipe_id: schemas.DbId, db: Session = Depends(get_db)):
+    return recipe_export_response(_pickable_recipe(db, recipe_id), "json")
 
 
 @router.get("/api/picker/status")
@@ -642,7 +668,8 @@ def create_app(middleware: list) -> FastAPI:
 
     # Shared with the main app: i18n.js (the language, the French catalog
     # and the tag labels); weights.js and amounts.js (scaling, Weights and
-    # Volumes in the reader). These three names only.
+    # Volumes in the reader); share.js (the recipe image, Copy as text).
+    # These four names only.
     def _main_js(name):
         path = os.path.join(MAIN_STATIC_DIR, "js", name)
         return FileResponse(path) if os.path.isfile(path) else _not_found()
@@ -658,6 +685,10 @@ def create_app(middleware: list) -> FastAPI:
     @a.get("/js/amounts.js")
     def amounts_js():
         return _main_js("amounts.js")
+
+    @a.get("/js/share.js")
+    def share_js():
+        return _main_js("share.js")
 
     @a.get("/uploads/{name}")
     def photo(name: str):

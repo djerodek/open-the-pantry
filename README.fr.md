@@ -200,15 +200,18 @@ n'ont pas pu être envoyés attendent la prochaine.
   garde 30 jours; **Vérification de la bibliothèque** liste les recettes
   incomplètes et les doublons probables.
 - **Partager** : imprimer, PDF, HTML, JSON, une image JPG, du texte, ou
-  envoyer le PDF par courriel.
+  envoyer le PDF par courriel. Imprimer n'est pas offert dans l'app ouverte
+  depuis l'écran d'accueil d'un iPhone, où iOS n'imprime pas : prenez le PDF
+  ou l'image.
 
 ### On mange quoi? (facultatif)
 
 Une petite page en lecture seule sur le port 8091 qui choisit une recette
 au hasard parmi vos choix. Activez-la dans Paramètres → On mange quoi?.
 **Elle n'a pas de connexion** : quiconque peut joindre le port peut lire
-toutes les recettes qu'elle peut choisir, notes comprises. Si le 8091 est
-pris, publiez un autre port (p. ex. `"9000:8091"`) et réglez
+toutes les recettes qu'elle peut choisir, notes comprises, et les
+télécharger depuis Partager (tout sauf l'envoi du PDF par courriel). Si le
+8091 est pris, publiez un autre port (p. ex. `"9000:8091"`) et réglez
 `RECIPE_APP_PICKER_PUBLIC_PORT: "9000"`; derrière un mandataire, réglez
 `RECIPE_APP_PICKER_PUBLIC_URL` et `RECIPE_APP_PUBLIC_URL`.
 

@@ -39,7 +39,8 @@ How it works:
   adds it. An authenticating proxy or a VPN is the better answer.
 - **What to eat?** (port 8091, off by default) has no login either, and
   `RECIPE_APP_API_KEY` doesn't cover it: anyone who can reach the port can
-  read every recipe it can pick, notes included. It is plain `http://` and
+  read every recipe it can pick, notes included, and download it (PDF, HTML,
+  JSON; Email PDF stays in the main app). It is plain `http://` and
   read-only.
 - **Other websites can't use the app through your browser.**
   - Requests must use an IP address, `localhost`, or a local name (`.local`,

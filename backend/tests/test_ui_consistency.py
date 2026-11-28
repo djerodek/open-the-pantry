@@ -232,7 +232,9 @@ def test_picker_reader_is_read_only_and_closes_every_way():
         assert tag not in reader, tag
     assert "method:" not in js            # the page sends nothing but GETs
     assert 'role="dialog" aria-modal="true" aria-labelledby="reader-title"' in html
-    assert 'if (e.key === "Escape") { e.preventDefault(); closeReader(); return; }' in reader
+    # Escape closes what is on top: the image sheet, the Share menu, then the recipe.
+    escape = reader[reader.index('if (e.key === "Escape") {'):reader.index('if (e.key !== "Tab") return;')]
+    assert "closeImageSheet()" in escape and "setShareMenu(false)" in escape and "else closeReader();" in escape
     assert 'window.addEventListener("popstate"' in reader and "history.pushState(" in reader
     assert 'readerOverlay.addEventListener("click", (e) => { if (e.target === readerOverlay) closeReader(); });' in reader
     assert "if (e.key !== \"Tab\") return;" in reader
@@ -325,15 +327,16 @@ def test_picker_never_hands_null_to_replace_children():
 
 @pytest.mark.skipif(not (PICKER_DIR / "picker.js").exists(), reason="frontend not present")
 def test_picker_recipe_view_prints_the_recipe_only():
-    """A Print button in the picker's recipe view (and nowhere else): the
+    """Print in the picker's recipe view's Share menu (and nowhere else): the
     recipe alone, on white, notes and the edit link left off, the "View
     original" address written out; only while a recipe is open."""
     html = (PICKER_DIR / "index.html").read_text(encoding="utf-8")
     js = (PICKER_DIR / "picker.js").read_text(encoding="utf-8")
     css = (PICKER_DIR / "picker.css").read_text(encoding="utf-8")
     bar = html[html.index('class="reader-bar"'):html.index('id="reader-body"')]
-    assert 'id="reader-print"' in bar and html.count("reader-print") == 2   # id and class, once
-    assert 'printButton.addEventListener("click", () => window.print());' in js
+    assert 'id="reader-share"' in bar and 'id="reader-share-menu"' in bar
+    # Print is in the Share menu, except in a Home Screen web app on iOS.
+    assert 'SHARE.iosHomeScreen ? null : item("Print", () => window.print()),' in js
     assert js.count("window.print(") == 1
     printing = css[css.index("@media print {"):]
     for hidden in (".picker-header", ".picker-main", ".reader-bar", ".reader-edit", ".reader-notes"):

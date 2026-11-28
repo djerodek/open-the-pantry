@@ -445,11 +445,12 @@ button.stage-card:hover .stage-title { color: var(--color-accent-text); }
   cursor: pointer;
 }
 .reader-close svg { width: 1.3rem; height: 1.3rem; }
-.reader-print {
+.share-menu-wrap { position: relative; margin-left: auto; }
+.share-menu-wrap[hidden] { display: none; }
+.reader-share {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  margin-left: auto;
   min-height: 2.6rem;
   padding: 0 1rem;
   border: 1px solid var(--color-border);
@@ -458,8 +459,80 @@ button.stage-card:hover .stage-title { color: var(--color-accent-text); }
   font-size: 0.9rem;
   cursor: pointer;
 }
-.reader-print svg { width: 1.15rem; height: 1.15rem; }
-.reader-print:hover { border-color: var(--color-accent); color: var(--color-accent-text); }
+.reader-share svg { width: 1.15rem; height: 1.15rem; }
+.reader-share:hover { border-color: var(--color-accent); color: var(--color-accent-text); }
+.share-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.35rem);
+  min-width: 13rem;
+  padding: 0.25rem 0;
+  background: var(--color-bg-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: 0 3px 10px var(--shadow-color);
+  z-index: 2;
+}
+.share-menu[hidden] { display: none; }
+.share-menu button {
+  display: block;
+  width: 100%;
+  min-height: 2.6rem;
+  padding: 0.55rem 0.9rem;
+  text-align: left;
+  background: none;
+  border: 0;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.share-menu button:hover, .share-menu button:focus-visible { background: var(--color-bg); }
+
+/* Share -> Image (JPG): the image over the recipe. */
+.image-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: var(--overlay-scrim);
+}
+.image-sheet-overlay[hidden] { display: none; }
+.image-sheet {
+  position: relative;
+  width: 100%;
+  max-width: 32rem;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: 1rem 1.1rem 0.9rem;
+  background: var(--color-bg-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+.image-sheet h2 { margin: 0 2.5rem 0.5rem 0; font-size: 1.2rem; }
+.image-sheet-close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  width: 2.6rem;
+  height: 2.6rem;
+  border: 0;
+  background: none;
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.image-sheet .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.25rem 0; cursor: pointer; }
+.image-sheet .switch-row[hidden] { display: none; }
+.image-sheet .switch { width: 1.3rem; height: 1.3rem; margin: 0; accent-color: var(--color-accent); }
+.image-sheet-preview { margin: 0.5rem 0 0.9rem; max-height: 50vh; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius); }
+.image-sheet-preview:empty { display: none; }
+.image-sheet-preview img { display: block; width: 100%; height: auto; }
+.image-sheet-preview p { margin: 0.75rem; }
+.image-sheet-actions { display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
+.image-sheet .field-hint { margin: 0.6rem 0 0; font-size: 0.85rem; color: var(--color-ink-muted); }
+.image-sheet .field-hint:empty { display: none; }
 .reader-photo {
   display: block;
   width: 100%;
@@ -625,7 +698,8 @@ button.stage-card:hover .stage-title { color: var(--color-accent-text); }
   html.reader-open .reader-edit,
   html.reader-open .reader-notes,
   html.reader-open .scale-buttons,
-  html.reader-open .units-disclaimer { display: none !important; }
+  html.reader-open .units-disclaimer,
+  html.reader-open .image-sheet-overlay { display: none !important; }
   .reader-overlay { position: static; background: none; }
   .reader {
     position: static;

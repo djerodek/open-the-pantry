@@ -46,7 +46,9 @@ Son fonctionnement :
 - **On mange quoi?** (port 8091, désactivée par défaut) n'a pas de
   connexion non plus, et `RECIPE_APP_API_KEY` ne la couvre pas : quiconque
   peut joindre le port peut lire toutes les recettes qu'elle peut choisir,
-  notes comprises. Elle est en `http://` seulement, et en lecture seule.
+  notes comprises, et les télécharger (PDF, HTML, JSON; l'envoi du PDF par
+  courriel reste dans l'application). Elle est en `http://` seulement, et en
+  lecture seule.
 - **Les autres sites Web ne peuvent pas utiliser l'application par votre
   navigateur.**
   - Les requêtes doivent utiliser une adresse IP, `localhost`, ou un nom

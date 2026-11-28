@@ -166,12 +166,15 @@ the next scan.
   once; **Recently deleted** keeps recipes 30 days; **Library check** lists
   incomplete recipes and likely duplicates.
 - **Share**: print, PDF, HTML, JSON, a JPG image, text, or email the PDF.
+  Print isn't offered in the app opened from an iPhone's Home Screen,
+  where iOS doesn't print: use PDF, or the image.
 
 ### What to eat? (optional)
 
 A small read-only page on port 8091 that picks a random recipe from your
 choices. Turn it on in Settings → What to eat?. **It has no login**: anyone
-who can reach the port can read every recipe it can pick, notes included.
+who can reach the port can read every recipe it can pick, notes included,
+and download it from Share (everything but Email PDF).
 If 8091 is taken, publish another port (e.g. `"9000:8091"`) and set
 `RECIPE_APP_PICKER_PUBLIC_PORT: "9000"`; behind a proxy, set
 `RECIPE_APP_PICKER_PUBLIC_URL` and `RECIPE_APP_PUBLIC_URL`.

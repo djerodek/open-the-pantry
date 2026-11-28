@@ -398,11 +398,96 @@
   const readerOverlay = $("#reader-overlay");
   const reader = $("#reader");
   const readerBody = $("#reader-body");
-  // Print: the recipe only, on white (picker.css, @media print), like the
-  // main app's printout: photo, facts, ratings, ingredients, steps, and the
-  // "View original" address written out; notes and links to the app left off.
-  const printButton = $("#reader-print");
-  printButton.addEventListener("click", () => window.print());
+  // Share (owner, 2026-11-28): the main app's share options, from
+  // share.js and this port's exports, but Email PDF (it sends from your
+  // email account, behind the settings password). Print gives the recipe
+  // only, on white (picker.css, @media print), like the main app's
+  // printout: photo, facts, ratings, ingredients, steps, and the "View
+  // original" address written out; notes and links to the app left off. Not
+  // offered in a Home Screen web app on iOS, where printing does nothing.
+  const SHARE = window.OTP_SHARE;
+  const shareWrap = $("#reader-share-wrap");
+  const shareToggle = $("#reader-share");
+  const shareMenu = $("#reader-share-menu");
+  let readerRecipe = null;
+
+  function setShareMenu(open) {
+    shareMenu.hidden = !open;
+    shareToggle.setAttribute("aria-expanded", String(open));
+    if (open) { const first = shareMenu.querySelector("button"); if (first) first.focus(); }
+  }
+  shareToggle.addEventListener("click", () => setShareMenu(shareMenu.hidden));
+  document.addEventListener("click", (e) => { if (!shareMenu.hidden && !shareWrap.contains(e.target)) setShareMenu(false); });
+
+  // Downloads through a blob, so an installed app stays on its page (share.js).
+  async function download(kind, filename, includeNotes) {
+    const url = `/api/picker/recipes/${readerRecipe.id}/export.${kind}${includeNotes ? "?include_notes=true" : ""}`;
+    try {
+      const res = await fetch(url, { headers: { "X-App-Lang": LANG } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      SHARE.saveBlob(await res.blob(), filename);
+      announce(tx("Download started."));
+    } catch {
+      announce(tx("Could not prepare the download; opening it instead."));
+      window.open(`${url}${url.includes("?") ? "&" : "?"}lang=${LANG}`, "_blank", "noopener");
+    }
+  }
+
+  function shareButtons(recipe) {
+    const item = (label, run) => el("button", { type: "button", text: tx(label), onclick: () => { setShareMenu(false); run(); } });
+    return [
+      SHARE.iosHomeScreen ? null : item("Print", () => window.print()),
+      item("Download PDF", () => {
+        const includeNotes = recipe.notes ? confirm(tx("Include your notes in the PDF?")) : false;
+        download("pdf", SHARE.safeFilename(recipe.title, "pdf"), includeNotes);
+      }),
+      item("Download HTML", () => download("html", SHARE.safeFilename(recipe.title, "html"), false)),
+      item("Download JSON (schema.org)", () => download("json", SHARE.safeFilename(recipe.title, "json"), false)),
+      item("Image (JPG)", () => openImageSheet(recipe)),
+      item("Copy as text", async () => {
+        try { await SHARE.copyText(SHARE.recipeText(recipe)); announce(tx("Recipe copied as text.")); }
+        catch { announce(tx("Could not copy to clipboard.")); }
+      }),
+    ];
+  }
+
+  // The image sheet, over the recipe. Escape and the close button close it,
+  // back to the Share button.
+  const imageOverlay = $("#image-sheet-overlay");
+  let stopImage = null;
+  function openImageSheet(recipe) {
+    imageOverlay.hidden = false;
+    $("#image-sheet-close").focus();
+    stopImage = SHARE.startImageSheet(recipe, {
+      preview: $("#image-sheet-preview"), status: $("#image-sheet-status"),
+      shareBtn: $("#image-sheet-share"), saveBtn: $("#image-sheet-download"),
+      notesRow: $(".image-sheet-notes"), notesBox: $("#image-sheet-notes"),
+      isOpen: () => !imageOverlay.hidden,
+    }, (r) => SHARE.safeFilename(r.title, "jpg"));
+  }
+  function closeImageSheet({ refocus = true } = {}) {
+    if (imageOverlay.hidden) return;
+    imageOverlay.hidden = true;
+    if (stopImage) stopImage();
+    stopImage = null;
+    $("#image-sheet-preview").replaceChildren();
+    if (refocus) shareToggle.focus();
+  }
+  $("#image-sheet-close").addEventListener("click", () => closeImageSheet());
+  imageOverlay.addEventListener("click", (e) => { if (e.target === imageOverlay) closeImageSheet(); });
+
+  function showShare(recipe) {
+    readerRecipe = recipe;
+    shareMenu.replaceChildren(...shareButtons(recipe).filter(Boolean));
+    setShareMenu(false);
+    shareWrap.hidden = false;
+  }
+  function hideShare() {
+    readerRecipe = null;
+    setShareMenu(false);
+    closeImageSheet({ refocus: false });
+    shareWrap.hidden = true;
+  }
   const RECIPE_HASH = /^#recipe-(\d+)$/;
   let readerTicket = 0;
   let readerOpener = null;
@@ -496,15 +581,22 @@
         ]),
       ]),
     ].filter(Boolean));
-    printButton.hidden = false;   // only once there is a recipe to print
+    showShare(recipe);   // only once there is a recipe to share
   }
 
   function readerFocusables() {
-    return [...reader.querySelectorAll("button, a[href]")].filter((n) => n.offsetParent !== null);
+    const box = imageOverlay.hidden ? reader : imageOverlay;
+    return [...box.querySelectorAll("button, a[href], input")].filter((n) => n.offsetParent !== null);
   }
 
   function onReaderKey(e) {
-    if (e.key === "Escape") { e.preventDefault(); closeReader(); return; }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (!imageOverlay.hidden) closeImageSheet();
+      else if (!shareMenu.hidden) { setShareMenu(false); shareToggle.focus(); }
+      else closeReader();
+      return;
+    }
     if (e.key !== "Tab") return;
     const f = readerFocusables();
     if (!f.length) return;
@@ -525,7 +617,7 @@
         readerPushed = true;
       }
     }
-    printButton.hidden = true;
+    hideShare();
     readerBody.replaceChildren(el("p", { class: "reader-loading", role: "status", text: tx("Loading...") }));
     $("#reader-close").focus();
     let recipe = null, failure = null;
@@ -555,7 +647,7 @@
     readerTicket += 1;
     readerPushed = false;
     readerOverlay.hidden = true;
-    printButton.hidden = true;
+    hideShare();
     document.documentElement.classList.remove("reader-open");
     document.removeEventListener("keydown", onReaderKey);
     readerBody.replaceChildren();

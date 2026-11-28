@@ -15,7 +15,7 @@ export default [
   },
   {
     // Plain scripts, sharing through window.OTP_* (and the service worker).
-    files: ["frontend/js/i18n.js", "frontend/js/weights.js", "frontend/js/amounts.js",
+    files: ["frontend/js/i18n.js", "frontend/js/weights.js", "frontend/js/amounts.js", "frontend/js/share.js",
             "frontend/service-worker.js", "frontend-picker/*.js"],
     languageOptions: { ecmaVersion: "latest", sourceType: "script",
                        globals: { ...globals.browser, ...globals.serviceworker } },

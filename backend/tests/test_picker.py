@@ -857,3 +857,32 @@ def test_a_same_length_edit_is_guessed_again(client):
             assert picker._recipe_languages(db)[r["id"]] == "fr"
     finally:
         client.delete(f"/api/recipes/{r['id']}", headers=H)
+
+
+def test_picker_shares_the_main_apps_exports(client, picker_client, pk):
+    """Share in What to eat? (owner, 2026-11-28): Download PDF, HTML and
+    JSON are the main app's own exports, of a recipe this port can show;
+    notes only when asked; a drink or a missing recipe is a 404; share.js
+    is served for the image and Copy as text."""
+    c = picker_client
+    rid = pk["ids"]["r1"]
+    client.patch(f"/api/recipes/{rid}/notes", json={"notes": "Picker share note"})
+    try:
+        for kind, media in (("pdf", "application/pdf"), ("html", "text/html"), ("json", "application/ld+json")):
+            mine = client.get(f"/api/recipes/{rid}/export.{kind}")
+            here = c.get(f"/api/picker/recipes/{rid}/export.{kind}")
+            assert here.status_code == 200 and here.headers["content-type"].startswith(media), kind
+            assert here.headers["content-disposition"] == mine.headers["content-disposition"], kind
+            if kind != "pdf":
+                assert here.content == mine.content, kind
+            for drink in ("r4", "r5"):
+                assert c.get(f"/api/picker/recipes/{pk['ids'][drink]}/export.{kind}").status_code == 404
+            assert c.get(f"/api/picker/recipes/999999999/export.{kind}").status_code == 404
+        assert c.get(f"/api/picker/recipes/{rid}/export.pdf").content.startswith(b"%PDF")
+        assert "Picker share note" not in c.get(f"/api/picker/recipes/{rid}/export.html").text
+        assert "Picker share note" in c.get(f"/api/picker/recipes/{rid}/export.html?include_notes=true").text
+        r = c.post(f"/api/picker/recipes/{rid}/export.pdf", headers={"X-Requested-With": "OpenThePantry"})
+        assert r.status_code == 404                         # still GET only
+        assert c.get("/js/share.js").status_code == 200
+    finally:
+        client.patch(f"/api/recipes/{rid}/notes", json={"notes": ""})
