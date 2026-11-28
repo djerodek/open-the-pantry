@@ -145,8 +145,32 @@ function el(tag, attrs = {}, children = []) {
 // last open overlay in the page, which is also the one drawn on top.
 const focusBeforeModal = new Map();
 const topOverlay = () => $$(".modal-overlay").filter((o) => !o.hidden).pop();
+
+// While a dialog is open the page behind it is pinned where it was
+// (owner, 2026-11-28). On an iPhone, focusing a field in a dialog let iOS
+// scroll that page as the keyboard came up, and the text cursor was then
+// drawn where the field had been: below it, over the next line. With the
+// page fixed in place nothing behind the dialog moves; closing the last
+// dialog puts the page back at the same scroll position.
+let pinnedScrollY = null;
+function pinPage() {
+  if (pinnedScrollY !== null) return;
+  pinnedScrollY = window.scrollY;
+  document.body.style.top = `-${pinnedScrollY}px`;
+  document.documentElement.classList.add("modal-open");
+}
+function unpinPage() {
+  if (pinnedScrollY === null) return;
+  const y = pinnedScrollY;
+  pinnedScrollY = null;
+  document.documentElement.classList.remove("modal-open");
+  document.body.style.top = "";
+  window.scrollTo(0, y);
+}
+
 function openModal(overlay) {
   focusBeforeModal.set(overlay, document.activeElement);
+  pinPage();
   overlay.hidden = false;
   const focusable = overlay.querySelector("button, input, textarea, select, a[href]");
   (focusable || overlay).focus();
@@ -158,10 +182,12 @@ function closeModal(overlay) {
   // #recipe-<id> it was opened from, so a reload doesn't reopen it.
   if (overlay.id === "recipe-detail-overlay") clearRecipeHash();
   if (overlay._onClose) { const done = overlay._onClose; overlay._onClose = null; done(); }
-  if (!topOverlay()) document.removeEventListener("keydown", trapFocus);
+  if (!topOverlay()) { document.removeEventListener("keydown", trapFocus); unpinPage(); }
   const back = focusBeforeModal.get(overlay);
   focusBeforeModal.delete(overlay);
-  if (back && document.contains(back)) back.focus();
+  // preventScroll: the page is back where it was; focusing the button that
+  // opened the dialog mustn't scroll it again.
+  if (back && document.contains(back)) back.focus({ preventScroll: true });
 }
 function trapFocus(e) {
   if (e.key === "Escape") {
@@ -564,7 +590,7 @@ function openEmailSheet(recipe) {
   ]));
 
   let notesBox = null;
-  if (recipe.notes) {
+  if (hasNotes(recipe)) {
     notesBox = el("input", { type: "checkbox", id: "email-sheet-notes" });
     body.appendChild(el("label", { class: "checkbox-row", for: "email-sheet-notes" }, [
       notesBox, el("span", { text: tx("Include my notes") })]));
@@ -3458,6 +3484,17 @@ async function printRecipe(id) {
   if (detailRecipeId === id) window.print();
 }
 
+// A card's recipe is the list's short form (title and facts, has_notes):
+// the actions that need its ingredients, steps or notes fetch the whole
+// recipe first (GPT review of 0244).
+async function fullRecipe(recipe) {
+  if (Array.isArray(recipe.ingredients) && Array.isArray(recipe.steps)) return recipe;
+  const res = await fetch(`${API}/recipes/${recipe.id}`);
+  if (!res.ok) throw new Error(String(res.status));
+  return res.json();
+}
+const hasNotes = (recipe) => !!(recipe.notes || recipe.has_notes);
+
 function shareActionButtons(recipe, onDone) {
   return [
     // Not in a Home Screen web app on iOS, where printing does nothing.
@@ -3467,7 +3504,7 @@ function shareActionButtons(recipe, onDone) {
       type: "button", text: tx("Download PDF"),
       onclick: () => {
         onDone();
-        const includeNotes = recipe.notes ? confirm(tx("Include your notes in the PDF?")) : false;
+        const includeNotes = hasNotes(recipe) ? confirm(tx("Include your notes in the PDF?")) : false;
         const url = `${API}/recipes/${recipe.id}/export.pdf${includeNotes ? "?include_notes=true" : ""}`;
         downloadExport(url, safeFilename(recipe.title, "pdf"));
       },
@@ -3503,7 +3540,7 @@ function shareActionButtons(recipe, onDone) {
       type: "button", text: tx("Copy as text"),
       onclick: async () => {
         onDone();
-        try { await window.OTP_SHARE.copyText(window.OTP_SHARE.recipeText(recipe)); announce(tx("Recipe copied as text.")); }
+        try { await window.OTP_SHARE.copyText(window.OTP_SHARE.recipeText(await fullRecipe(recipe))); announce(tx("Recipe copied as text.")); }
         catch { announceError(tx("Could not copy to clipboard.")); }
       },
     }),
@@ -3528,13 +3565,8 @@ async function openImageSheet(recipe) {
   let closed = false;
   imageSheetOverlay._onClose = () => { closed = true; if (stop) stop(); };
   try {
-    // A card's recipe can be the list's short form, without ingredients.
-    if (!Array.isArray(recipe.ingredients) || !Array.isArray(recipe.steps)) {
-      preview.replaceChildren(el("p", { class: "field-hint", text: tx("Preparing…") }));
-      const res = await fetch(`${API}/recipes/${recipe.id}`);
-      if (!res.ok) throw new Error(String(res.status));
-      recipe = await res.json();
-    }
+    preview.replaceChildren(el("p", { class: "field-hint", text: tx("Preparing…") }));
+    recipe = await fullRecipe(recipe);
   } catch {
     preview.replaceChildren();
     status.textContent = tx("Couldn't make the image.");
@@ -3563,7 +3595,13 @@ function openShareSheet(recipe) {
 
 function shareMenu(recipe) {
   const menu = el("div", { class: "share-menu", id: "share-menu", hidden: "" },
-    shareActionButtons(recipe, () => { menu.hidden = true; toggleBtn.setAttribute("aria-expanded", "false"); }));
+    // Focus back on the Share button, not left on the hidden item (GPT
+    // review of 0244); a dialog an item opens returns there too.
+    shareActionButtons(recipe, () => {
+      menu.hidden = true;
+      toggleBtn.setAttribute("aria-expanded", "false");
+      toggleBtn.focus({ preventScroll: true });
+    }));
   const toggleBtn = el("button", {
     class: "btn-secondary share-toggle", type: "button", "aria-haspopup": "true",
     "aria-expanded": "false", "aria-label": tx("Share recipe"),

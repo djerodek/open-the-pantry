@@ -1306,6 +1306,17 @@ button.tag-node[data-filter="out"] {
 }
 .modal-overlay[hidden] { display: none; }
 
+/* The page behind an open dialog is pinned (app.js pinPage): body fixed at
+   its scroll position (top set inline), so iOS has nothing to scroll when
+   the keyboard comes up, and the text cursor stays on the field. */
+html.modal-open body {
+  position: fixed;
+  left: 0;
+  right: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
 /* overscroll-behavior: contain is the same fix the sidebar needed. Without
    it, scrolling to the end of a long recipe hands the remaining momentum to
    the page behind the modal, which then scrolls under the overlay -- the

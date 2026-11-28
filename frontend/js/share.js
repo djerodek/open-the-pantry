@@ -60,6 +60,7 @@
       await navigator.clipboard.writeText(text);
       return;
     }
+    const back = document.activeElement;   // selecting the text moves focus; put it back after
     const area = document.createElement("textarea");
     area.value = text;
     area.setAttribute("readonly", "");
@@ -71,7 +72,10 @@
     area.select();
     area.setSelectionRange(0, text.length);   // iOS selects only this way
     let copied = false;
-    try { copied = document.execCommand("copy"); } finally { area.remove(); }
+    try { copied = document.execCommand("copy"); } finally {
+      area.remove();
+      if (back && back.focus) back.focus({ preventScroll: true });
+    }
     if (!copied) throw new Error("copy refused");
   }
 

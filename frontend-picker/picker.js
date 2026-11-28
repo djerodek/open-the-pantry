@@ -434,7 +434,10 @@
   }
 
   function shareButtons(recipe) {
-    const item = (label, run) => el("button", { type: "button", text: tx(label), onclick: () => { setShareMenu(false); run(); } });
+    // Focus goes back to Share, not left on a hidden item where Tab could
+    // leave the reader (GPT review of 0244); the image sheet returns there.
+    const item = (label, run) => el("button", { type: "button", text: tx(label),
+      onclick: () => { setShareMenu(false); shareToggle.focus(); run(); } });
     return [
       SHARE.iosHomeScreen ? null : item("Print", () => window.print()),
       item("Download PDF", () => {

@@ -1451,6 +1451,7 @@ def test_picker_share_menu(server, api, page):
         # Copy as text
         pg.click("#reader-share")
         pg.click("#reader-share-menu button:has-text('Copy as text')")
+        assert pg.evaluate("document.activeElement.id") == "reader-share"   # GPT review of 0244
         wait_until(pg, "window.__copied.length === 1")
         copied = pg.evaluate("window.__copied[0]")
         assert copied.startswith(r["title"]) and "- 1 cup flour" in copied and "2. Bake 20 minutes." in copied
@@ -1487,3 +1488,63 @@ def test_no_print_in_an_ios_home_screen_app(server, api, page):
         assert "Print" not in items and "Download PDF" in items
     finally:
         api.put("/api/picker/settings", json={"enabled": False})
+
+
+def test_a_card_shares_the_whole_recipe(server, api, page):
+    """GPT review of 0244: a card holds the list's short form of a recipe.
+    Copy as text fetches the whole recipe; Download PDF and Email PDF offer
+    the notes (has_notes) as the recipe page does. Focus goes back to the
+    recipe page's Share button after an item."""
+    r = add_recipe(api, f"Card share {uuid.uuid4().hex[:6]}")
+    api.patch(f"/api/recipes/{r['id']}/notes", json={"notes": "A card note"})
+    p = page()
+    pg = p.page
+    p.context.add_init_script(
+        "Object.defineProperty(window, 'isSecureContext', { value: false });"
+        "window.__copied = [];"
+        "document.execCommand = (cmd) => { if (cmd === 'copy') window.__copied.push(document.activeElement.value);"
+        " return true; };")
+    asked = []
+    pg.on("dialog", lambda d: asked.append(d.message))
+    pg.goto(server["url"])
+    card = f".recipe-card:has-text('{r['title']}')"
+    pg.wait_for_selector(card)
+    pg.click(f"{card} .card-share-btn")
+    pg.click("#share-sheet-actions button:has-text('Copy as text')")
+    wait_until(pg, "window.__copied.length === 1")
+    copied = pg.evaluate("window.__copied[0]")
+    assert "- 1 cup flour" in copied and "2. Bake 20 minutes." in copied
+    pg.click(f"{card} .card-share-btn")
+    with pg.expect_download():
+        pg.click("#share-sheet-actions button:has-text('Download PDF')")
+    assert any("notes" in m for m in asked), asked
+    # The recipe page's Share menu: focus back on its button.
+    pg.click(f"text={r['title']}")
+    pg.wait_for_selector("#recipe-detail-heading")
+    pg.click(".share-toggle")
+    with pg.expect_download():
+        pg.click("#share-menu button:has-text('Download HTML')")
+    assert pg.evaluate("document.activeElement.classList.contains('share-toggle')")
+
+
+def test_the_page_stays_put_behind_a_dialog(server, api, page):
+    """Owner, 2026-11-28: on an iPhone the text cursor was drawn below the
+    field being edited in a dialog. While a dialog is open the page behind
+    it is pinned (fixed at its scroll position); closing the last one puts
+    it back where it was."""
+    p = page()
+    pg = p.page
+    pg.goto(server["url"])
+    pg.wait_for_selector("#add-recipe-fab")
+    pg.evaluate("document.body.appendChild(Object.assign(document.createElement('div'), "
+                "{ style: 'height: 3000px' })); window.scrollTo(0, 600); null")
+    assert pg.evaluate("window.scrollY") == 600
+    pg.click("#add-recipe-fab")
+    pg.wait_for_selector("#add-recipe-modal:not([hidden])")
+    assert pg.evaluate("getComputedStyle(document.body).position") == "fixed"
+    assert pg.evaluate("document.body.style.top") == "-600px"
+    assert pg.evaluate("window.scrollY") == 0                    # nothing behind to scroll
+    pg.keyboard.press("Escape")
+    pg.wait_for_selector("#add-recipe-modal", state="hidden")
+    assert pg.evaluate("getComputedStyle(document.body).position") == "static"
+    assert pg.evaluate("window.scrollY") == 600
