@@ -1316,6 +1316,17 @@ html.modal-open body {
   width: 100%;
   overflow: hidden;
 }
+/* Printing a recipe happens with its dialog open; a pinned body would
+   print as one screen's worth (GPT review of 0246). On paper the page
+   flows as usual. */
+@media print {
+  html.modal-open body {
+    position: static;
+    overflow: visible;
+    width: auto;
+    padding-right: 0 !important;
+  }
+}
 
 /* overscroll-behavior: contain is the same fix the sidebar needed. Without
    it, scrolling to the end of a long recipe hands the remaining momentum to

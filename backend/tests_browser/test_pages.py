@@ -4,6 +4,7 @@ import io
 import json
 import re
 import uuid
+import time
 import zipfile
 
 from .conftest import add_recipe, wait_until
@@ -1574,3 +1575,51 @@ def test_the_page_stays_put_behind_a_dialog(server, api, page):
     pg.keyboard.press("Escape")
     pg.wait_for_selector("#add-recipe-modal", state="hidden")
     assert pg.evaluate("document.body.style.paddingRight") == ""
+
+
+def test_a_card_copies_in_the_tap_on_a_secure_page(server, api, page):
+    """GPT review of 0246: Safari lets a page write to the clipboard only
+    during the tap. A card's Copy as text on a secure page starts the write
+    in the tap, with the text to come, even while the recipe still loads."""
+    r = add_recipe(api, f"Tap copy {uuid.uuid4().hex[:6]}")
+    p = page()
+    pg = p.page
+    p.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server["url"])
+    # The whole recipe takes 1.5 s to arrive; the order of the clipboard
+    # write and its arrival is logged.
+    p.context.add_init_script(
+        "window.__log = [];"
+        "const w = navigator.clipboard.write.bind(navigator.clipboard);"
+        "navigator.clipboard.write = (items) => { window.__log.push('write'); return w(items); };"
+        "const f = window.fetch;"
+        "window.fetch = async (...a) => { const one = /\\/api\\/recipes\\/\\d+$/.test(String(a[0]));"
+        " if (one) await new Promise((ok) => setTimeout(ok, 1500));"
+        " const res = await f(...a); if (one) window.__log.push('loaded'); return res; };")
+    pg.goto(server["url"])
+    card = f".recipe-card:has-text('{r['title']}')"
+    pg.wait_for_selector(card)
+    pg.click(f"{card} .card-share-btn")
+    pg.click("#share-sheet-actions button:has-text('Copy as text')")
+    wait_until(pg, "window.__log.includes('loaded') && window.__log.includes('write')")
+    assert pg.evaluate("window.__log.indexOf('write') < window.__log.indexOf('loaded')")
+    wait_until(pg, "[...document.querySelectorAll('[aria-live]')].some((n) => n.textContent.includes('copied'))")
+    copied = pg.evaluate("navigator.clipboard.readText()")
+    assert copied.startswith(r["title"]) and "- 1 cup flour" in copied and "2. Bake 20 minutes." in copied
+
+
+def test_a_printed_recipe_runs_onto_more_pages(server, api, page):
+    """GPT review of 0246: a recipe is printed with its dialog open, and the
+    page behind a dialog is pinned; on paper it flows as usual, so a long
+    recipe takes several pages."""
+    r = add_recipe(api, f"Long print {uuid.uuid4().hex[:6]}",
+                   steps=[f"Step number {i}: stir the pot slowly and taste it again." for i in range(1, 121)])
+    p = page()
+    pg = p.page
+    pg.goto(server["url"])
+    pg.wait_for_selector(f"text={r['title']}")
+    pg.click(f"text={r['title']}")
+    pg.wait_for_selector("#recipe-detail-heading")
+    assert pg.evaluate("document.documentElement.classList.contains('modal-open')")
+    pdf = pg.pdf()
+    from pypdf import PdfReader
+    assert len(PdfReader(io.BytesIO(pdf)).pages) >= 3

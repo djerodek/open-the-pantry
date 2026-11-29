@@ -3502,6 +3502,16 @@ async function fullRecipe(recipe) {
 const hasNotes = (recipe) => !!(recipe.notes || recipe.has_notes);
 
 function shareActionButtons(recipe, onDone) {
+  // A card's short form: the whole recipe starts loading as the sheet
+  // opens, so Copy as text usually has it in hand at the tap (GPT review
+  // of 0246: Safari's clipboard wants the text during the tap).
+  let loaded = Array.isArray(recipe.ingredients) && Array.isArray(recipe.steps) ? recipe : null;
+  let loading = null;
+  const load = () => {
+    if (!loading) loading = fullRecipe(recipe).then((r) => { loaded = r; return r; });
+    return loading;
+  };
+  if (!loaded) load().catch(() => {});   // a failure is reported if Copy is chosen
   return [
     // Not in a Home Screen web app on iOS, where printing does nothing.
     window.OTP_SHARE.iosHomeScreen ? null
@@ -3546,11 +3556,15 @@ function shareActionButtons(recipe, onDone) {
       type: "button", text: tx("Copy as text"),
       onclick: async () => {
         onDone();
-        // A failed load says so, not "could not copy" (DeepSeek review of 0245).
-        let full;
-        try { full = await fullRecipe(recipe); } catch { announceError(tx("Could not load recipe.")); return; }
-        try { await window.OTP_SHARE.copyText(window.OTP_SHARE.recipeText(full)); announce(tx("Recipe copied as text.")); }
-        catch { announceError(tx("Could not copy to clipboard.")); }
+        // In the tap, before any await: the text if the recipe is loaded,
+        // otherwise the text to come. A failed load says so, not "could not
+        // copy" (DeepSeek review of 0245).
+        const { copyText, recipeText } = window.OTP_SHARE;
+        let loadFailed = false;
+        const text = loaded ? recipeText(loaded)
+          : load().then(recipeText, (e) => { loadFailed = true; throw e; });
+        try { await copyText(text); announce(tx("Recipe copied as text.")); }
+        catch { announceError(tx(loadFailed ? "Could not load recipe." : "Could not copy to clipboard.")); }
       },
     }),
   ];

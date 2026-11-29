@@ -60,11 +60,24 @@
 
   // The clipboard API is only offered to secure pages (HTTPS or
   // localhost); What to eat? is plain http, so the older copy command is
-  // the fallback there. Rejects if neither copies.
-  async function copyText(text) {
-    if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
+  // the fallback there, and where the API refuses. Rejects if neither
+  // copies.
+  //
+  // content can be a promise of the text (a recipe still loading, GPT
+  // review of 0246). Safari lets a page write to the clipboard only during
+  // the tap, and a load in between would lose that: on a secure page the
+  // write is started in the tap with the text to come (a ClipboardItem
+  // takes a promise). Must be called in the tap itself, before any await.
+  async function copyText(content) {
+    const api = window.isSecureContext ? navigator.clipboard : null;
+    if (api && typeof content !== "string" && api.write && window.ClipboardItem) {
+      const blob = Promise.resolve(content).then((t) => new Blob([t], { type: "text/plain" }));
+      await api.write([new window.ClipboardItem({ "text/plain": blob })]);
       return;
+    }
+    const text = await content;
+    if (api && api.writeText) {
+      try { await api.writeText(text); return; } catch { /* the older copy command, below */ }
     }
     const back = document.activeElement;   // selecting the text moves focus; put it back after
     const area = document.createElement("textarea");
