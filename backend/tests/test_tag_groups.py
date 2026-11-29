@@ -218,3 +218,48 @@ def test_a_typed_tag_goes_with_its_last_recipe(client):
         db.commit()
     finally:
         db.close()
+
+
+def test_tag_cleanup_and_settings_review_0252(client):
+    """GPT review of 0252: a tag removed with its last recipe leaves the
+    learned tagger's known tags too; a tag first typed on a recipe and then
+    added in Settings becomes the owner's (kept, deletable there); a
+    built-in one added in Settings stays built-in."""
+    import uuid
+    from app.database import SessionLocal
+    from app.ml import service as learning
+    from app import models
+    from app.tag_cleanup import drop_unused_tags
+
+    name = f"Zg{uuid.uuid4().hex[:6]}"
+    db = SessionLocal()
+    try:
+        tag = models.Tag(name=name, category="custom")
+        db.add(tag)
+        db.commit()
+        learning.refresh_known_tags(lambda: [(name, "custom"), ("Dinner", "meal_type")])
+        assert (name, "custom") in learning._known_tags
+        assert drop_unused_tags(db, [tag]) == 1
+        db.commit()
+        assert (name, "custom") not in learning._known_tags and ("Dinner", "meal_type") in learning._known_tags
+    finally:
+        db.close()
+        learning._refresh_known_from_db()
+
+    typed = f"Zs{uuid.uuid4().hex[:6]}"
+    r = client.post("/api/recipes", json={"title": f"Promote {typed}", "source_type": "manual", "ingredients": [],
+                                           "steps": [], "tags": [{"name": typed, "category": "custom"}]})
+    rid = r.json()["id"]
+    out = client.post("/api/tags", json={"name": typed, "category": "custom", "keywords": ""}).json()
+    assert out["user_defined"] is True
+    full = client.get(f"/api/recipes/{rid}").json()
+    body = {k: full[k] for k in ("title", "source_type", "servings", "prep_time", "cook_time", "total_time", "source_url")}
+    body.update(ingredients=[], steps=[], tags=[])
+    assert client.put(f"/api/recipes/{rid}", json=body).status_code == 200
+    assert typed in {t["name"] for t in client.get("/api/tags").json()}      # kept: it's the owner's now
+    assert client.post("/api/tags", json={"name": "Dinner", "category": "meal_type", "keywords": ""}).json()[
+        "user_defined"] is False
+    tid = next(t["id"] for t in client.get("/api/tags").json() if t["name"] == typed)
+    assert client.delete(f"/api/tags/{tid}").status_code == 200              # deletable in Settings
+    client.delete(f"/api/recipes/{rid}")
+    client.delete(f"/api/recently-deleted/{rid}")

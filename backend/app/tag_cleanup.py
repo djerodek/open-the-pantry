@@ -15,12 +15,13 @@ from sqlalchemy.orm import Session
 
 from . import models
 from .init_db import SEED_TAGS
+from .ml import service as learning
 
-_BUILT_IN = {(name, category) for name, category, _ in SEED_TAGS}
+BUILT_IN = {(name, category) for name, category, _ in SEED_TAGS}
 
 
 def _kept(tag: models.Tag) -> bool:
-    return bool(tag.user_defined or (tag.name, tag.category) in _BUILT_IN
+    return bool(tag.user_defined or (tag.name, tag.category) in BUILT_IN
                 or (tag.keywords or "").strip() or tag.rules_out_vegetarian)
 
 
@@ -32,13 +33,18 @@ def drop_unused_tags(db: Session, tags) -> int:
     if not candidates:
         return 0
     db.flush()   # the caller's pending changes too, so the count sees them
-    gone = 0
-    for tag in candidates:
-        used = db.query(models.recipe_tags.c.recipe_id).filter(models.recipe_tags.c.tag_id == tag.id).first()
-        if used is None:
-            db.delete(tag)
-            gone += 1
-    return gone
+    gone = [t for t in candidates
+            if db.query(models.recipe_tags.c.recipe_id).filter(models.recipe_tags.c.tag_id == t.id).first() is None]
+    if gone:
+        # As the Settings delete does: out of the learned tagger's known
+        # tags first, so it can't suggest (and an import recreate) a tag
+        # that's going (GPT review of 0252). If the caller's transaction is
+        # rolled back, the tag stays and is only missing from the learned
+        # suggestions until the next retrain or restart.
+        learning.drop_known_tags([(t.name, t.category) for t in gone])
+    for tag in gone:
+        db.delete(tag)
+    return len(gone)
 
 
 def drop_all_unused_tags(db: Session) -> int:

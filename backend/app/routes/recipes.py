@@ -23,7 +23,7 @@ from .. import seasons
 from .. import duplicates
 from ..ml import service as learning
 from ..file_validation import safe_join
-from ..tag_cleanup import drop_unused_tags
+from ..tag_cleanup import BUILT_IN, drop_unused_tags
 from .common import recipe_export_response, _add_lines, _apply_tags, _copy_upload, _demote_to_tmp, _get_or_create_tags, _ingredient_fields, _iso_utc, _logged_minutes, _promote_temp_file, _remove_photo, _split_keywords, _utc_now, refresh_user_keywords
 from fastapi import APIRouter
 from ..logging_setup import get_logger
@@ -984,6 +984,11 @@ def create_tag(payload: schemas.TagDefIn, db: Session = Depends(get_db)):
     if not tag:
         tag = models.Tag(name=name, category=payload.category, subgroup=None, user_defined=True)
         db.add(tag)
+    elif (tag.name, tag.category) not in BUILT_IN:
+        # A tag first typed on a recipe, now added here: it's the owner's,
+        # kept when no recipe has it and deletable here (GPT review of
+        # 0252). A built-in one stays built-in.
+        tag.user_defined = True
     tag.keywords = ", ".join(_split_keywords(payload.keywords))
     tag.rules_out_vegetarian = payload.rules_out_vegetarian and payload.category == "main_ingredient"
     db.commit()
