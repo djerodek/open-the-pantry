@@ -145,6 +145,8 @@ the next scan.
 
 - **Tags** in three built-in groups (meal type, cooking style, main
   ingredient) plus your own, suggested from keywords in English and French.
+  A tag typed on a recipe goes when no recipe has it any more; built-in
+  tags and those added in Settings stay.
 - **Learning** (Settings → Learning) trains two small models on your
   corrected recipes, for reading imports and for tags; Settings shows how
   each scores against the rules.

@@ -9,6 +9,7 @@ from fastapi import HTTPException, UploadFile, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from .. import models, schemas
+from ..tag_cleanup import drop_unused_tags
 from ..database import SessionLocal, DATA_DIR, UPLOADS_DIR, TMP_DIR
 from ..ingestion.url_ingest import safe_get
 from ..ingestion.pdf_read import extract_largest_embedded_image
@@ -294,7 +295,10 @@ def _ingredient_fields(ing: schemas.IngredientIn) -> dict:
 
 
 def _apply_tags(db: Session, recipe: models.Recipe, tag_ins: list[schemas.TagIn]):
+    before = list(recipe.tags)
     recipe.tags = _get_or_create_tags(db, tag_ins)
+    # A typed tag this recipe was the last to have goes (tag_cleanup).
+    drop_unused_tags(db, [t for t in before if t not in recipe.tags])
     # Denormalized search column -- see init_db.py FTS setup for why this
     # exists instead of a trigger across the recipe_tags join table.
     recipe.tags_text = " ".join(t.name for t in recipe.tags)

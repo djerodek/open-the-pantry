@@ -303,6 +303,10 @@ def init_db():
             if not db.get(models.TagGroup, key):
                 db.add(models.TagGroup(key=key, label=label, builtin=True,
                                            position=1000 if key == "custom" else pos))
+        # Typed tags no recipe has, left from before they went with their
+        # last recipe (tag_cleanup, owner 2026-11-28).
+        from .tag_cleanup import drop_all_unused_tags
+        drop_all_unused_tags(db)
         db.commit()
     finally:
         db.close()

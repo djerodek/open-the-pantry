@@ -892,7 +892,13 @@ async function loadTags() {
     const [res, gres] = await Promise.all([fetch(`${API}/tags`), fetch(`${API}/tag-groups`).catch(() => null)]);
     if (res.ok) {
       const tags = await res.json();
-      if (Array.isArray(tags)) state.allTags = tags;
+      if (Array.isArray(tags)) {
+        state.allTags = tags;
+        // A filter on a tag that's gone (its last recipe lost it) would
+        // show nothing and couldn't be turned off from the side menu.
+        const names = new Set(tags.map((t) => t.name));
+        for (const set of [state.filterTags, state.excludeTags]) for (const n of [...set]) if (!names.has(n)) set.delete(n);
+      }
     }
     if (gres && gres.ok) state.tagGroups = await gres.json();
   } catch { /* offline: keep what we have */ }
@@ -1711,6 +1717,7 @@ async function batchTags(action) {
   if (body.missing.length) parts.push(txn(body.missing.length, "{n} recipe no longer exists.", "{n} recipes no longer exist."));
   status.textContent = parts.join(" ");
   announce(parts.join(" "));
+  if (action === "remove") await loadTags();   // a typed tag taken off its last recipe is gone
   loadRecipes({ quiet: true });
 }
 $("#batch-tags-add").addEventListener("click", () => batchTags("add"));
@@ -2085,7 +2092,7 @@ async function binAction(recipe, action, btn) {
   $("#bin-status").textContent = msg;
   announce(msg);
   if (action === "restore") { await loadTimeBuckets(); loadRecipes(); }
-  else refreshBin();
+  else { refreshBin(); loadTags(); }   // a typed tag only it had is gone
 }
 
 $("#bin-empty").addEventListener("click", async () => {
@@ -2100,6 +2107,7 @@ $("#bin-empty").addEventListener("click", async () => {
   $("#bin-status").textContent = msg;
   announce(msg);
   refreshBin();
+  loadTags();
 });
 
 // The sidebar's "To review (n)". The last recipe reviewed turns the

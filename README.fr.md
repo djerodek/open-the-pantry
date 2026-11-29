@@ -171,7 +171,9 @@ n'ont pas pu être envoyés attendent la prochaine.
 
 - **Étiquettes** en trois groupes intégrés (type de repas, mode de
   cuisson, ingrédient principal) plus les vôtres, suggérées d'après des
-  mots-clés en anglais et en français.
+  mots-clés en anglais et en français. Une étiquette tapée sur une recette
+  disparaît quand plus aucune recette ne l'a; les étiquettes intégrées et
+  celles ajoutées dans les Paramètres restent.
 - **L'apprentissage** (Paramètres → Apprentissage) entraîne deux petits
   modèles sur vos recettes corrigées, pour lire les importations et pour
   les étiquettes; les Paramètres montrent le score de chacun face aux

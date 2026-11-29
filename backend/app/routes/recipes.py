@@ -23,6 +23,7 @@ from .. import seasons
 from .. import duplicates
 from ..ml import service as learning
 from ..file_validation import safe_join
+from ..tag_cleanup import drop_unused_tags
 from .common import recipe_export_response, _add_lines, _apply_tags, _copy_upload, _demote_to_tmp, _get_or_create_tags, _ingredient_fields, _iso_utc, _logged_minutes, _promote_temp_file, _remove_photo, _split_keywords, _utc_now, refresh_user_keywords
 from fastapi import APIRouter
 from ..logging_setup import get_logger
@@ -549,8 +550,10 @@ def _delete_for_good(db: Session, recipes: list) -> int:
     for start in range(0, len(recipes), DELETE_CHUNK):
         chunk = recipes[start:start + DELETE_CHUNK]
         photos = [r.image_path for r in chunk]
+        tags = [t for r in chunk for t in r.tags]
         for r in chunk:
             db.delete(r)
+        drop_unused_tags(db, tags)           # typed tags only these recipes had (tag_cleanup)
         db.commit()
         for photo in photos:
             _remove_photo(db, photo, "delete_for_good")
@@ -641,6 +644,8 @@ def batch_tag_recipes(payload: schemas.BatchTagRequest, db: Session = Depends(ge
             continue
         recipe.tags_text = " ".join(t.name for t in recipe.tags)   # search column, see _apply_tags
         changed.append(recipe_id)
+    if payload.action == "remove" and changed:
+        drop_unused_tags(db, [tag])          # a typed tag taken off its last recipes (tag_cleanup)
     db.commit()
     log.info("Batch tags: %s %r on %d recipe(s)", payload.action, tag.name, len(changed))
     return {"changed": changed, "unchanged": unchanged, "full": full, "missing": missing}

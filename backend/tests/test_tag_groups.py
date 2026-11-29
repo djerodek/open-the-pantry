@@ -132,3 +132,89 @@ def test_tag_in_a_missing_group_moves_to_custom(client):
     client.delete(f"/api/tags/{tid}")
 
 
+
+
+def test_a_typed_tag_goes_with_its_last_recipe(client):
+    """Owner, 2026-11-28 (review-0248 #4): a tag typed on a recipe goes when
+    no recipe has it any more: taken off by editing, by Select -> Tags, or
+    its last recipe deleted for good. A recipe in Recently deleted still
+    holds it. Built-in tags, tags added in Settings and tags given keywords
+    stay."""
+    import uuid
+    from app.database import SessionLocal
+    from app import models
+    from app.tag_cleanup import drop_all_unused_tags
+
+    def names():
+        return {t["name"] for t in client.get("/api/tags").json()}
+
+    def recipe(tags):
+        r = client.post("/api/recipes", json={"title": f"Tag rule {uuid.uuid4().hex[:6]}", "source_type": "manual",
+                                               "ingredients": [], "steps": [], "tags": tags})
+        assert r.status_code == 200, r.text
+        return r.json()["id"]
+
+    def put_tags(rid, tags):
+        full = client.get(f"/api/recipes/{rid}").json()
+        body = {k: full[k] for k in ("title", "source_type", "servings", "prep_time", "cook_time", "total_time",
+                                     "source_url")}
+        body.update(ingredients=[{"raw_line": i["raw_line"], "name": i["raw_line"]} for i in full["ingredients"]],
+                    steps=[s["text"] for s in full["steps"]], tags=tags)
+        assert client.put(f"/api/recipes/{rid}", json=body).status_code == 200
+
+    tag = f"Zz{uuid.uuid4().hex[:6]}"
+    typed = [{"name": tag, "category": "custom"}, {"name": "Dinner", "category": "meal_type"}]
+    # Edit: taken off its only recipe.
+    a = recipe(typed)
+    assert tag in names()
+    put_tags(a, [{"name": "Dinner", "category": "meal_type"}])
+    assert tag not in names() and "Dinner" in names()       # the built-in one stays
+    # Select -> Tags on two recipes, and Recently deleted holding it.
+    b, c = recipe(typed), recipe(typed)
+    tid = next(t["id"] for t in client.get("/api/tags").json() if t["name"] == tag)
+    assert client.post("/api/recipes/batch-tags", json={"ids": [b], "tag_id": tid, "action": "remove"}).status_code == 200
+    assert tag in names()                                   # c still has it
+    assert client.delete(f"/api/recipes/{c}").status_code == 200
+    assert tag in names()                                   # c can still be put back
+    assert client.delete(f"/api/recently-deleted/{c}").status_code == 200
+    assert tag not in names()
+    # Kept: a tag added in Settings, and one given keywords.
+    kept = f"Zk{uuid.uuid4().hex[:6]}"
+    assert client.post("/api/tags", json={"name": kept, "category": "custom", "keywords": ""}).status_code == 200
+    d = recipe([{"name": kept, "category": "custom"}])
+    put_tags(d, [])
+    assert kept in names()
+    worded = f"Zw{uuid.uuid4().hex[:6]}"
+    e = recipe([{"name": worded, "category": "custom"}])
+    db = SessionLocal()
+    try:
+        db.query(models.Tag).filter_by(name=worded).one().keywords = "zwword"
+        db.commit()
+    finally:
+        db.close()
+    put_tags(e, [])
+    assert worded in names()
+    # Start-up: one left unused from before the rule goes.
+    db = SessionLocal()
+    try:
+        db.add(models.Tag(name=f"Zold{uuid.uuid4().hex[:6]}", category="custom"))
+        db.commit()
+        before = db.query(models.Tag).count()
+        assert drop_all_unused_tags(db) >= 1
+        db.commit()
+        assert db.query(models.Tag).count() < before
+        assert db.query(models.Tag).filter_by(name="Dinner", category="meal_type").count() == 1
+    finally:
+        db.close()
+    for rid in (b, d, e):
+        client.delete(f"/api/recipes/{rid}")
+        client.delete(f"/api/recently-deleted/{rid}")
+    db = SessionLocal()
+    try:
+        for n in (kept, worded):
+            t = db.query(models.Tag).filter_by(name=n).first()
+            if t:
+                db.delete(t)
+        db.commit()
+    finally:
+        db.close()
