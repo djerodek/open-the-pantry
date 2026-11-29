@@ -34,7 +34,7 @@ def test_actions_are_the_node_24_releases():
     setup-python v5 were Node 20, forced onto 24 with a warning."""
     pinned = dict(re.findall(r"uses:\s*([\w./-]+)@[0-9a-f]{40} # (v[\d.]+)", _ci()))
     assert pinned == {
-        "actions/checkout": "v7.0.1", "actions/setup-python": "v7.1.0",
+        "actions/checkout": "v7.0.1", "actions/setup-python": "v7.1.0", "actions/setup-node": "v7.1.0",
         "docker/setup-buildx-action": "v4.4.1", "docker/build-push-action": "v7.4.0",
         "docker/setup-qemu-action": "v4.4.0", "docker/login-action": "v4.7.0",
         "docker/metadata-action": "v6.2.0", "peter-evans/dockerhub-description": "v5.0.0",

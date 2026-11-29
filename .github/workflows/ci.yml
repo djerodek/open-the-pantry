@@ -42,6 +42,13 @@ jobs:
         with:
           python-version: "3.13"
 
+      # ESLint 10 needs Node 20.19 or later; the runner's own Node isn't
+      # pinned (DeepSeek review of 0249-0251).
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
       - name: Install system dependencies
         run: |
           sudo apt-get update

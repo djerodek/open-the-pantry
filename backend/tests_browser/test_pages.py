@@ -1652,8 +1652,11 @@ def test_a_printed_recipe_runs_onto_more_pages(server, api, page):
     from pypdf import PdfReader
     pages = PdfReader(io.BytesIO(pdf)).pages
     assert len(pages) >= 3
-    # Page 1 starts with the recipe, not an empty page (review-0248 #1).
-    assert pages[0].extract_text().lstrip().startswith(r["title"])
+    # Page 1 starts with the recipe, not an empty page (review-0248 #1);
+    # its first line, so a title wrapped onto two lines still counts
+    # (DeepSeek review of 0249).
+    first = pages[0].extract_text().strip().split("\n")[0].strip()
+    assert first and r["title"].startswith(first), first
 
 
 
@@ -1692,7 +1695,12 @@ def test_review_0248_recipe_view(server, api, page):
     wait_until(pg, "window.__said.includes('Recipe updated.')")
     pg.wait_for_timeout(600)
     assert pg.evaluate("document.querySelector('#status-region').textContent") == "Recipe updated."
-    pg.keyboard.press("Escape")
+    # Delete: "Moved to Recently deleted…" stays too (DeepSeek review of 0249).
+    pg.evaluate("window.__said = []; null")
+    pg.click("#recipe-detail-body button:has-text('Delete')")
+    wait_until(pg, "window.__said.some((t) => t.startsWith('Moved to Recently deleted'))")
+    pg.wait_for_timeout(600)
+    assert pg.evaluate("document.querySelector('#status-region').textContent").startswith("Moved to Recently deleted")
     pg.fill("#search-input", "zzzqqqnothing")
     pg.press("#search-input", "Enter")
     wait_until(pg, "!!document.querySelector('.empty-state')")
@@ -1708,6 +1716,7 @@ def test_line_icons_and_a_scan_behind_a_proxy(server, api, page):
     email takes minutes, and an answer that isn't the app's (a proxy giving
     up) says the scan may still be running."""
     r = add_recipe(api, f"Icons {uuid.uuid4().hex[:6]}")
+    api.patch(f"/api/recipes/{r['id']}/notes", json={"notes": "A note"})   # the card's notes icon
     p = page()
     pg = p.page
     pg.route("**/api/email-status", lambda route: route.fulfill(json={"enabled": True}))
@@ -1717,6 +1726,7 @@ def test_line_icons_and_a_scan_behind_a_proxy(server, api, page):
     pg.wait_for_selector(f"text={r['title']}")
     assert not _EMOJI.search(pg.inner_text("#search-form, .recipe-card"))
     assert pg.locator("#search-form button[type=submit] svg.line-icon").count() == 1
+    assert pg.locator(f".recipe-card:has-text('{r['title']}') .card-notes-icon svg").count() == 1
     # The recipe's rating, time, difficulty and notes buttons.
     pg.click(f"text={r['title']}")
     pg.wait_for_selector("#recipe-detail-heading")

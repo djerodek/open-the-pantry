@@ -31,7 +31,7 @@ def drop_unused_tags(db: Session, tags) -> int:
     candidates = [t for t in {t.id: t for t in tags if t is not None}.values() if not _kept(t)]
     if not candidates:
         return 0
-    db.flush()
+    db.flush()   # the caller's pending changes too, so the count sees them
     gone = 0
     for tag in candidates:
         used = db.query(models.recipe_tags.c.recipe_id).filter(models.recipe_tags.c.tag_id == tag.id).first()
