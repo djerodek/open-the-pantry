@@ -3,7 +3,7 @@
   "private": true,
   "description": "CI's undefined-name check for the page scripts (eslint.config.mjs). Not part of the app or the image.",
   "devDependencies": {
-    "eslint": "9.39.5",
-    "globals": "15.12.0"
+    "eslint": "10.15.0",
+    "globals": "17.14.0"
   }
 }

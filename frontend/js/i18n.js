@@ -57,7 +57,7 @@
     "Search": "Rechercher",
     "Clear search": "Effacer la recherche",
     "Search recipes": "Rechercher des recettes",
-    "Search recipes...": "Rechercher des recettes…",
+    "Search recipes…": "Rechercher des recettes…",
     "Settings": "Paramètres",
     "Close dialog": "Fermer la fenêtre",
     "Select": "Sélectionner",
@@ -247,8 +247,9 @@
     "Couldn't load recipes ({1}).": "Impossible de charger les recettes ({1}).",
     "{n} recipe found": "{n} recette trouvée",
     "{n} recipes found": "{n} recettes trouvées",
-    "No recipes match. Tap + to add one, or adjust your filters.":
-      "Aucune recette ne correspond. Touchez + pour en ajouter une, ou modifiez vos filtres.",
+    "No recipes match. Change the search or the filters.":
+      "Aucune recette ne correspond. Modifiez la recherche ou les filtres.",
+    "No recipes yet. Add one with the + button.": "Aucune recette pour l'instant. Ajoutez-en une avec le bouton +.",
     "Web": "Web",
     "Screenshot": "Capture d'écran",
     "Handwritten/Manual": "Manuscrite/manuelle",
@@ -808,10 +809,10 @@
     "Change settings password": "Changer le mot de passe des paramètres",
     "Protects Email ingest, HTTPS, Logs, Email PDF, restoring and automatic backups. Everything else stays open.":
       "Protège la réception par courriel, HTTPS, le journal, l'envoi du PDF par courriel, la restauration et les sauvegardes automatiques. Le reste demeure ouvert.",
-    "Email ingest, HTTPS, Logs and Email PDF use your email account or DNS login, so they're behind a password. Create it now. Everything else in the app stays open.":
-      "La réception par courriel, HTTPS, le journal et l'envoi du PDF par courriel utilisent votre compte de courriel ou votre accès DNS; ils sont donc protégés par un mot de passe. Créez-le maintenant. Tout le reste de l'application demeure ouvert.",
-    "Email ingest, HTTPS, Logs and Email PDF are locked. Enter the settings password to unlock them on this device for 15 minutes.":
-      "La réception par courriel, HTTPS, le journal et l'envoi du PDF par courriel sont verrouillés. Entrez le mot de passe des paramètres pour les déverrouiller sur cet appareil pendant 15 minutes.",
+    "Email ingest, HTTPS, Logs, Email PDF, restoring and automatic backups are behind a password: some use your email account or DNS login, and a restore replaces your library. Create it now. Everything else in the app stays open.":
+      "La réception par courriel, HTTPS, le journal, l'envoi du PDF par courriel, la restauration et les sauvegardes automatiques sont protégés par un mot de passe : certains utilisent votre compte de courriel ou votre accès DNS, et une restauration remplace votre bibliothèque. Créez-le maintenant. Tout le reste de l'application demeure ouvert.",
+    "Email ingest, HTTPS, Logs, Email PDF, restoring and automatic backups are locked. Enter the settings password to unlock them on this device for 15 minutes.":
+      "La réception par courriel, HTTPS, le journal, l'envoi du PDF par courriel, la restauration et les sauvegardes automatiques sont verrouillés. Entrez le mot de passe des paramètres pour les déverrouiller sur cet appareil pendant 15 minutes.",
     "Every other device that's unlocked gets locked.": "Tous les autres appareils déverrouillés seront verrouillés.",
     "At least 8 characters. Forgot it? Delete admin-password.json in the app's data folder. Creating a new password then clears the saved email password and HTTPS, which you set up again.":
       "Au moins 8 caractères. Oublié? Supprimez admin-password.json dans le dossier de données de l'application. Créer un nouveau mot de passe efface alors le mot de passe de courriel enregistré et HTTPS, que vous configurez de nouveau.",

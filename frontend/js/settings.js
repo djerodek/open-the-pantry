@@ -24,6 +24,10 @@ import {
 } from "./app.js";
 import { savedResultRow, renderBatchResults, modeSwitchControl } from "./add_recipe.js";
 
+// An English date ends in "a.m." or "p.m."; a sentence ending on one keeps
+// a single period ("8:52 a.m.", not "8:52 a.m..": review-0248 N1).
+const oneStop = (s) => s.replace(/\.\.(?=\s|$)/g, ".");
+
 // One chooser, one Download button. There used to be two separate buttons
 // with the explanation in small print underneath, which read as "a backup
 // button" plus something else rather than as a choice of format.
@@ -62,7 +66,7 @@ function renderAutoBackup(st) {
   const parts = [];
   if (st.running) parts.push(tx("A backup is being made now."));
   else if (!st.last_run_at) parts.push(tx("No automatic backup yet."));
-  else if (st.last_ok) parts.push(tx("Last: {1}.", { 1: fmtDateTime(st.last_run_at) }));
+  else if (st.last_ok) parts.push(oneStop(tx("Last: {1}.", { 1: fmtDateTime(st.last_run_at) })));
   else parts.push(tx("Last one failed ({1}): {2}", { 1: fmtDateTime(st.last_run_at), 2: st.last_message || "" }));
   if (st.backups.length) {
     const total = st.backups.reduce((a, b) => a + b.size, 0);
@@ -176,7 +180,6 @@ export function initBackupPanel() {
       importBtn.disabled = true;
       // A .zip may be a full backup: ask the server what it is first.
       if (/\.zip$/i.test(file.name)) {
-        status.textContent = tx("Checking {1}…", { 1: file.name });
         try {
           const body = new FormData();
           body.append("file", file);
@@ -193,15 +196,18 @@ export function initBackupPanel() {
               if (!ok) { status.textContent = ""; importBtn.disabled = false; return; }
             }
           }
+          // Shown once the password, if asked, is in: nothing is checked
+          // while the dialog is open (review-0248 N2).
+          status.textContent = tx("Checking {1}…", { 1: file.name });
           const res = await adminFetch(`${API}/backup/restore/check`, { method: "POST", body });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) { status.textContent = apiErrorText(data, res.status); importBtn.disabled = false; return; }
           if (data.kind === "backup") {
             pendingRestore = data;
             const when = data.created_at ? fmtDateTime(data.created_at) : tx("an unknown date");
-            $("#restore-summary").textContent = tx(
+            $("#restore-summary").textContent = oneStop(tx(
               "This is a full backup from {1}. Recipes: {2}; photos and PDFs: {3}. Restoring replaces your whole library (recipes here now: {4}) with it. A safety copy of your current library is saved first.",
-              { 1: when, 2: data.recipes, 3: data.files, 4: data.current_recipes });
+              { 1: when, 2: data.recipes, 3: data.files, 4: data.current_recipes }));
             restoreConfirm.hidden = false;
             status.textContent = "";
             $("#restore-cancel").focus();
@@ -334,9 +340,9 @@ function settingsPasswordDialog(mode, reset = false) {
     const intro = mode === "create" && reset
       ? tx("The settings password was reset. Creating a new one clears the saved email password and cPanel token and turns HTTPS off (its certificate is deleted); you then set both up again. Recipes and everything else are kept.")
       : mode === "create"
-      ? tx("Email ingest, HTTPS, Logs and Email PDF use your email account or DNS login, so they're behind a password. Create it now. Everything else in the app stays open.")
+      ? tx("Email ingest, HTTPS, Logs, Email PDF, restoring and automatic backups are behind a password: some use your email account or DNS login, and a restore replaces your library. Create it now. Everything else in the app stays open.")
       : mode === "unlock"
-        ? tx("Email ingest, HTTPS, Logs and Email PDF are locked. Enter the settings password to unlock them on this device for 15 minutes.")
+        ? tx("Email ingest, HTTPS, Logs, Email PDF, restoring and automatic backups are locked. Enter the settings password to unlock them on this device for 15 minutes.")
         : tx("Every other device that's unlocked gets locked.");
     body.appendChild(el("p", { class: "field-hint", text: intro }));
     const fields = mode === "create" ? [pwField, pw2Field] : mode === "unlock" ? [curField] : [curField, pwField, pw2Field];

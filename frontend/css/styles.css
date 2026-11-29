@@ -1894,7 +1894,8 @@ li.is-ticked .tick-text {
   li.is-ticked .tick-text { text-decoration: none; color: inherit; }
   /* A recipe open: only it, not the list behind it (it printed first). */
   body:has(#recipe-detail-overlay:not([hidden])) main { display: none !important; }
-  .app-shell { display: block; }
+  /* No minimum height on paper: it took the whole first page (review-0248 #1). */
+  .app-shell { display: block; min-height: 0; }
   main { padding: 0; }
   body { background: #fff; }
   /* Only when open: a closed dialog still holds the last recipe viewed. */

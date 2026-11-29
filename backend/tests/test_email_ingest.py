@@ -1724,3 +1724,8 @@ def test_links_to_the_sender_s_own_domain_are_left_out(tmp_path):
     with patch("app.ingestion.email_processing.ingest_url", side_effect=_Linked) as fetch:
         assert process_tagged_email(msg, str(tmp_path))["success"]
     fetch.assert_called_once_with("https://example.com/r/stew")
+    # review-0248 N3: a failed email names an own-domain link as such.
+    with patch("app.ingestion.email_processing.ingest_url", side_effect=RuntimeError("no recipe")):
+        tried = process_tagged_email(msg, str(tmp_path)).get("error", "")
+    assert "1 link(s) to your own email domain not followed" in tried
+    assert "footer or social" not in tried

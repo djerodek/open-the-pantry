@@ -127,6 +127,18 @@ function ovenText(oven) {
   return degrees(range(tempUnit() === "C" ? oven.c : oven.f), tempUnit());
 }
 
+// The temperature in the unit not shown, hidden: the search finds "74°C"
+// while °F is shown, and the other way round (review-0248 #5).
+const otherUnit = () => (tempUnit() === "C" ? "F" : "C");
+function altTemp(text) {
+  return el("span", { class: "ref-alt", hidden: "", text: ` ${text}` });
+}
+function ovenNodes(oven) {
+  const other = otherUnit();
+  return [el("span", { class: "nowrap", text: ovenText(oven) }),
+    altTemp(degrees(range(other === "C" ? oven.c : oven.f), other))];
+}
+
 // Minutes as the U.S. chart writes them: "45–60 min", "1¼–1½ h";
 // "1 h 15 à 1 h 30" in French.
 function durationText(minutes) {
@@ -150,6 +162,7 @@ function tempNodes(temps, key, marks) {
   return (temps[key] || []).map((x) => el("span", { class: "ref-temp" }, [
     el("strong", { class: "nowrap", text: degrees(tempUnit() === "C" ? x.c : x.f, tempUnit()) }),
     x.label ? document.createTextNode(` ${t(x.label)}`) : null,
+    altTemp(degrees(otherUnit() === "C" ? x.c : x.f, otherUnit())),
   ]));
 }
 
@@ -207,7 +220,7 @@ function meatChart(m) {
       const symbol = r.mark && r.temp !== "cooked" ? ` ${m.marks[r.mark].symbol}` : "";
       const cut = [el("span", { class: "ref-cut", text: t(r.cut) + symbol })];
       if (r.ca) cut.push(el("span", { class: "ref-ca", text: tx("In Canada: {1}", { 1: t(r.ca) }) }));
-      return [cut, weightNodes(r), el("span", { class: "nowrap", text: ovenText(r.oven) }), timeNodes(r.time),
+      return [cut, weightNodes(r), ovenNodes(r.oven), timeNodes(r.time),
         tempNodes(m.temps, r.temp, m.marks)];
     });
     part.push(table([tx("Cut"), tx("Weight"), tx("Oven"), tx("Time"), H], rows));
@@ -368,7 +381,12 @@ function fold(s) {
 function entryText(entry) {
   let s = entry.textContent;
   for (let b = entry.closest(".ref-block"); b; b = b.parentElement.closest(".ref-block")) s += " " + b.dataset.title;
-  return fold(s);
+  s = fold(s);
+  // A temperature in a sentence ("by 25°F") is shown in one unit only;
+  // its other unit is added for the search, converted.
+  const alt = [...s.matchAll(/(\d+)°([cf])/g)].map(([, n, u]) => (u === "f"
+    ? `${Math.round(((n - 32) * 5) / 9)}°c` : `${Math.round((n * 9) / 5 + 32)}°f`));
+  return alt.length ? `${s} ${alt.join(" ")}` : s;
 }
 
 // Entries matching in `root`; shows or hides them (and empty blocks) when show is true.
@@ -392,7 +410,9 @@ function applySearch(data) {
   const words = fold($("#reference-search").value).split(/\s+/).filter(Boolean);
   const body = $("#reference-body");
   const found = $("#reference-found");
-  body.querySelectorAll(".ref-none").forEach((n) => n.remove());
+  // While searching, the intro folds away so the matches come right under
+  // the search box, in view on a phone with its keyboard up (review-0248 #5).
+  body.querySelectorAll(".ref-intro").forEach((n) => { n.hidden = words.length > 0; });
   if (!words.length) {
     body.querySelectorAll(".ref-entry, .ref-block").forEach((n) => { n.hidden = false; });
     found.replaceChildren();
@@ -415,7 +435,9 @@ function applySearch(data) {
       // Comma-separated when two charts have matches (DeepSeek review of 0235).
       ...elsewhere.flatMap(([id, n], i) => [i ? document.createTextNode(", ") : null,
         el("button", { type: "button", class: "btn-link ref-elsewhere", "data-chart": id,
-          text: `${chartTitle(id)} (${n})`, onclick: () => showChart(id) })].filter(Boolean)));
+          // The button goes with the redraw: focus back to the search box.
+          text: `${chartTitle(id)} (${n})`, onclick: () => { $("#reference-search").focus(); showChart(id); } })]
+        .filter(Boolean)));
   }
 }
 

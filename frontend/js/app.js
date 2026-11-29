@@ -198,6 +198,15 @@ function closeModal(overlay) {
 function trapFocus(e) {
   if (e.key === "Escape") {
     const openOverlay = topOverlay();
+    // A menu open in the dialog (Share, a rating) closes first, back to
+    // its button, as the quick reference menu does (review-0248 #3).
+    const menu = openOverlay && openOverlay.querySelector(".share-menu:not([hidden]), .rating-popover:not([hidden])");
+    if (menu) {
+      menu.hidden = true;
+      const toggle = menu.parentElement.querySelector("[aria-expanded]");
+      if (toggle) { toggle.setAttribute("aria-expanded", "false"); toggle.focus({ preventScroll: true }); }
+      return;
+    }
     if (openOverlay === addOverlay) discardCurrentDraftFiles();
     // Escape is a third way out of the recipe detail -- release the
     // wake lock here too, or the screen stays on after dismissal.
@@ -1506,7 +1515,7 @@ autotagBtn.addEventListener("click", async () => {
       if (done.changes.length) autotagResult.appendChild(autotagChangeList(done.changes));
       announce(tx("Added {1} tags.", { 1: done.tags_added }));
       await loadTags();
-      loadRecipes();
+      loadRecipes({ quiet: true });
     } catch (e) {
       announceError(tx("Couldn't add the tags ({1}). Nothing was changed.", { 1: e.message }));
       apply.disabled = cancel.disabled = false;
@@ -1702,7 +1711,7 @@ async function batchTags(action) {
   if (body.missing.length) parts.push(txn(body.missing.length, "{n} recipe no longer exists.", "{n} recipes no longer exist."));
   status.textContent = parts.join(" ");
   announce(parts.join(" "));
-  loadRecipes();
+  loadRecipes({ quiet: true });
 }
 $("#batch-tags-add").addEventListener("click", () => batchTags("add"));
 $("#batch-tags-remove").addEventListener("click", () => batchTags("remove"));
@@ -1848,7 +1857,7 @@ $("#merge-form").addEventListener("submit", async (e) => {
   announce(tx("Merged into “{1}”. The other recipe is in Recently deleted.", { 1: merged.title }));
   await loadTags();
   await loadTimeBuckets();
-  loadRecipes();
+  loadRecipes({ quiet: true });
 });
 
 $("#batch-delete-btn").addEventListener("click", async () => {
@@ -1908,7 +1917,7 @@ $("#batch-delete-btn").addEventListener("click", async () => {
   announce(summary);
   updateBatchBar();
   await loadTimeBuckets();
-  loadRecipes();
+  loadRecipes({ quiet: true });
 });
 
 // -------------------------------------------------------------------
@@ -1952,7 +1961,10 @@ function showSearchNote(res) {
 // filters used to replace the list after a faster one for the new
 // filters (review of 0158).
 let recipesGeneration = 0;
-async function loadRecipes() {
+// quiet: after an action that announced its own result ("Recipe
+// updated."), the list refreshes without announcing "N recipes found",
+// which would replace that message a moment later (review-0248 #2).
+async function loadRecipes({ quiet = false } = {}) {
   const generation = ++recipesGeneration;
   const stale = () => generation !== recipesGeneration;
   syncBestMatch();
@@ -1996,7 +2008,7 @@ async function loadRecipes() {
   showSearchNote(res);
   currentRecipes = recipes;
   renderRecipeList(currentRecipes);
-  announce(txn(currentRecipes.length, "{n} recipe found", "{n} recipes found"));
+  if (!quiet) announce(txn(currentRecipes.length, "{n} recipe found", "{n} recipes found"));
   refreshReviewCount();
   refreshBin();
 }
@@ -2124,7 +2136,7 @@ async function markReviewed(recipe) {
   }
   announce(tx("Marked as checked."));
   renderRecipeDetail(await res.json());
-  loadRecipes();
+  loadRecipes({ quiet: true });
 }
 
 // Top of a recipe saved without review: where it came from, and the
@@ -2642,7 +2654,12 @@ function renderRecipeList(recipes) {
   region.innerHTML = "";
 
   if (!recipes.length) {
-    region.appendChild(el("div", { class: "empty-state", text: tx("No recipes match. Tap + to add one, or adjust your filters.") }));
+    // An empty library and a search that finds nothing get their own
+    // message, and "+" isn't "tapped" on a desktop (review-0248 N5).
+    const searching = state.query || activeFilterCount() > 0;
+    region.appendChild(el("div", { class: "empty-state", text: searching
+      ? tx("No recipes match. Change the search or the filters.")
+      : tx("No recipes yet. Add one with the + button.") }));
     return;
   }
 
@@ -2971,7 +2988,7 @@ function showcaseImageSection(recipe) {
         recipe.image_path = (await patchRes.json()).image_path;
         announce(tx("Photo updated."));
         render();
-        loadRecipes();  // keep the list thumbnail in sync
+        loadRecipes({ quiet: true });  // keep the list thumbnail in sync
       } else {
         discardDraftFile(stored_file);
         announceError(tx("Could not save photo."));
@@ -2995,7 +3012,7 @@ function showcaseImageSection(recipe) {
             recipe.image_path = null;
             announce(tx("Photo removed."));
             render();
-            loadRecipes();
+            loadRecipes({ quiet: true });
           } else {
             announceError(tx("Could not remove photo."));
           }
@@ -3136,7 +3153,7 @@ function renderRecipeEditForm(recipe) {
         announce(tx("Recipe updated."));
         renderRecipeDetail(updated);
         await loadTags();
-        loadRecipes();
+        loadRecipes({ quiet: true });
       } catch (err) {
         statusLine.textContent = err.message;
       }
@@ -3214,6 +3231,13 @@ function renderRecipeEditForm(recipe) {
     el("div", { style: "display:flex;gap:0.5rem;margin-top:1rem;flex-wrap:wrap;" }, [saveBtn, ...reviewButtons, cancelBtn]),
     statusLine,
   ]));
+  // The form replaces the recipe: start at its top, with focus on its
+  // heading, not where the recipe was scrolled (review-0248 #6). The
+  // heading, not the title field, so a phone's keyboard doesn't pop up.
+  $("#recipe-detail-modal").scrollTop = 0;
+  const heading = $("#recipe-detail-heading");
+  heading.setAttribute("tabindex", "-1");
+  heading.focus({ preventScroll: true });
 }
 
 // Under the ingredient and step boxes: how to start a part of the recipe
@@ -3694,7 +3718,7 @@ async function duplicateRecipe(recipe, btn) {
   renderRecipeEditForm(copy);
   $("#recipe-detail-modal").scrollTop = 0;
   await loadTags();
-  loadRecipes();
+  loadRecipes({ quiet: true });
 }
 
 async function deleteRecipe(id, btn, label) {
@@ -3713,7 +3737,7 @@ async function deleteRecipe(id, btn, label) {
     closeModal(detailOverlay);
     announce(tx("Moved to Recently deleted (in the side menu) for 30 days."));
     await loadTimeBuckets();
-    loadRecipes();
+    loadRecipes({ quiet: true });
     return;
   }
 

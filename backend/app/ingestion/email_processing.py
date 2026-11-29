@@ -280,12 +280,17 @@ def extract_email_parts(msg) -> dict:
     sender = sender_domain(msg)
     footer_links = [u for u in found if is_footer_link(u, sender)]
     urls = [u for u in found if u not in footer_links]
+    # Left out only for being on the sender's own domain: named apart in
+    # the reply, so a blog's own recipe sent from the blog's address isn't
+    # called a footer link (review-0248 N3).
+    own_links = [u for u in footer_links if not is_footer_link(u)]
 
     return {
         "pdf_bytes": pdf_bytes, "pdf_name": pdf_name,
         "doc_bytes": doc_bytes, "doc_name": doc_name,
         "image_bytes": image_bytes, "image_name": image_name,
-        "body_text": body_text, "urls": urls, "footer_links": footer_links, "skipped": skipped,
+        "body_text": body_text, "urls": urls, "footer_links": footer_links, "own_links": own_links,
+        "skipped": skipped,
     }
 
 
@@ -607,7 +612,11 @@ def process_tagged_email(msg, tmp_dir: str, links: bool = True, body: bool = Tru
             # part of the link, and it no longer opened (owner, 2026-11-25).
             tried.append(f"link {url} — {why}")
     if links and parts["footer_links"]:
-        tried.append(f"{len(parts['footer_links'])} footer or social link(s) not followed")
+        own = len(parts.get("own_links", []))
+        if len(parts["footer_links"]) > own:
+            tried.append(f"{len(parts['footer_links']) - own} footer or social link(s) not followed")
+        if own:
+            tried.append(f"{own} link(s) to your own email domain not followed")
 
     # 5. Last resort: treat the body text itself as the recipe.
     if not body:

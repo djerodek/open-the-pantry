@@ -1203,9 +1203,15 @@ def test_unsaved_notes_survive_closing_with_the_notes_button(server, api, page):
     assert pg.input_value(textarea) == "Saved."
 
 
+# The open chart's shown text: without the hidden other unit (.ref-alt,
+# there for the search: review-0248 #5).
+_SHOWN = ("(() => { const c = document.querySelector('#reference-body').cloneNode(true);"
+          " c.querySelectorAll('.ref-alt').forEach((n) => n.remove()); return c.textContent; })()")
+
+
 def _body_text(pg):
-    """The open chart's text, with the no-break spaces as plain spaces."""
-    return pg.evaluate("document.querySelector('#reference-body').textContent").replace("\xa0", " ")
+    """The open chart's shown text, with the no-break spaces as plain spaces."""
+    return pg.evaluate(_SHOWN).replace("\xa0", " ")
 
 
 def _open_chart(pg, chart, toggle="#topbar-ref-toggle", menu="#topbar-ref-menu"):
@@ -1243,7 +1249,7 @@ def test_quick_reference_from_the_top_bar_and_a_recipe(server, api, page):
     assert "180°F" in pg.locator(".ref-table-2 tr", has_text="Whole bird").first.inner_text()
     assert pg.evaluate("(() => { const m = document.querySelector('#reference-modal'); return m.scrollWidth <= m.clientWidth; })()")
     pg.click(".ref-units button[data-unit=C]")                 # °C, remembered on this device
-    wait_until(pg, "document.querySelector('#reference-body').textContent.includes('63°C')")
+    wait_until(pg, _SHOWN + ".includes('63°C')")
     text = _body_text(pg)
     assert "63°C medium-rare" in text and "218–232°C" in text and not re.search(r"\d ?°F", text)
     assert pg.evaluate("localStorage.getItem('recipe-app-reference-temperature')") == "C"
@@ -1253,7 +1259,7 @@ def test_quick_reference_from_the_top_bar_and_a_recipe(server, api, page):
     text = _body_text(pg)
     assert "cook it to 74°C; ground beef to 71°C" in text and "Saskatchewan Health Authority" in text
     pg.click(".ref-units button[data-unit=F]")
-    wait_until(pg, "document.querySelector('#reference-body').textContent.includes('165°F')")
+    wait_until(pg, _SHOWN + ".includes('165°F')")
     pg.keyboard.press("Escape")
     assert pg.is_hidden("#reference-overlay")
     assert pg.evaluate("document.activeElement.id") == "topbar-ref-toggle"
@@ -1377,6 +1383,16 @@ def test_quick_reference_search(server, page):
     wait_until(pg, "/matches/.test(document.querySelector('#reference-found').textContent)")
     assert pg.is_visible("#reference-body .ref-block[data-title='Pork']")      # 71°C
     assert pg.is_hidden("#reference-body .ref-block[data-title='Poultry']")   # 74°C and 82°C
+    # review-0248 #5: the unit not shown is found too, and the intro folds
+    # away while searching, so the matches come right under the box.
+    pg.fill("#reference-search", "74°C")
+    wait_until(pg, "/matches?/.test(document.querySelector('#reference-found').textContent)")
+    assert pg.is_visible("#reference-body .ref-block[data-title='Poultry']")
+    assert pg.is_hidden("#reference-body .ref-block[data-title='Pork']")
+    assert visible("#reference-body .ref-intro") == 0
+    pg.fill("#reference-search", "")
+    wait_until(pg, "document.querySelector('#reference-found').textContent === ''")
+    assert visible("#reference-body .ref-intro") > 0
     pg.fill("#reference-search", "")
     wait_until(pg, "document.querySelector('#reference-found').textContent === ''")
     assert visible("#reference-body .ref-entry") == total
@@ -1395,6 +1411,7 @@ def test_quick_reference_search(server, page):
     pg.click(".ref-elsewhere")
     wait_until(pg, "document.querySelector('#reference-heading').textContent === 'Cooking substitutions'")
     wait_until(pg, "document.querySelector('#reference-found').textContent === '1 match'")
+    assert pg.evaluate("document.activeElement.id") == "reference-search"   # review-0248 #5
     assert "Soy sauce" in pg.locator("#reference-body .ref-entry:not([hidden])").inner_text()
     pg.click(".ref-switch button[data-chart=baking]")         # the search follows to another chart
     wait_until(pg, "document.querySelector('#reference-heading').textContent === 'Baking substitutions'")
@@ -1633,4 +1650,50 @@ def test_a_printed_recipe_runs_onto_more_pages(server, api, page):
     assert pg.evaluate("document.documentElement.classList.contains('modal-open')")
     pdf = pg.pdf()
     from pypdf import PdfReader
-    assert len(PdfReader(io.BytesIO(pdf)).pages) >= 3
+    pages = PdfReader(io.BytesIO(pdf)).pages
+    assert len(pages) >= 3
+    # Page 1 starts with the recipe, not an empty page (review-0248 #1).
+    assert pages[0].extract_text().lstrip().startswith(r["title"])
+
+
+
+def test_review_0248_recipe_view(server, api, page):
+    """review-0248: Escape closes an open menu, not the recipe (#3); Edit
+    opens at the top of its form with focus on its heading (#6); "Recipe
+    updated." isn't replaced by "N recipes found" (#2); an empty search
+    has its own message (N5)."""
+    r = add_recipe(api, f"Review view {uuid.uuid4().hex[:6]}",
+                   steps=[f"Step {i}: a long line to make the recipe scroll a good way down." for i in range(1, 40)])
+    p = page()
+    pg = p.page
+    pg.set_viewport_size({"width": 390, "height": 844})
+    pg.goto(server["url"])
+    pg.wait_for_selector(f"text={r['title']}")
+    pg.click(f"text={r['title']}")
+    pg.wait_for_selector("#recipe-detail-heading")
+    for opener, menu in ((".share-toggle", "#share-menu"),
+                         ("#recipe-detail-body .rating-control button[aria-expanded]", "#recipe-detail-body .rating-popover")):
+        pg.click(opener)
+        assert pg.is_visible(menu)
+        pg.keyboard.press("Escape")
+        assert pg.is_hidden(menu) and pg.is_visible("#recipe-detail-heading"), menu
+        assert pg.evaluate("document.activeElement.getAttribute('aria-expanded')") == "false", menu
+    # Edit from the foot of the recipe.
+    pg.evaluate("document.querySelector('#recipe-detail-modal').scrollTop = 100000; null")
+    pg.click("button:has-text('Edit recipe')")
+    pg.wait_for_selector("#edit-title")
+    assert pg.evaluate("document.querySelector('#recipe-detail-modal').scrollTop") == 0
+    assert pg.evaluate("document.activeElement.id") == "recipe-detail-heading"
+    # Save: the announcement stays.
+    pg.evaluate("window.__said = []; new MutationObserver(() => window.__said.push("
+                "document.querySelector('#status-region').textContent)).observe("
+                "document.querySelector('#status-region'), { childList: true, characterData: true, subtree: true }); null")
+    pg.click("#recipe-detail-body button:has-text('Save')")
+    wait_until(pg, "window.__said.includes('Recipe updated.')")
+    pg.wait_for_timeout(600)
+    assert pg.evaluate("document.querySelector('#status-region').textContent") == "Recipe updated."
+    pg.keyboard.press("Escape")
+    pg.fill("#search-input", "zzzqqqnothing")
+    pg.press("#search-input", "Enter")
+    wait_until(pg, "!!document.querySelector('.empty-state')")
+    assert pg.inner_text(".empty-state") == "No recipes match. Change the search or the filters."

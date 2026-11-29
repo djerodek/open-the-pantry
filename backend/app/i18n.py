@@ -594,6 +594,8 @@ _FR_PATTERNS = [
        r"\1 liens dans le corps; au plus \2 sont suivis"),
     _p(r"(\d+) footer or social link\(s\) not followed",
        r"\1 lien(s) de bas de courriel ou de réseau social non suivi(s)"),
+    _p(r"(\d+) link\(s\) to your own email domain not followed",
+       r"\1 lien(s) vers le domaine de votre propre adresse courriel non suivi(s)"),
     _p(r"(\d+) link\(s\) not tried: at most (\d+) are followed in one email",
        r"\1 lien(s) non essayé(s) : au plus \2 sont suivis par courriel"),
     _p(r"(\d+) link\(s\) not tried: the email reached the (\d+)-minute limit\. Send them again\.",

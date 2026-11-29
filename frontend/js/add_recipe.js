@@ -85,7 +85,7 @@ function savedResultRow(recipeId, title, note) {
         del.remove();
         announce(tx("Moved to Recently deleted (in the side menu) for 30 days."));
         await loadTimeBuckets();
-        loadRecipes();
+        loadRecipes({ quiet: true });
         return;
       }
       del.disabled = false;
