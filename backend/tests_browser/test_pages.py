@@ -1605,6 +1605,17 @@ def test_a_card_copies_in_the_tap_on_a_secure_page(server, api, page):
     wait_until(pg, "[...document.querySelectorAll('[aria-live]')].some((n) => n.textContent.includes('copied'))")
     copied = pg.evaluate("navigator.clipboard.readText()")
     assert copied.startswith(r["title"]) and "- 1 cup flour" in copied and "2. Bake 20 minutes." in copied
+    # The recipe page has the whole recipe: its text is written at once,
+    # in the tap (DeepSeek review of 0247).
+    pg.evaluate("navigator.clipboard.writeText(''); window.__log = []; null")
+    pg.click(f"text={r['title']}")
+    pg.wait_for_selector("#recipe-detail-heading")
+    pg.click(".share-toggle")
+    pg.click("#share-menu button:has-text('Copy as text')")
+    wait_until(pg, "[...document.querySelectorAll('[aria-live]')].some((n) => n.textContent.includes('copied'))")
+    copied = pg.evaluate("navigator.clipboard.readText()")
+    assert copied.startswith(r["title"]) and "- 1 cup flour" in copied and "2. Bake 20 minutes." in copied
+    assert "write" not in pg.evaluate("window.__log")    # writeText, not the deferred write
 
 
 def test_a_printed_recipe_runs_onto_more_pages(server, api, page):

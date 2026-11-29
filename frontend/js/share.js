@@ -75,7 +75,9 @@
       await api.write([new window.ClipboardItem({ "text/plain": blob })]);
       return;
     }
-    const text = await content;
+    // A string is written without an await first, so the write stays in
+    // the tap itself (DeepSeek review of 0247).
+    const text = typeof content === "string" ? content : await content;
     if (api && api.writeText) {
       try { await api.writeText(text); return; } catch { /* the older copy command, below */ }
     }
