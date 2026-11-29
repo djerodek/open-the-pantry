@@ -22,6 +22,7 @@ import {
 // The + menu's "Check email inbox" (missing until 0190: the button threw
 // a ReferenceError; review of 0185-0189).
 import { runInboxScan } from "./settings.js";
+import { withIcon } from "./icons.js";
 
 // -------------------------------------------------------------------
 // Add-recipe modal: source picker -> ingestion form -> review -> save
@@ -42,14 +43,14 @@ function trackDraftFile(filename) {
 function showSourcePicker() {
   addBody.innerHTML = "";
   const picker = el("div", { class: "source-type-picker" }, [
-    el("button", { type: "button", text: tx("\ud83d\udd17 URL"), onclick: showUrlForm }),
+    el("button", { type: "button", onclick: showUrlForm }, withIcon("link", tx("URL"))),
     // One button for PDFs, Word, text and Markdown files (owner, 2026-11-18).
     el("button", { type: "button", class: "source-document", onclick: showPdfForm }, [
-      document.createTextNode(tx("\ud83d\udcc4 Document")),
+      ...withIcon("document", tx("Document")),
       el("span", { class: "source-type-note", text: tx("PDF / Word / TXT / MD") }),
     ]),
-    el("button", { type: "button", text: tx("\ud83d\udcf7 Screenshot/Photo"), onclick: () => showImageForm() }),
-    el("button", { type: "button", text: tx("\u270d\ufe0f Manual/Handwritten"), onclick: showManualForm }),
+    el("button", { type: "button", onclick: () => showImageForm() }, withIcon("camera", tx("Screenshot/Photo"))),
+    el("button", { type: "button", onclick: showManualForm }, withIcon("pen", tx("Manual/Handwritten"))),
   ]);
   addBody.appendChild(picker);
 
@@ -59,9 +60,8 @@ function showSourcePicker() {
     if (!settings || !settings.enabled || !picker.isConnected) return;
     const status = el("p", { class: "field-hint scan-status", role: "status" });
     const btn = el("button", {
-      type: "button", text: tx("\ud83d\udce5 Check email inbox"),
-      onclick: () => runInboxScan(status, btn),
-    });
+      type: "button", onclick: () => runInboxScan(status, btn),
+    }, withIcon("inbox", tx("Check email inbox")));
     picker.appendChild(btn);
     addBody.appendChild(status);
   }).catch(() => {});

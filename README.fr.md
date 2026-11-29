@@ -156,7 +156,9 @@ n'ont pas pu être envoyés attendent la prochaine.
   (Paramètres → Réception par courriel → Mot-clé pour un lot), chaque recette
   en lien est enregistrée, jusqu'à 50, plus une d'une pièce jointe; la
   réponse détaille chaque lien. Sans lien, le courriel est lu comme une seule
-  recette.
+  recette. Aucun nouveau lien n'est commencé après 15 minutes (les autres
+  sont indiqués comme non essayés) : Vérifier la boîte de courriel peut donc
+  attendre aussi longtemps pour un seul courriel.
 - Les liens de réseaux sociaux, d'applications de courriel et de
   désabonnement (signatures, bas d'infolettres), et ceux vers le domaine
   de l'adresse de l'expéditeur, ne sont jamais suivis.

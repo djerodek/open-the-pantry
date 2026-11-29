@@ -1697,3 +1697,39 @@ def test_review_0248_recipe_view(server, api, page):
     pg.press("#search-input", "Enter")
     wait_until(pg, "!!document.querySelector('.empty-state')")
     assert pg.inner_text(".empty-state") == "No recipes match. Change the search or the filters."
+
+
+_EMOJI = re.compile("[\U0001F000-\U0001FFFF⌀-⏿☀-➿⭐]")
+
+
+def test_line_icons_and_a_scan_behind_a_proxy(server, api, page):
+    """Owner, 2026-11-28: line icons in place of emoji (review-0248 N4), and
+    the light version of #8: Check email inbox says up front that a batch
+    email takes minutes, and an answer that isn't the app's (a proxy giving
+    up) says the scan may still be running."""
+    r = add_recipe(api, f"Icons {uuid.uuid4().hex[:6]}")
+    p = page()
+    pg = p.page
+    pg.route("**/api/email-status", lambda route: route.fulfill(json={"enabled": True}))
+    pg.route("**/api/email-settings/scan", lambda route: route.fulfill(
+        status=504, content_type="text/html", body="<html><body>Gateway Timeout</body></html>"))
+    pg.goto(server["url"])
+    pg.wait_for_selector(f"text={r['title']}")
+    assert not _EMOJI.search(pg.inner_text("#search-form, .recipe-card"))
+    assert pg.locator("#search-form button[type=submit] svg.line-icon").count() == 1
+    # The recipe's rating, time, difficulty and notes buttons.
+    pg.click(f"text={r['title']}")
+    pg.wait_for_selector("#recipe-detail-heading")
+    controls = pg.inner_text("#recipe-detail-body .rating-controls, #recipe-detail-body .notes-toggle-btn")
+    assert not _EMOJI.search(controls), controls
+    for name in ("star", "clock", "gauge", "note"):
+        assert pg.locator(f"#recipe-detail-body svg.icon-{name}").count() >= 1, name
+    pg.keyboard.press("Escape")
+    # The Add dialog's sources, and the scan.
+    pg.click("#add-recipe-fab")
+    pg.wait_for_selector(".source-type-picker button:has-text('Check email inbox')")
+    assert not _EMOJI.search(pg.inner_text(".source-type-picker"))
+    for name in ("link", "document", "camera", "pen", "inbox"):
+        assert pg.locator(f".source-type-picker svg.icon-{name}").count() == 1, name
+    pg.click(".source-type-picker button:has-text('Check email inbox')")
+    wait_until(pg, "document.querySelector('.scan-status').textContent.includes('may still be running')")

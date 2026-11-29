@@ -1,5 +1,6 @@
 // Loaded as a JavaScript module (index.html, type="module"; 0187): its
 // own scope and strict mode, as the function wrapped around it gave it.
+import { withIcon } from "./icons.js";
 import {
   initBackupPanel, initLockedPanels, initPreferencePanels,
   ensureUnlocked, adminFetch, refreshHttpsSummary, refreshPickerLink,
@@ -2385,7 +2386,7 @@ const RATING_FIELD_NAMES = {
 
 function ratingOptionLabel(field, opt) {
   return field === "tastiness_rating"
-    ? "\u2b50".repeat(opt)
+    ? "\u2605".repeat(opt)              // ★, a text star: not an emoji (owner, 2026-11-28)
     : valueLabel(opt);
 }
 
@@ -2408,7 +2409,7 @@ function compactRatingLabel(v) {
 function applyRating(recipe, field, opt, btn, icon, shortLabel) {
   recipe[field] = opt;
   btn.setAttribute("data-has-value", String(opt != null));
-  btn.textContent = opt != null ? `${icon} ${shortLabel(opt)}` : icon;
+  btn.replaceChildren(...withIcon(icon, opt != null ? shortLabel(opt) : ""));
   if (opt != null) btn.setAttribute("title", `${field.replace(/_/g, " ")}: ${opt}`);
   else btn.removeAttribute("title");
 }
@@ -2458,10 +2459,9 @@ function ratingPopoverControl(recipe, field, icon, options, shortLabel, inline =
   const btn = el("button", {
     type: "button", "data-has-value": String(current != null),
     "aria-haspopup": "true", "aria-expanded": "false",
-    text: current != null ? `${icon} ${label(current)}` : icon,
     "aria-label": tx("Set {1}", { 1: RATING_FIELD_NAMES[field]().toLowerCase() }),
     title: current != null ? `${RATING_FIELD_NAMES[field]()}: ${typeof current === "number" ? current : valueLabel(current)}` : null,
-  });
+  }, withIcon(icon, current != null ? label(current) : ""));
 
   if (!inline) {
     btn.setAttribute("aria-haspopup", "dialog");
@@ -2563,9 +2563,9 @@ function cardQuickControls(recipe, inline = false) {
   });
   wrap.appendChild(favBtn);
 
-  wrap.appendChild(ratingPopoverControl(recipe, "tastiness_rating", "\u2b50", [1, 2, 3, 4, 5], (v) => String(v), inline));
-  wrap.appendChild(ratingPopoverControl(recipe, "cook_time_rating", "\u23f1", ["quick", "moderate", "long"], valueLabel, inline));
-  wrap.appendChild(ratingPopoverControl(recipe, "difficulty_rating", "\ud83c\udf9a", ["easy", "medium", "hard"], valueLabel, inline));
+  wrap.appendChild(ratingPopoverControl(recipe, "tastiness_rating", "star", [1, 2, 3, 4, 5], (v) => String(v), inline));
+  wrap.appendChild(ratingPopoverControl(recipe, "cook_time_rating", "clock", ["quick", "moderate", "long"], valueLabel, inline));
+  wrap.appendChild(ratingPopoverControl(recipe, "difficulty_rating", "gauge", ["easy", "medium", "hard"], valueLabel, inline));
 
   // Icon-only share, pushed to the far end of the row so it sits opposite
   // the ratings. Only on list cards -- the detail page has its own
@@ -2927,7 +2927,7 @@ function notesSection(recipe) {
 
   const syncButtonState = () => {
     toggleBtn.setAttribute("data-has-notes", String(hasNotes()));
-    toggleBtn.textContent = "\ud83d\udcdd " + (hasNotes() ? tx("Notes") : tx("Add notes"));
+    toggleBtn.replaceChildren(...withIcon("note", hasNotes() ? tx("Notes") : tx("Add notes")));
     toggleBtn.setAttribute("aria-label", hasNotes() ? tx("Show notes") : tx("Add notes"));
     toggleBtn.setAttribute("aria-controls", hasNotes() ? viewWrap.id : editorWrap.id);
   };

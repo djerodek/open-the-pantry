@@ -413,14 +413,13 @@
     "No original extracted text stored for this recipe.": "Aucun texte extrait d'origine n'est conservé pour cette recette.",
 
     // Add recipe
-    "🔗 URL": "🔗 URL",
-    "📄 Document": "📄 Document",
+    "URL": "URL",
     "PDF / Word / TXT / MD": "PDF / Word / TXT / MD",
     "Document": "Document",
     "Saved from a batch of documents without being checked.": "Enregistrée à partir d'un lot de documents sans avoir été vérifiée.",
-    "📷 Screenshot/Photo": "📷 Capture d'écran/photo",
-    "✍️ Manual/Handwritten": "✍️ Manuelle/manuscrite",
-    "📥 Check email inbox": "📥 Vérifier la boîte de courriel",
+    "Screenshot/Photo": "Capture d'écran/photo",
+    "Manual/Handwritten": "Manuelle/manuscrite",
+    "Check email inbox": "Vérifier la boîte de courriel",
     "Single": "Une seule",
     "Batch": "Lot",
     "Combine multiple": "Combiner plusieurs",
@@ -724,6 +723,10 @@
     // Email settings
     "Checking the inbox…": "Vérification de la boîte de réception…",
     "The scan failed (error {1}).": "La vérification a échoué (erreur {1}).",
+    "A batch email can take several minutes. Its results also come by email and appear in To review.":
+      "Un courriel en lot peut prendre plusieurs minutes. Ses résultats arrivent aussi par courriel et apparaissent dans À vérifier.",
+    "The scan may still be running. Its results come by email and appear in To review.":
+      "La vérification se poursuit peut-être. Ses résultats arrivent par courriel et apparaissent dans À vérifier.",
     "No new recipe emails.": "Aucun nouveau courriel de recette.",
     "Couldn't reach Open the Pantry to run the scan. Check your connection and try again.":
       "Impossible de joindre Open the Pantry pour lancer la vérification. Vérifiez votre connexion et réessayez.",

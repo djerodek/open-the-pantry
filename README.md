@@ -133,7 +133,8 @@ the next scan.
 - **Several recipes at once**: with `[RECIPES]` in the subject (Settings →
   Email ingest → Batch keyword), every linked recipe is saved, up to 50, plus
   one from an attachment; the reply lists each link. Without links it's read
-  as one recipe.
+  as one recipe. No new link is started after 15 minutes (the rest are
+  listed as not tried), so Check email inbox can wait that long for one.
 - Social, mail-app and unsubscribe links (signatures, newsletter footers),
   and links to the sender's own email domain, are never followed.
 - Mail without the keyword is never read; "Only accept email from" limits

@@ -2330,3 +2330,13 @@ input.needs-check, textarea.needs-check {
 .auto-backup-options label { font-size: 0.9rem; }
 .auto-backup-options select { width: auto; }
 #auto-backup-box { margin-bottom: 0.75rem; }
+
+/* Line icons in place of emoji (icons.js, owner 2026-11-28): text size,
+   sitting on the line like a letter. */
+.line-icon {
+  width: 1.15em;
+  height: 1.15em;
+  vertical-align: -0.2em;
+  flex-shrink: 0;
+}
+.icon-star { color: var(--color-accent-text); }

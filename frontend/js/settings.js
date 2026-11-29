@@ -757,13 +757,30 @@ async function renderLogs() {
 // the reason for each failure, and their only other route is the result
 // email, which can't arrive when sending is what's broken.
 async function runInboxScan(statusEl, button) {
-  statusEl.textContent = tx("Checking the inbox\u2026");
+  // The scan answers when it's done, and each batch email can take up to
+  // 15 minutes of links: said up front (review-0248 #8, light version).
+  statusEl.textContent = tx("Checking the inbox\u2026") + "\n"
+    + tx("A batch email can take several minutes. Its results also come by email and appear in To review.");
   const old = statusEl.nextElementSibling;
   if (old && old.classList.contains("scan-saved")) old.remove();
   if (button) button.disabled = true;
   try {
-    const res = await fetch(`${API}/email-settings/scan`, { method: "POST" });
-    const body = await res.json();
+    let res;
+    try {
+      res = await fetch(`${API}/email-settings/scan`, { method: "POST" });
+    } catch {
+      statusEl.textContent = tx("Couldn't reach Open the Pantry to run the scan. Check your connection and try again.");
+      return;
+    }
+    // An answer that isn't the app's (a proxy giving up after a minute or
+    // so) doesn't mean the scan stopped: it goes on in the app.
+    let body = null;
+    try { body = await res.json(); } catch { body = null; }
+    if (!body || typeof body !== "object") {
+      statusEl.textContent = tx("The scan may still be running. Its results come by email and appear in To review.");
+      announce(statusEl.textContent);
+      return;
+    }
     if (!res.ok) {
       statusEl.textContent = body.detail || tx("The scan failed (error {1}).", { 1: res.status });
     } else if (body.scanned === 0 && body.messages.length) {
