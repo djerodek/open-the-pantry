@@ -98,9 +98,20 @@ def test_leave_words_out(client, library):
     # "-egg" leaves out egg and eggs, not eggplant.
     found, _ = _search(client, "brambish -egg")
     assert _titles(found) == ["Brambish eggplant bake"]
-    # "-eggs" leaves out egg too, as "eggs" finds it (Mistral review at 0253).
-    found, _ = _search(client, "brambish -eggs")
-    assert _titles(found) == ["Brambish eggplant bake"]
+    # "-berries" leaves out a berry recipe too, as "berries" finds it
+    # (Mistral review at 0253); "-news" doesn't leave out "new", a word of
+    # its own (GPT review of 0254). A singular counts from four letters.
+    extra = [_recipe(client, "Brambish berry fool", ingredients=["1 berry", "brambish cream"]),
+             _recipe(client, "Brambish new york tart", ingredients=["brambish crust"])]
+    try:
+        found, _ = _search(client, "brambish -berries")
+        assert "Brambish berry fool" not in _titles(found) and "Brambish tart" in _titles(found)
+        found, _ = _search(client, "brambish -news")
+        assert "Brambish new york tart" in _titles(found)
+    finally:
+        for r in extra:
+            client.delete(f"/api/recipes/{r['id']}")
+            client.delete(f"/api/recently-deleted/{r['id']}")
     # Only words to leave out: everything else.
     found, _ = _search(client, "-brambish")
     titles = _titles(found)

@@ -964,6 +964,6 @@ def test_every_upload_route_has_its_own_body_limit():
     assert uploads, "no upload route found: the test no longer sees them"
     for path in uploads:
         if path == "/api/backup/restore/check":
-            continue                      # its own branch, with the settings password
+            continue                      # its own branch, by the settings password: test_restore checks both limits
         assert main._multipart_limit({"path": path})[0] != main.MAX_JSON_BODY_BYTES + main.MULTIPART_MARGIN_BYTES, path
     assert batches == set(main.BatchSlot.PATHS)

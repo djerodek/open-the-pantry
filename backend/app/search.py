@@ -215,10 +215,13 @@ def build(q: str, db: Session) -> dict:
         n = normalize(w)
         # The word, its plural and its singular forms, whole: "-egg" mustn't
         # drop eggplant. "-berries" leaves out "berry" too, as "berries"
-        # finds it (Mistral review at 0253).
+        # finds it (Mistral review at 0253). A singular is taken only at
+        # four letters or more, the floor stem() keeps for the words a
+        # search finds: "-news" mustn't drop "new" (GPT review of 0254),
+        # and "eggs" doesn't find "egg" either.
         singular = ([n[:-3] + "y"] if n.endswith("ies") else []) + ([n[:-2]] if n.endswith("es") else []) \
             + ([n[:-1]] if n.endswith("s") and not n.endswith("ss") else [])
-        forms = dict.fromkeys([w, n, n + "s", n + "es", n + "x", *[f for f in singular if len(f) >= 3]])
+        forms = dict.fromkeys([w, n, n + "s", n + "es", n + "x", *[f for f in singular if len(f) >= 4]])
         leave_out.append(" OR ".join(_quote(f) for f in forms))
     return {
         # Explicit AND: FTS5 joins plain words implicitly, but a word next
