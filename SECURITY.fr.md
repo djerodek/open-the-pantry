@@ -146,7 +146,12 @@ Son fonctionnement :
 - **Limite de requêtes** : 120 requêtes d'API par minute par adresse
   (`RECIPE_APP_RATE_LIMIT` pour la changer). Le port d'On mange quoi?
   partage la même limite de requêtes par adresse. Derrière un mandataire,
-  tous les clients partagent l'adresse du mandataire.
+  tous les clients partagent l'adresse du mandataire, sauf si celui-ci est
+  approuvé par `FORWARDED_ALLOW_IPS` (docker-compose.https.yml n'y met que
+  le conteneur Traefik); l'adresse de chaque client vient alors de
+  `X-Forwarded-For`. N'y mettez que l'adresse du mandataire : toute adresse
+  approuvée peut envoyer n'importe quelle adresse, et ainsi contourner
+  cette limite et les attentes par adresse du mot de passe des paramètres.
 - **Une seule instance.** L'application verrouille son dossier de données :
   une deuxième copie qui pointe vers le même dossier refuse de démarrer.
 - **Dossiers en réseau.** SQLite tourne en mode WAL, qui n'est pas fiable

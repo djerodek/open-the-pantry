@@ -98,6 +98,9 @@ def test_leave_words_out(client, library):
     # "-egg" leaves out egg and eggs, not eggplant.
     found, _ = _search(client, "brambish -egg")
     assert _titles(found) == ["Brambish eggplant bake"]
+    # "-eggs" leaves out egg too, as "eggs" finds it (Mistral review at 0253).
+    found, _ = _search(client, "brambish -eggs")
+    assert _titles(found) == ["Brambish eggplant bake"]
     # Only words to leave out: everything else.
     found, _ = _search(client, "-brambish")
     titles = _titles(found)

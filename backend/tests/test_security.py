@@ -935,3 +935,35 @@ def test_a_jpeg_with_a_second_picture_is_stored_at_quality_90(tmp_path):
         assert im.format == "JPEG"
     sizes = {k: p.stat().st_size for k, p in paths.items()}
     assert abs(sizes["mpo"] - sizes["plain"]) < 0.05 * sizes["plain"], sizes
+
+
+def test_every_upload_route_has_its_own_body_limit():
+    """Mistral review at 0253: the upload limits and the batch slot are
+    lists of paths in main.py. A new upload route left out would get the
+    32 MB default, a new ingest batch route no batch slot. Every route that
+    takes a file is named in _multipart_limit, and every ingest batch route
+    in BatchSlot.PATHS."""
+    from fastapi.params import File as FileParam
+    from app import main
+
+    def all_routes(routes):
+        # FastAPI keeps an included router as one entry (original_router).
+        for r in routes:
+            inner = getattr(r, "original_router", None)
+            yield from all_routes(inner.routes) if inner is not None else [r]
+
+    uploads, batches = set(), set()
+    for route in all_routes(main.app.routes):
+        dependant = getattr(route, "dependant", None)
+        if dependant is None:
+            continue
+        if any(isinstance(f.field_info, FileParam) for f in dependant.body_params):
+            uploads.add(route.path)
+        if route.path.startswith("/api/ingest/") and route.path.endswith("/batch"):
+            batches.add(route.path)
+    assert uploads, "no upload route found: the test no longer sees them"
+    for path in uploads:
+        if path == "/api/backup/restore/check":
+            continue                      # its own branch, with the settings password
+        assert main._multipart_limit({"path": path})[0] != main.MAX_JSON_BODY_BYTES + main.MULTIPART_MARGIN_BYTES, path
+    assert batches == set(main.BatchSlot.PATHS)

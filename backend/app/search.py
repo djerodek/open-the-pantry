@@ -213,8 +213,12 @@ def build(q: str, db: Session) -> dict:
     leave_out = []
     for w in exclude:
         n = normalize(w)
-        # The word and its plural forms, whole: "-egg" mustn't drop eggplant.
-        forms = dict.fromkeys([w, n, n + "s", n + "es", n + "x"])
+        # The word, its plural and its singular forms, whole: "-egg" mustn't
+        # drop eggplant. "-berries" leaves out "berry" too, as "berries"
+        # finds it (Mistral review at 0253).
+        singular = ([n[:-3] + "y"] if n.endswith("ies") else []) + ([n[:-2]] if n.endswith("es") else []) \
+            + ([n[:-1]] if n.endswith("s") and not n.endswith("ss") else [])
+        forms = dict.fromkeys([w, n, n + "s", n + "es", n + "x", *[f for f in singular if len(f) >= 3]])
         leave_out.append(" OR ".join(_quote(f) for f in forms))
     return {
         # Explicit AND: FTS5 joins plain words implicitly, but a word next

@@ -122,7 +122,12 @@ How it works:
 - **Rate limit**: 120 API requests a minute per address (set
   `RECIPE_APP_RATE_LIMIT` to change it). The What to eat? port shares the
   same per-address request limit. Behind a proxy, all clients share the
-  proxy's address.
+  proxy's address, unless the proxy is trusted through `FORWARDED_ALLOW_IPS`
+  (docker-compose.https.yml sets it to the Traefik container only); then
+  each client's address comes from `X-Forwarded-For`. Trust only the
+  proxy's own address there: anyone allowed in it can send any address,
+  and so get past this limit and the settings password's per-address
+  waits.
 - **One instance only.** The app locks its data folder, so a second copy
   pointed at the same folder refuses to start.
 - **Networked folders.** SQLite runs in WAL mode, which isn't reliable on

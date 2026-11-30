@@ -121,7 +121,6 @@ def _sweep_orphaned_upload_files():
     # the library was replaced, and logged it): uploads/ may hold the old
     # library's photos, which the backup's database doesn't name. Not swept
     # until someone sorts it out (review of 0157).
-    from . import restore as restore_mod
     if os.path.isdir(UPLOADS_DIR.rstrip("/") + restore_mod.STAGED_SUFFIX):
         log.warning("Photo sweep skipped: %s from an unfinished restore is still there",
                     os.path.basename(UPLOADS_DIR.rstrip("/")) + restore_mod.STAGED_SUFFIX)
@@ -180,7 +179,8 @@ async def _periodic_tmp_sweep():
 def _warn_unprotected_credentials():
     """An email password or HTTPS set up while no settings password exists
     (an upgrade from before 0052, or a deleted password file): those
-    sections are open to the network until someone creates one."""
+    sections are open to the network until someone creates one. Returns
+    whether it warned, for the tests."""
     if admin_lock.password_set():
         return False
     db = SessionLocal()
