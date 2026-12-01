@@ -45,8 +45,9 @@ planifiées après 60 jours sans commit.
 ## Organisation des sources
 
 ```
-backend/app/        application FastAPI (main.py : démarrage, middleware), modèles, sauvegarde, HTTPS, On mange quoi?
-  routes/           l'API par domaine : recettes, importation, courriel, paramètres, sauvegarde; common.py partagé
+backend/app/        application FastAPI (main.py : démarrage, middleware), modèles, sauvegarde, HTTPS, On mange quoi?,
+                    feeds.py (lecture, actualisation et conservation des fils)
+  routes/           l'API par domaine : recettes, importation, courriel, paramètres, sauvegarde, fils; common.py partagé
   ingestion/        lecture des liens, PDF (pdf_read), OCR (ocr), découpage en titre, ingrédients et étapes (segment) et courriels; étiquetage
   ml/               Paramètres -> Apprentissage (numpy seulement)
   templates/        le gabarit d'impression/PDF/HTML
@@ -54,7 +55,7 @@ backend/tests/      tests du serveur; corpus/ : cas du corpus d'importation
 backend/tests_browser/  tests des pages (Playwright)
 frontend/           l'application : index.html, js/app.js (un module JavaScript, sans compilation),
                     js/settings.js (les panneaux des Paramètres), js/add_recipe.js (la fenêtre Ajouter),
-                    js/i18n.js, css/;
+                    js/feeds.js (la page Fils, #feeds), js/i18n.js, css/;
                     js/amounts.js + js/weights.js : ajustement, Poids, Volumes (aussi pour On mange quoi?);
                     js/reference.js + js/reference-data.json : l'aide-mémoire (contenu et sources
                     dans le JSON, vérifiés par backend/tests/test_reference_charts.py)
@@ -65,7 +66,7 @@ docker-compose*.yml image publiée, construction depuis les sources, HTTPS par T
 ## Le journal pendant le débogage
 
 Chaque entrée porte l'étiquette de son domaine : `otp.scan`, `otp.email`,
-`otp.url`, `otp.ocr` et `otp.client` (les erreurs des pages), p. ex.
+`otp.url`, `otp.ocr`, `otp.feeds` et `otp.client` (les erreurs des pages), p. ex.
 `docker logs open-the-pantry 2>&1 | grep otp.scan`. `RECIPE_APP_LOG_LEVEL`
 vaut `DEBUG` pour plus de détails, `WARNING` pour moins. Le fichier du
 journal tourne à 1 Mo, et 3 anciens fichiers sont gardés.

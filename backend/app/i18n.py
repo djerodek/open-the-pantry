@@ -42,6 +42,7 @@ _FR_PHRASES = {
     # How the recipe came in, as the recipe page's badge says it (frontend
     # sourceBadge); the export showed the stored code ("import", "url").
     "Web": "Web", "PDF": "PDF", "Document": "Document", "Screenshot": "Capture d'écran", "Email": "Courriel", "Imported": "Importée",
+    "Feed": "Fil",
     "Ingested:": "Reçues :",
     "Failed:": "En échec :",
     "(unknown subject)": "(objet inconnu)",
@@ -62,6 +63,30 @@ def _p(english: str, french: str):
 # Ordered: longer and more specific patterns before the fragments they
 # contain. French uses a (regular) space before ":"; Quebec style.
 _FR_PATTERNS = [
+    # The Feeds page (0256). The feed's own name and the reasons a fetch
+    # failed (translated below) pass through.
+    _p(r"This feed can't be read\.", "Ce fil ne peut pas être lu."),
+    _p(r"No RSS or Atom feed found at this address\.", "Aucun fil RSS ou Atom trouvé à cette adresse."),
+    _p(r"Already in your feeds\.", "Déjà dans vos fils."),
+    _p(r"You have (\d+) feeds, the most there can be\. Remove one to add another\.",
+       r"Vous avez \1 fils, le maximum. Retirez-en un pour en ajouter un autre."),
+    _p(r"Only http and https addresses can be added\.", "Seules les adresses http et https peuvent être ajoutées."),
+    _p(r"This feed is no longer in your list\.", "Ce fil n'est plus dans votre liste."),
+    _p(r"This item is no longer in your feeds\.", "Cet élément n'est plus dans vos fils."),
+    _p(r"A feed needs a name\.", "Un fil doit avoir un nom."),
+    _p(r"Your feeds are already being refreshed\.", "Vos fils sont déjà en cours d'actualisation."),
+    _p(r"An added item stays in the Feed tab\.", "Un élément ajouté reste dans l'onglet Fil."),
+    _p(r"Only a dismissed item can be restored\.", "Seul un élément écarté peut être remis."),
+    _p(r"This item has no link to open\.", "Cet élément n'a pas de lien à ouvrir."),
+    _p(r"This recipe couldn't be read\. Open the original to see it\.",
+       "Cette recette n'a pas pu être lue. Ouvrez l'original pour la voir."),
+    _p(r"This recipe couldn't be saved\. Try again\.", "Cette recette n'a pas pu être enregistrée. Réessayez."),
+    _p(r"^Already added\.$", "Déjà ajoutée."),
+    _p(r"^Already in your library, in Recently deleted\.$", "Déjà dans votre bibliothèque, dans Récemment supprimées."),
+    _p(r"^Already in your library\.$", "Déjà dans votre bibliothèque."),
+    # source_detail, as email's "via the link ... in the body" lines are.
+    _p(r"^Added to your recipes, from the feed (.+)\.$", r"Ajoutée à vos recettes, du fil \1."),
+    _p(r"^from the feed (.+)$", r"du fil \1"),
     _p(r"At most (\d+) tags can be selected at once\.", r"Au plus \1 étiquettes peuvent être choisies à la fois."),
     _p(r"This archive's list of files is too large\.", "La liste des fichiers de cette archive est trop grande."),
     # Request guards

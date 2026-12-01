@@ -1,0 +1,1236 @@
+"""The Feeds page (0256; specs/rss-feeds-spec.md): fetching through the
+guarded fetcher, parsing, retention, refresh, item states, preview and Add,
+source type "feed", backups, thumbnails.
+
+The web is faked one level below safe_get (url_ingest._resolve and
+http_get), so every address check, redirect check and size limit runs as
+it does for real: a host mapped to a private address is refused by the
+same code that refuses it in production."""
+import io
+import json
+import os
+import re
+import socket
+import sqlite3
+import threading
+import time
+import uuid
+import zipfile
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
+
+import pytest
+import requests
+from requests.structures import CaseInsensitiveDict
+
+H = {"X-Requested-With": "OpenThePantry"}
+PUBLIC, PRIVATE = "93.184.216.34", "10.0.0.5"
+
+
+class FakeWeb:
+    """Hosts (name -> address) and pages (URL -> (status, headers, body), or a
+    function of the request's headers giving one). Records every request."""
+
+    def __init__(self):
+        self.dns, self.pages, self.requests = {}, {}, []
+        self.lock = threading.Lock()
+
+    def host(self, name, address=PUBLIC):
+        self.dns[name] = address
+
+    def page(self, url, body=b"", status=200, headers=None, content_type="application/rss+xml"):
+        hdrs = {"Content-Type": content_type, **(headers or {})}
+        self.pages[url] = (status, hdrs, body if isinstance(body, bytes) else body.encode())
+        from urllib.parse import urlsplit
+        self.dns.setdefault(urlsplit(url).hostname, PUBLIC)
+
+    def resolve(self, host, deadline):
+        import ipaddress
+        try:
+            address = str(ipaddress.ip_address(host))      # a literal answers for itself
+        except ValueError:
+            address = self.dns.get(host)
+        if address is None:
+            raise socket.gaierror("unknown")
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 0))]
+
+    def get(self, url, headers=None, **kwargs):
+        with self.lock:
+            self.requests.append((url, dict(headers or {})))
+        page = self.pages.get(url)
+        if callable(page):
+            page = page(headers or {})
+        status, hdrs, body = page if page is not None else (404, {"Content-Type": "text/plain"}, b"missing")
+        resp = requests.Response()
+        resp.status_code, resp.headers, resp.url = status, CaseInsensitiveDict(hdrs), url
+        resp.raw = io.BytesIO(body)
+        return resp
+
+    def urls(self):
+        return [u for u, _ in self.requests]
+
+
+@pytest.fixture
+def web(monkeypatch):
+    from app.ingestion import url_ingest
+    w = FakeWeb()
+    monkeypatch.setattr(url_ingest, "_resolve", w.resolve)
+    monkeypatch.setattr(url_ingest, "http_get", w.get)
+    return w
+
+
+@pytest.fixture(autouse=True)
+def clean(client):
+    """No feeds or items from another test (the session shares one database)."""
+    from app import feeds
+    from app.database import engine
+    from sqlalchemy import text
+
+    def wipe():
+        with engine.begin() as c:
+            c.execute(text("DELETE FROM feed_items"))
+            c.execute(text("DELETE FROM feeds"))
+        feeds.preview_cache.clear()
+    wipe()
+    yield
+    wipe()
+
+
+def now_utc():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def rfc822(dt):
+    return format_datetime(dt.replace(tzinfo=timezone.utc), usegmt=True)
+
+
+def rss(items, title="Test Kitchen", extra_ns="", head=""):
+    """An RSS 2.0 document. items: dicts with title, link, guid, date
+    (datetime or a string), description, more (raw XML inside <item>)."""
+    parts = []
+    for it in items:
+        x = [f"<title>{it.get('title', 'Untitled')}</title>"]
+        if it.get("link") is not None:
+            x.append(f"<link>{it['link']}</link>")
+        if it.get("guid") is not None:
+            x.append(f'<guid isPermaLink="false">{it["guid"]}</guid>')
+        if it.get("date") is not None:
+            d = it["date"]
+            x.append(f"<pubDate>{rfc822(d) if isinstance(d, datetime) else d}</pubDate>")
+        if it.get("description") is not None:
+            x.append(f"<description>{it['description']}</description>")
+        x.append(it.get("more", ""))
+        parts.append("<item>" + "".join(x) + "</item>")
+    return (f'<?xml version="1.0" encoding="utf-8"?>{head}<rss version="2.0" '
+            f'xmlns:media="http://search.yahoo.com/mrss/"{extra_ns}><channel><title>{title}</title>'
+            f"<link>https://blog.example/</link>{''.join(parts)}</channel></rss>")
+
+
+def atom(entries, title="Atom Kitchen"):
+    parts = []
+    for e in entries:
+        parts.append(f"<entry><id>{e['id']}</id><title>{e.get('title', 'Untitled')}</title>"
+                     f'<link rel="alternate" href="{e["link"]}"/><updated>{e["updated"]}</updated>'
+                     f"<summary>{e.get('summary', '')}</summary></entry>")
+    return f'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>{title}</title>{"".join(parts)}</feed>'
+
+
+def recipe_page(title, image=None):
+    data = {"@context": "https://schema.org", "@type": "Recipe", "name": title,
+            "recipeIngredient": ["2 cups flour", "1 egg"], "recipeInstructions": ["Mix.", "Bake 20 minutes."]}
+    if image:
+        data["image"] = image
+    return f'<html><head><script type="application/ld+json">{json.dumps(data)}</script></head><body></body></html>'
+
+
+def add(client, url, name=None):
+    return client.post("/api/feeds", headers=H, json={"url": url, **({"name": name} if name else {})})
+
+
+def items(client, tab="feed", offset=0):
+    r = client.get(f"/api/feed-items?tab={tab}&offset={offset}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def refresh(client):
+    r = client.post("/api/feeds/refresh", headers=H)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def by_title(body):
+    return {i["title"]: i for i in body["items"]}
+
+
+def one_feed(web, client, items_, url="https://blog.example/feed", **kw):
+    web.page(url, rss(items_), **kw)
+    r = add(client, url)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def recent(hours=1):
+    return now_utc() - timedelta(hours=hours)
+
+
+# ---------------------------------------------------------------------------
+# Network: every hop through the guarded fetcher
+# ---------------------------------------------------------------------------
+def test_ssrf_refused_for_the_site_address(client, web):
+    web.page("https://nas.example/", "<html></html>", content_type="text/html")
+    web.host("nas.example", PRIVATE)
+    r = add(client, "https://nas.example/")
+    assert r.status_code == 400 and "private" in r.json()["detail"]
+    assert web.requests == []
+
+
+def test_ssrf_refused_for_the_discovered_feed(client, web):
+    web.page("https://site.example/", '<html><head><link rel="alternate" type="application/rss+xml" '
+             'href="http://intranet.example/feed"></head></html>', content_type="text/html")
+    web.page("http://intranet.example/feed", rss([]))
+    web.host("intranet.example", PRIVATE)
+    r = add(client, "https://site.example/")
+    assert r.status_code == 400 and "private" in r.json()["detail"]
+    assert "http://intranet.example/feed" not in web.urls()
+
+
+def test_ssrf_refused_for_a_redirect_target(client, web):
+    web.page("https://blog.example/feed", status=302, headers={"Location": "http://169.254.169.254/latest"})
+    r = add(client, "https://blog.example/feed")
+    assert r.status_code == 400 and "private" in r.json()["detail"]
+    assert web.urls() == ["https://blog.example/feed"]
+
+
+def test_ssrf_refused_for_an_item_link_on_preview_and_add(client, web):
+    one_feed(web, client, [{"title": "Inside", "link": "https://lan.example/recipe", "date": recent()}])
+    web.page("https://lan.example/recipe", recipe_page("Inside"), content_type="text/html")
+    web.host("lan.example", PRIVATE)
+    item = items(client)["items"][0]
+    for action in ("preview", "add"):
+        r = client.post(f"/api/feed-items/{item['id']}/{action}", headers=H)
+        assert r.status_code == 422 and "private" in r.json()["detail"], action
+    assert "https://lan.example/recipe" not in web.urls()
+    assert items(client)["items"][0]["state"] == "seen"          # the preview marked it; Add changed nothing
+
+
+def test_feedparser_gets_bytes_only(client, web, monkeypatch, tmp_path):
+    """Never a URL (it would fetch on its own) and never bare bytes (it tries
+    them as a file name first): a BytesIO."""
+    import feedparser
+    from app import feeds
+    seen = []
+    real = feedparser.parse
+    monkeypatch.setattr(feedparser, "parse", lambda src, **kw: seen.append(type(src)) or real(src, **kw))
+    monkeypatch.setattr(feedparser.api.http, "get", lambda *a, **k: pytest.fail("feedparser fetched something"))
+    one_feed(web, client, [{"title": "Bytes", "link": "https://blog.example/b", "date": recent()}])
+    assert seen and all(t is io.BytesIO for t in seen)
+    # A body that is a path on this server is not read from the disk.
+    local = tmp_path / "local-feed.xml"
+    local.write_text(rss([{"title": "From the disk", "link": "https://blog.example/disk", "date": recent()}]))
+    with pytest.raises(feeds.FeedError):
+        feeds.parse_feed(str(local).encode(), "https://blog.example/x")
+
+
+# ---------------------------------------------------------------------------
+# Parsing: DTDs and entities refused
+# ---------------------------------------------------------------------------
+NETSCAPE = ('<?xml version="1.0"?><!DOCTYPE rss PUBLIC "-//Netscape Communications//DTD RSS 0.91//EN" '
+            '"http://my.netscape.com/publish/formats/rss-0.91.dtd"><rss version="0.91"><channel><title>Old</title>'
+            '<item><title>x</title><link>https://old.example/x</link></item></channel></rss>')
+BODY = ('<rss version="2.0"><channel><title>T</title><item><title>&x;</title>'
+        '<link>https://blog.example/e</link></item></channel></rss>')
+
+
+@pytest.mark.parametrize("doc", [
+    # A strict parse forbids these.
+    '<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY x "boom">]>' + BODY,
+    '<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY x SYSTEM "file:///etc/passwd">]>' + BODY,
+    NETSCAPE,
+    # Malformed before the declaration: a broken comment, a broken
+    # processing instruction (a second XML declaration).
+    '<?xml version="1.0"?><!-- broken -- comment --><!DOCTYPE rss [<!ENTITY x "boom">]>' + BODY,
+    '<?xml version="1.0"?><?xml again?><!DOCTYPE rss [<!ENTITY x "boom">]>' + BODY,
+    # An external entity, then malformed content.
+    '<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY x SYSTEM "file:///etc/passwd">]>' + BODY + "<unclosed>",
+    # Lower case, and an ENTITY on its own after malformed content.
+    '<?xml version="1.0"?><!-- -- --><!doctype rss>' + BODY,
+    '<rss><channel><title>&bad<title></channel><!EnTiTy x "y"></rss>',
+])
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16-le", "utf-16-be"])
+def test_dtd_and_entity_declarations_refused(doc, encoding):
+    from app import feeds
+    data = doc.encode(encoding)
+    if encoding != "utf-8":
+        data = ("﻿" + doc.replace('<?xml version="1.0"?>', '<?xml version="1.0" encoding="UTF-16"?>')).encode(encoding)
+    with pytest.raises(feeds.FeedError) as e:
+        feeds.parse_feed(data, "https://blog.example/feed")
+    assert str(e.value) == "This feed can't be read."
+
+
+def test_utf32_declarations_refused_too():
+    from app import feeds
+    doc = '<?xml version="1.0"?><!-- -- --><!DOCTYPE rss [<!ENTITY x "boom">]>' + BODY
+    for enc in ("utf-32-le", "utf-32-be"):
+        with pytest.raises(feeds.FeedError):
+            feeds.parse_feed(doc.encode(enc), "https://blog.example/feed")
+
+
+@pytest.mark.parametrize("broken", ["", "<unclosed>"])
+def test_xinclude_is_ordinary_content(broken, monkeypatch):
+    from app import feeds
+    import builtins
+    real_open = builtins.open
+
+    def guarded(path, *a, **k):
+        assert "passwd" not in str(path), "XInclude was followed"
+        return real_open(path, *a, **k)
+    monkeypatch.setattr(builtins, "open", guarded)
+    doc = ('<?xml version="1.0"?><rss version="2.0" xmlns:xi="http://www.w3.org/2001/XInclude"><channel>'
+           '<title>X</title><item><title>Has an include</title><link>https://blog.example/xi</link>'
+           '<description>before <xi:include href="file:///etc/passwd" parse="text"/> after</description>'
+           f'<xi:include href="file:///etc/passwd"/></item>{broken}</channel></rss>')
+    parsed = feeds.parse_feed(doc.encode(), "https://blog.example/feed")
+    got = feeds.candidates(parsed, "https://blog.example/feed", now_utc())
+    assert [i.title for i in got.items] == ["Has an include"]
+    assert "root:" not in got.items[0].summary
+
+
+def test_netscape_rss_091_refused_through_the_api(client, web):
+    web.page("https://old.example/rss", NETSCAPE)
+    r = add(client, "https://old.example/rss")
+    assert r.status_code == 400 and r.json()["detail"] == "This feed can't be read."
+
+
+def test_a_malformed_feed_with_items_is_accepted(client, web):
+    doc = rss([{"title": "Fish & chips", "link": "https://blog.example/fish", "date": recent()}]).replace("&amp;", "&")
+    web.page("https://blog.example/feed", doc)
+    r = add(client, "https://blog.example/feed")
+    assert r.status_code == 200, r.text
+    assert [i["title"] for i in items(client)["items"]] == ["Fish & chips"]
+
+
+def test_empty_and_old_feeds_are_reported(client, web):
+    web.page("https://empty.example/feed", rss([{"title": "No link at all"}]))
+    web.page("https://old.example/feed", rss([{"title": "Ancient", "link": "https://old.example/a",
+                                                "date": now_utc() - timedelta(days=45)}]))
+    assert add(client, "https://empty.example/feed").json()["status"] == "empty"
+    assert add(client, "https://old.example/feed").json()["status"] == "nothing_recent"
+    result = refresh(client)
+    assert sorted(f["status"] for f in result["feeds"]) == ["empty", "nothing_recent"]
+    assert items(client)["items"] == []
+
+
+def test_a_51st_feed_is_refused(client, web):
+    from app import models
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        for n in range(50):
+            db.add(models.Feed(url=f"https://f{n}.example/feed", name=f"F{n}", created_at=now_utc()))
+        db.commit()
+    web.page("https://one-more.example/feed", rss([]))
+    r = add(client, "https://one-more.example/feed")
+    assert r.status_code == 400
+    assert r.json()["detail"] == "You have 50 feeds, the most there can be. Remove one to add another."
+    assert web.requests == []          # refused before fetching
+
+
+def test_an_oversized_feed_is_refused_before_parsing(client, web, monkeypatch):
+    from app import feeds
+    monkeypatch.setattr(feeds, "screen_xml", lambda data: pytest.fail("parsed an oversized feed"))
+    web.page("https://big.example/feed", b"<rss>" + b" " * (10 * 1024 * 1024 + 1) + b"</rss>")
+    r = add(client, "https://big.example/feed")
+    assert r.status_code == 400 and "larger than 10 MB" in r.json()["detail"]
+
+
+def test_http_feed_accepted_http_thumbnail_dropped(client, web):
+    one_feed(web, client, [{"title": "Plain", "link": "http://plain.example/p", "date": recent(),
+                            "more": '<media:thumbnail url="http://plain.example/t.jpg"/>'}],
+             url="http://plain.example/feed")
+    item = items(client)["items"][0]
+    assert item["link"] == "http://plain.example/p" and item["thumbnail_url"] is None
+
+
+# ---------------------------------------------------------------------------
+# Items: identity and uniqueness
+# ---------------------------------------------------------------------------
+def test_rss_and_atom(client, web):
+    one_feed(web, client, [{"title": "From RSS", "link": "https://blog.example/r", "guid": "r-1", "date": recent()}])
+    when = (now_utc() - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    web.page("https://atom.example/feed", atom([{"id": "urn:a", "title": "From Atom", "link": "https://atom.example/a",
+                                                 "updated": when, "summary": "An atom summary"}]),
+             content_type="application/atom+xml")
+    feed = add(client, "https://atom.example/feed").json()
+    assert feed["name"] == "Atom Kitchen"
+    got = by_title(items(client))
+    assert set(got) == {"From RSS", "From Atom"}
+    assert got["From Atom"]["summary"] == "An atom summary" and got["From Atom"]["feed_name"] == "Atom Kitchen"
+
+
+def _rows():
+    from app.database import engine
+    from sqlalchemy import text
+    with engine.connect() as c:
+        return [tuple(r) for r in c.execute(text("SELECT identifier, link FROM feed_items ORDER BY id"))]
+
+
+def test_guid_link_fallback_and_dropped_items(client, web):
+    one_feed(web, client, [
+        {"title": "Guid", "link": "https://blog.example/g", "guid": "tag:g", "date": recent()},
+        {"title": "Link only", "link": "https://blog.example/l", "date": recent()},
+        {"title": "Neither", "date": recent()},
+        {"title": "Guid, no link", "guid": "tag:nolink", "date": recent()},
+        {"title": "Script link", "link": "javascript:alert(1)", "guid": "tag:js", "date": recent()},
+    ])
+    assert sorted(_rows()) == [("https://blog.example/l", "https://blog.example/l"), ("tag:g", "https://blog.example/g")]
+
+
+def test_duplicates_in_one_feed_and_across_refreshes(client, web):
+    url = "https://blog.example/feed"
+    same = {"title": "Twice", "link": "https://blog.example/t", "guid": "tag:t", "date": recent()}
+    one_feed(web, client, [same, same])
+    assert len(_rows()) == 1
+    # The feed drops its guids: the same item by link alone stays one row.
+    web.page(url, rss([{**same, "guid": None}]))
+    refresh(client)
+    assert _rows() == [("tag:t", "https://blog.example/t")]
+
+
+def test_first_representation_wins(client, web):
+    """Stored as guid A + link L; then B + L (ignored on the link), then
+    A + L2 (ignored on the identifier): the row keeps A + L."""
+    url = "https://blog.example/feed"
+    one_feed(web, client, [{"title": "A", "link": "https://blog.example/L", "guid": "A", "date": recent()}])
+    for guid, link in (("B", "https://blog.example/L"), ("A", "https://blog.example/L2")):
+        web.page(url, rss([{"title": "A", "link": link, "guid": guid, "date": recent()}]))
+        refresh(client)
+    assert _rows() == [("A", "https://blog.example/L")]
+
+
+def test_guids_are_compared_as_given(client, web):
+    one_feed(web, client, [
+        {"title": "One", "link": "https://blog.example/1", "guid": "https://blog.example/post", "date": recent()},
+        {"title": "Two", "link": "https://blog.example/2", "guid": "https://blog.example/post/", "date": recent()},
+    ])
+    assert len(_rows()) == 2
+
+
+# ---------------------------------------------------------------------------
+# Discovery
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("kind", ["application/rss+xml", "application/atom+xml"])
+def test_discovery_finds_the_feed(client, web, kind):
+    web.page("https://site.example/blog/", f'<!doctype html><html><head><link rel="stylesheet" href="/s.css">'
+             f'<link rel="alternate" type="{kind}" title="Posts" href="/feed.xml"></head><body></body></html>',
+             content_type="text/html; charset=utf-8")
+    web.page("https://site.example/feed.xml", rss([{"title": "Found", "link": "https://site.example/f", "date": recent()}]))
+    r = add(client, "https://site.example/blog/")
+    assert r.status_code == 200, r.text
+    assert r.json()["url"] == "https://site.example/feed.xml"
+    # Compared after discovery: the feed's own address is the same feed.
+    assert add(client, "https://site.example/feed.xml").json()["detail"] == "Already in your feeds."
+    assert add(client, "https://site.example/blog/").json()["detail"] == "Already in your feeds."
+
+
+def test_discovery_without_a_feed(client, web):
+    web.page("https://nofeed.example/", "<html><head><title>Hi</title></head></html>", content_type="text/html")
+    r = add(client, "https://nofeed.example/")
+    assert r.status_code == 400 and r.json()["detail"] == "No RSS or Atom feed found at this address."
+    web.page("https://json.example/api", b'{"not": "a feed"}', content_type="application/json")
+    assert add(client, "https://json.example/api").json()["detail"] == "No RSS or Atom feed found at this address."
+
+
+def test_a_name_and_renaming(client, web):
+    web.page("https://blog.example/feed", rss([]))
+    feed = add(client, "https://blog.example/feed", name="  My blog ").json()
+    assert feed["name"] == "My blog"
+    r = client.patch(f"/api/feeds/{feed['id']}", headers=H, json={"name": "Renamed"})
+    assert r.json()["name"] == "Renamed" and r.json()["url"] == "https://blog.example/feed"
+    assert client.patch(f"/api/feeds/{feed['id']}", headers=H, json={"name": "\x01"}).status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# Summaries
+# ---------------------------------------------------------------------------
+def test_summary_markup_removed_entities_decoded_and_cut_safely():
+    from app import feeds
+    assert feeds.clean_text("<p>Hello &amp; <b>welcome</b>&nbsp;to&#x20;<i>it</i></p><script>x()</script>", 100) == \
+        "Hello & welcome to it"
+    # Escaped twice: still plain text.
+    assert feeds.clean_text("&lt;b&gt;Bold&lt;/b&gt; &amp;amp; more", 100) == "Bold & more"
+    assert feeds.clean_text("&lt;script&gt;alert(1)&lt;/script&gt;ok", 100) == "ok"
+    # Escaped more often than that: whatever is left can't read as a tag.
+    for deep in ("&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt;",
+                 "&amp;amp;lt;img src=x onerror=alert(1)&amp;amp;gt; tail"):
+        out = feeds.clean_text(deep, 100)
+        assert not re.search(r"<[A-Za-z!/?]", out), out
+    # Cut: the end can't be half a tag or half an entity.
+    long = "<p>" + "word " * 100 + "</p>&lt;b&gt;"
+    cut = feeds.clean_text(long, 50)
+    assert len(cut) == 50 and cut.endswith("…") and "<" not in cut and "&" not in cut
+    assert feeds.clean_text("3 < 5 and 7 > 2", 100) == "3 < 5 and 7 > 2"
+
+
+# ---------------------------------------------------------------------------
+# Dates and retention
+# ---------------------------------------------------------------------------
+def test_unusable_dates_use_first_seen(client, web):
+    future = now_utc() + timedelta(days=3)
+    one_feed(web, client, [
+        {"title": "Dated", "link": "https://blog.example/d", "date": recent(5)},
+        {"title": "Missing", "link": "https://blog.example/m"},
+        {"title": "Garbled", "link": "https://blog.example/g", "date": "not a date"},
+        {"title": "Future", "link": "https://blog.example/f", "date": future},
+    ])
+    got = items(client)["items"]
+    dates = {i["title"]: datetime.fromisoformat(i["date"]).replace(tzinfo=None) for i in got}
+    for t in ("Missing", "Garbled", "Future"):
+        assert abs(dates[t] - now_utc()) < timedelta(minutes=5), t      # first seen, never the feed's date
+    assert abs(dates["Dated"] - recent(5)) < timedelta(minutes=1)
+    assert got[-1]["title"] == "Dated"                                  # the order follows
+    # And purge: first seen is what ages out.
+    from app import feeds
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        feeds.purge(db, now_utc() + timedelta(days=30) - timedelta(hours=2))
+        db.commit()
+    assert {i["title"] for i in items(client)["items"]} == {"Missing", "Garbled", "Future"}
+
+
+def test_the_exact_30_day_boundary():
+    """An item published 2026-11-01 00:00 is purged by the first refresh
+    after 2026-12-01 00:00, not by one at that instant."""
+    from app import feeds, models
+    from app.database import SessionLocal
+    published = datetime(2026, 11, 1)
+    with SessionLocal() as db:
+        f = models.Feed(url="https://boundary.example/feed", name="B", created_at=published)
+        db.add(f)
+        db.flush()
+        item = feeds.Item("b-1", "https://boundary.example/1", "Boundary", "", None, published)
+        assert feeds.store_items(db, f.id, [item], published) == 1
+        db.commit()
+        feeds.purge(db, datetime(2026, 12, 1))
+        db.commit()
+        assert db.query(models.FeedItem).count() == 1
+        feeds.purge(db, datetime(2026, 12, 1, 0, 0, 0, 1))
+        db.commit()
+        assert db.query(models.FeedItem).count() == 0
+    # Not inserted at all once older than that.
+    parsed = {"entries": [{"link": "https://boundary.example/1", "title": "B",
+                           "published_parsed": published.timetuple()}]}
+    assert feeds.candidates(parsed, "https://boundary.example/feed", datetime(2026, 12, 1)).items
+    assert not feeds.candidates(parsed, "https://boundary.example/feed", datetime(2026, 12, 1, 0, 0, 1)).items
+
+
+def test_fifty_cap_with_ties_and_its_note(client, web):
+    url = "https://many.example/feed"
+    # 60 undated items: one date (first seen) for all, the feed's order decides.
+    web.page(url, rss([{"title": f"Item {n:02d}", "link": f"https://many.example/{n}"} for n in range(60)]))
+    feed = add(client, url).json()
+    assert feed["trimmed"] is True
+    body = items(client)
+    assert body["total"] == 50
+    assert [i["title"] for i in body["items"][:3]] == ["Item 00", "Item 01", "Item 02"]
+    assert body["items"][-1]["title"] == "Item 49"
+    # Refreshed again: the tail doesn't come back, nothing is new.
+    result = refresh(client)
+    assert result["feeds"][0]["new"] == 0 and result["feeds"][0]["trimmed"] is True
+    assert items(client)["total"] == 50
+    # Dated items past the cap: the 50 newest by date stay.
+    from app import feeds
+    from app.database import SessionLocal
+    from app import models
+    with SessionLocal() as db:
+        fid = db.query(models.Feed.id).scalar()
+        older = [feeds.Item(f"old-{n}", f"https://many.example/old/{n}", f"Old {n}", "", None,
+                            now_utc() - timedelta(days=2, minutes=n)) for n in range(5)]
+        feeds.store_items(db, fid, older, now_utc())
+        db.commit()
+        assert feeds.purge(db, now_utc()) == {fid}
+        db.commit()
+    assert not [i for i in items(client)["items"] if i["title"].startswith("Old")]
+
+
+def test_effective_date_never_moves(client, web):
+    url = "https://blog.example/feed"
+    one_feed(web, client, [{"title": "Fixed", "link": "https://blog.example/x", "guid": "x", "date": recent(10)}])
+    before = items(client)["items"][0]["date"]
+    web.page(url, rss([{"title": "Fixed", "link": "https://blog.example/x", "guid": "x", "date": recent(1)}]))
+    refresh(client)
+    assert items(client)["items"][0]["date"] == before
+
+
+# ---------------------------------------------------------------------------
+# Refresh
+# ---------------------------------------------------------------------------
+def test_conditional_get(client, web):
+    url = "https://blog.example/feed"
+    state = {"body": rss([{"title": "First", "link": "https://blog.example/1", "date": recent()}]), "etag": '"v1"'}
+
+    def serve(headers):
+        if headers.get("If-None-Match") == state["etag"]:
+            return 304, {}, b""
+        hdrs = {"Content-Type": "application/rss+xml"}
+        if state["etag"]:
+            hdrs.update({"ETag": state["etag"], "Last-Modified": "Mon, 30 Nov 2026 10:00:00 GMT"})
+        return 200, hdrs, state["body"].encode()
+    web.dns["blog.example"] = PUBLIC
+    web.pages[url] = serve
+    assert add(client, url).status_code == 200
+    assert refresh(client)["feeds"][0]["status"] == "not_changed"
+    sent = web.requests[-1][1]
+    assert sent["If-None-Match"] == '"v1"' and sent["If-Modified-Since"] == "Mon, 30 Nov 2026 10:00:00 GMT"
+    # Changed: a 200 with new items and validators.
+    state.update(body=rss([{"title": "Second", "link": "https://blog.example/2", "date": recent()}]), etag='"v2"')
+    web.requests.clear()
+    result = refresh(client)["feeds"][0]
+    assert result["status"] == "refreshed" and result["new"] == 1
+    assert web.requests[-1][1]["If-None-Match"] == '"v1"'
+    # No validators any more: none sent next time.
+    state.update(etag=None)
+    refresh(client)
+    web.requests.clear()
+    refresh(client)
+    assert "If-None-Match" not in web.requests[-1][1] and "If-Modified-Since" not in web.requests[-1][1]
+    assert {i["title"] for i in items(client)["items"]} == {"First", "Second"}
+
+
+def test_one_failing_feed_doesnt_stop_the_others(client, web):
+    for n in range(3):
+        one_feed(web, client, [{"title": f"Post {n}", "link": f"https://b{n}.example/p", "date": recent()}],
+                 url=f"https://b{n}.example/feed")
+    web.page("https://b1.example/feed", status=500)
+    web.page("https://b0.example/feed", rss([{"title": "Post 0b", "link": "https://b0.example/q", "date": recent()}]))
+    result = refresh(client)["feeds"]
+    assert sorted(f["status"] for f in result) == ["failed", "refreshed", "refreshed"]
+    failed = [f for f in result if f["status"] == "failed"][0]
+    assert "HTTP 500" in failed["error"]
+    assert "Post 0b" in by_title(items(client))
+
+
+def test_the_deadline_leaves_the_rest_not_reached(client, web, monkeypatch):
+    from app import feeds
+    for n in range(3):
+        one_feed(web, client, [{"title": f"P{n}", "link": f"https://s{n}.example/p", "date": recent()}],
+                 url=f"https://s{n}.example/feed")
+    # One at a time: the first finishes in time, the second is cut off at the
+    # deadline, the third never starts. Neither is "failed".
+    for n in (0, 1):
+        body = rss([{"title": f"Slow {n}", "link": f"https://s{n}.example/slow", "date": recent()}]).encode()
+        web.pages[f"https://s{n}.example/feed"] = lambda headers, body=body: (
+            time.sleep(0.6), (200, {"Content-Type": "application/rss+xml"}, body))[1]
+    monkeypatch.setattr(feeds, "MAX_FEED_REFRESH_SECONDS", 1)
+    monkeypatch.setattr(feeds, "MAX_PARALLEL_FETCHES", 1)
+    web.requests.clear()
+    result = [f["status"] for f in refresh(client)["feeds"]]
+    assert result == ["refreshed", "not_reached", "not_reached"]
+    assert web.urls() == ["https://s0.example/feed", "https://s1.example/feed"]
+    listed = [f["status"] for f in client.get("/api/feeds").json()["feeds"]]
+    assert sorted(listed) == ["not_reached", "not_reached", "refreshed"]
+
+
+def test_a_second_refresh_while_one_runs(client, web, data_dir):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    one_feed(web, client, [{"title": "P", "link": "https://slow.example/p", "date": recent()}],
+             url="https://slow.example/feed")
+    started, release = threading.Event(), threading.Event()
+    body = rss([{"title": "P", "link": "https://slow.example/p", "date": recent()}]).encode()
+
+    def slow(headers):
+        started.set()
+        release.wait(10)
+        return 200, {"Content-Type": "application/rss+xml"}, body
+    web.pages["https://slow.example/feed"] = slow
+    web.requests.clear()
+    first = {}
+    t = threading.Thread(target=lambda: first.update(r=client.post("/api/feeds/refresh", headers=H).json()))
+    t.start()
+    assert started.wait(10)
+    # Another tab or device: its own client, its own cookies.
+    with TestClient(app, headers=H) as other:
+        second = other.post("/api/feeds/refresh").json()
+        third = client.post("/api/feeds/refresh", headers=H).json()
+    assert second["status"] == third["status"] == "already_refreshing"
+    assert second["message"] == "Your feeds are already being refreshed."
+    assert len(web.requests) == 1              # nothing fetched by the others
+    release.set()
+    t.join(10)
+    assert first["r"]["status"] == "done"
+
+
+def test_a_feed_removed_during_a_refresh_stores_nothing(client, web):
+    feed = one_feed(web, client, [{"title": "P", "link": "https://gone.example/p", "date": recent()}],
+                    url="https://gone.example/feed")
+    client.post(f"/api/feed-items/{items(client)['items'][0]['id']}/dismiss", headers=H)
+    started, release = threading.Event(), threading.Event()
+    body = rss([{"title": "New one", "link": "https://gone.example/new", "date": recent()}]).encode()
+
+    def slow(headers):
+        started.set()
+        release.wait(10)
+        return 200, {"Content-Type": "application/rss+xml"}, body
+    web.pages["https://gone.example/feed"] = slow
+    out = {}
+    t = threading.Thread(target=lambda: out.update(r=client.post("/api/feeds/refresh", headers=H).json()))
+    t.start()
+    assert started.wait(10)
+    assert client.delete(f"/api/feeds/{feed['id']}", headers=H).status_code == 200
+    release.set()
+    t.join(10)
+    assert out["r"]["feeds"] == []
+    assert _rows() == []
+
+
+# ---------------------------------------------------------------------------
+# States
+# ---------------------------------------------------------------------------
+def _three(web, client):
+    one_feed(web, client, [{"title": t, "link": f"https://blog.example/{t.lower()}", "date": recent(h)}
+                           for h, t in enumerate(["Alpha", "Beta", "Gamma"], 1)])
+    return by_title(items(client))
+
+
+def test_transitions(client, web):
+    got = _three(web, client)
+    assert {i["state"] for i in got.values()} == {"new"}
+    a, b, g = got["Alpha"]["id"], got["Beta"]["id"], got["Gamma"]["id"]
+    assert client.post(f"/api/feed-items/{a}/dismiss", headers=H).json()["state"] == "dismissed"
+    body = items(client)
+    assert {i["title"] for i in body["items"]} == {"Beta", "Gamma"} and body["dismissed"] == 1
+    assert [i["title"] for i in items(client, "dismissed")["items"]] == ["Alpha"]
+    assert client.post(f"/api/feed-items/{a}/restore", headers=H).json()["state"] == "seen"
+    assert client.post(f"/api/feed-items/{a}/restore", headers=H).json()["state"] == "seen"      # already: fine
+    assert client.post(f"/api/feed-items/{g}/restore", headers=H).status_code == 409
+    assert by_title(items(client))["Alpha"]["state"] == "seen"
+    assert client.post("/api/feed-items/999999999/dismiss", headers=H).status_code == 404
+    # Mark all seen: new items only, up to the newest stored when the list was read.
+    client.post(f"/api/feed-items/{b}/dismiss", headers=H)
+    assert items(client)["max_id"] == max(a, b, g)
+    r = client.post("/api/feed-items/mark-seen", headers=H, json={"up_to_id": items(client)["max_id"]})
+    assert r.json() == {"count": 1}                       # Gamma only: Alpha was seen, Beta dismissed
+    assert items(client, "dismissed")["items"][0]["state"] == "dismissed"
+    assert by_title(items(client))["Gamma"]["state"] == "seen"
+
+
+def test_mark_all_seen_leaves_newer_and_added_items(client, web):
+    got = _three(web, client)
+    web.page("https://blog.example/alpha", recipe_page("Alpha cake"), content_type="text/html")
+    assert client.post(f"/api/feed-items/{got['Alpha']['id']}/add", headers=H).json()["result"] == "added"
+    up_to = got["Beta"]["id"]            # Gamma came in "after" what the page showed
+    client.post("/api/feed-items/mark-seen", headers=H, json={"up_to_id": up_to})
+    now = by_title(items(client))
+    assert now["Alpha"]["state"] == "added" and now["Beta"]["state"] == "seen"
+    assert now["Gamma"]["state"] == ("new" if got["Gamma"]["id"] > up_to else "seen")
+    assert client.post(f"/api/feed-items/{got['Alpha']['id']}/dismiss", headers=H).status_code == 409
+    _forget(client, now["Alpha"]["recipe"]["id"])
+
+
+def _forget(client, recipe_id):
+    client.delete(f"/api/recipes/{recipe_id}", headers=H)
+    client.delete(f"/api/recently-deleted/{recipe_id}", headers=H)
+
+
+def test_dismissed_items_are_purged_at_30_days(client, web):
+    got = _three(web, client)
+    client.post(f"/api/feed-items/{got['Alpha']['id']}/dismiss", headers=H)
+    from app import feeds
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        feeds.purge(db, now_utc() + timedelta(days=30, hours=2))
+        db.commit()
+    assert items(client, "dismissed")["items"] == [] and items(client)["items"] == []
+
+
+def test_added_item_follows_its_recipe(client, web):
+    got = _three(web, client)
+    web.page("https://blog.example/beta", recipe_page("Beta bread"), content_type="text/html")
+    added = client.post(f"/api/feed-items/{got['Beta']['id']}/add", headers=H).json()
+    rid = added["recipe"]["id"]
+    item = by_title(items(client))["Beta"]
+    assert item["state"] == "added" and item["recipe"] == {"id": rid, "title": "Beta bread", "deleted": False}
+    client.delete(f"/api/recipes/{rid}", headers=H)                        # to Recently deleted
+    assert by_title(items(client))["Beta"]["recipe"]["deleted"] is True
+    client.post(f"/api/recently-deleted/{rid}/restore", headers=H)
+    assert by_title(items(client))["Beta"]["recipe"]["deleted"] is False
+    client.delete(f"/api/recipes/{rid}", headers=H)
+    client.delete(f"/api/recently-deleted/{rid}", headers=H)               # for good
+    item = by_title(items(client))["Beta"]
+    assert item["state"] == "seen" and item["recipe"] is None
+
+
+def test_added_item_seen_again_after_the_sweep_purges_its_recipe(client, web):
+    from app.database import engine
+    from app.routes.recipes import purge_recently_deleted
+    from sqlalchemy import text
+    got = _three(web, client)
+    web.page("https://blog.example/gamma", recipe_page("Gamma pie"), content_type="text/html")
+    rid = client.post(f"/api/feed-items/{got['Gamma']['id']}/add", headers=H).json()["recipe"]["id"]
+    client.delete(f"/api/recipes/{rid}", headers=H)
+    with engine.begin() as c:
+        c.execute(text("UPDATE recipes SET deleted_at = :d WHERE id = :i"),
+                  {"d": now_utc() - timedelta(days=40), "i": rid})
+    assert purge_recently_deleted() >= 1
+    assert by_title(items(client))["Gamma"]["state"] == "seen"
+
+
+def test_in_library_includes_recently_deleted(client, web):
+    old = client.post("/api/recipes", headers=H, json={
+        "title": "Binned tart", "source_type": "url", "source_url": "https://blog.example/binned",
+        "ingredients": [{"raw_line": "1 egg"}], "steps": ["Bake."], "tags": []}).json()
+    live = client.post("/api/recipes", headers=H, json={
+        "title": "Kept soup", "source_type": "manual", "ingredients": [{"raw_line": "1 leek"}],
+        "steps": ["Simmer."], "tags": []}).json()
+    client.delete(f"/api/recipes/{old['id']}", headers=H)
+    try:
+        one_feed(web, client, [{"title": "Binned tart again", "link": "https://blog.example/binned", "date": recent()},
+                               {"title": "Kept Soup!", "link": "https://blog.example/soup", "date": recent()}])
+        got = by_title(items(client))
+        assert got["Binned tart again"]["in_library"] == {"id": old["id"], "title": "Binned tart", "deleted": True}
+        assert got["Kept Soup!"]["in_library"] == {"id": live["id"], "title": "Kept soup", "deleted": False}
+        web.page("https://blog.example/binned", recipe_page("Binned tart"), content_type="text/html")
+        r = client.post(f"/api/feed-items/{got['Binned tart again']['id']}/add", headers=H).json()
+        assert r["result"] == "in_library" and r["recipe"]["deleted"] is True
+        assert r["message"] == "Already in your library, in Recently deleted."
+        assert "https://blog.example/binned" not in web.urls()            # nothing fetched, nothing saved
+        assert by_title(items(client))["Binned tart again"]["state"] == "new"
+    finally:
+        _forget(client, old["id"])
+        _forget(client, live["id"])
+
+
+# ---------------------------------------------------------------------------
+# Preview
+# ---------------------------------------------------------------------------
+def test_preview_shows_the_recipe_marks_seen_and_is_cached(client, web):
+    got = _three(web, client)
+    web.page("https://blog.example/alpha", recipe_page("Alpha cake"), content_type="text/html")
+    r = client.post(f"/api/feed-items/{got['Alpha']['id']}/preview", headers=H)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["title"] == "Alpha cake" and body["ingredients"] == ["2 cups flour", "1 egg"]
+    assert body["steps"] == ["Mix.", "Bake 20 minutes."] and body["in_library"] is None and body["state"] == "seen"
+    assert by_title(items(client))["Alpha"]["state"] == "seen"
+    client.post(f"/api/feed-items/{got['Alpha']['id']}/preview", headers=H)
+    assert web.urls().count("https://blog.example/alpha") == 1          # the cached draft
+    # Add uses it: not fetched again.
+    rid = client.post(f"/api/feed-items/{got['Alpha']['id']}/add", headers=H).json()["recipe"]["id"]
+    assert web.urls().count("https://blog.example/alpha") == 1
+    _forget(client, rid)
+
+
+def test_a_cached_draft_cant_be_saved_under_another_item(client, web):
+    got = _three(web, client)
+    web.page("https://blog.example/alpha", recipe_page("Alpha cake"), content_type="text/html")
+    web.page("https://blog.example/beta", recipe_page("Beta bread"), content_type="text/html")
+    client.post(f"/api/feed-items/{got['Alpha']['id']}/preview", headers=H)
+    r = client.post(f"/api/feed-items/{got['Beta']['id']}/add", headers=H).json()
+    assert r["recipe"]["title"] == "Beta bread"
+    from app import feeds
+    # Keyed to the item and its link: another link gets nothing back.
+    assert feeds.preview_cache.get(got["Alpha"]["id"], "https://blog.example/other") is None
+    _forget(client, r["recipe"]["id"])
+
+
+def test_add_after_the_draft_expired_fetches_again(client, web, monkeypatch):
+    from app import feeds
+    got = _three(web, client)
+    web.page("https://blog.example/gamma", recipe_page("Gamma pie"), content_type="text/html")
+    clock = [1000.0]
+    monkeypatch.setattr(feeds.preview_cache, "clock", lambda: clock[0])
+    client.post(f"/api/feed-items/{got['Gamma']['id']}/preview", headers=H)
+    clock[0] += feeds.PREVIEW_CACHE_SECONDS + 1
+    r = client.post(f"/api/feed-items/{got['Gamma']['id']}/add", headers=H).json()
+    assert r["result"] == "added"
+    assert web.urls().count("https://blog.example/gamma") == 2
+    _forget(client, r["recipe"]["id"])
+
+
+def test_preview_cache_size_and_order():
+    from app import feeds
+    cache = feeds.PreviewCache(size=3, seconds=60)
+    for n in range(4):
+        cache.put(n, f"l{n}", f"d{n}")
+    assert cache.get(0, "l0") is None and cache.get(1, "l1") == "d1"
+    cache.put(9, "l9", "d9")                              # 2 is now the least recently used
+    assert cache.get(2, "l2") is None and cache.get(1, "l1") == "d1"
+
+
+def test_previews_wait_for_a_heavy_job_slot(client, web):
+    from app.routes import common
+    got = _three(web, client)
+    web.page("https://blog.example/alpha", recipe_page("Alpha cake"), content_type="text/html")
+    held = [common._heavy_job_semaphore.acquire() for _ in range(common.MAX_CONCURRENT_HEAVY_JOBS)]
+    out = {}
+    t = threading.Thread(target=lambda: out.update(
+        r=client.post(f"/api/feed-items/{got['Alpha']['id']}/preview", headers=H)))
+    try:
+        t.start()
+        time.sleep(0.5)
+        assert "r" not in out and "https://blog.example/alpha" not in web.urls()
+    finally:
+        for _ in held:
+            common._heavy_job_semaphore.release()
+    t.join(10)
+    assert out["r"].status_code == 200
+
+
+def test_preview_says_in_library(client, web):
+    rec = client.post("/api/recipes", headers=H, json={
+        "title": "Alpha cake", "source_type": "manual", "ingredients": [{"raw_line": "1 egg"}],
+        "steps": ["Bake."], "tags": []}).json()
+    try:
+        got = _three(web, client)
+        web.page("https://blog.example/alpha", recipe_page("Alpha cake"), content_type="text/html")
+        body = client.post(f"/api/feed-items/{got['Alpha']['id']}/preview", headers=H).json()
+        assert body["in_library"]["id"] == rec["id"]
+    finally:
+        _forget(client, rec["id"])
+
+
+# ---------------------------------------------------------------------------
+# Add
+# ---------------------------------------------------------------------------
+def _saved(rid):
+    from app import models
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        r = db.query(models.Recipe).execution_options(include_deleted=True).filter_by(id=rid).one()
+        return {"source_type": r.source_type, "source_url": r.source_url, "needs_review": r.needs_review,
+                "title": r.title}
+
+
+def test_add_saves_to_review_from_the_final_address(client, web):
+    one_feed(web, client, [{"title": "Tracked", "link": "https://track.example/r/1", "date": recent()}])
+    web.page("https://track.example/r/1", status=301, headers={"Location": "https://real.example/tart"})
+    web.page("https://real.example/tart", recipe_page("Real tart"), content_type="text/html")
+    item = items(client)["items"][0]
+    r = client.post(f"/api/feed-items/{item['id']}/add", headers=H).json()
+    assert r["result"] == "added" and r["message"] == "Added to your recipes, from the feed Test Kitchen."
+    saved = _saved(r["recipe"]["id"])
+    assert saved == {"source_type": "feed", "source_url": "https://real.example/tart", "needs_review": True,
+                     "title": "Real tart"}
+    assert client.get(f"/api/recipes/{r['recipe']['id']}").json()["source_type"] == "feed"
+    # The recipe's page is in the library now: a second Add says so.
+    again = client.post(f"/api/feed-items/{item['id']}/add", headers=H).json()
+    assert again["result"] == "already_added" and again["recipe"]["id"] == r["recipe"]["id"]
+    _forget(client, r["recipe"]["id"])
+
+
+def test_two_simultaneous_adds_make_one_recipe(client, web):
+    one_feed(web, client, [{"title": "Once", "link": "https://once.example/r", "date": recent()}])
+    gate = threading.Event()
+    page = recipe_page("Once only").encode()
+
+    def slow(headers):
+        gate.wait(5)
+        return 200, {"Content-Type": "text/html"}, page
+    web.dns["once.example"] = PUBLIC
+    web.pages["https://once.example/r"] = slow
+    item = items(client)["items"][0]
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(
+        client.post(f"/api/feed-items/{item['id']}/add", headers=H).json())) for _ in range(2)]
+    for t in threads:
+        t.start()
+    time.sleep(0.3)
+    gate.set()
+    for t in threads:
+        t.join(15)
+    assert sorted(r["result"] for r in results) == ["added", "already_added"]
+    assert len({r["recipe"]["id"] for r in results}) == 1
+    assert len([x for x in client.get("/api/recipes?q=Once only").json() if x["title"] == "Once only"]) == 1
+    assert web.urls().count("https://once.example/r") == 1
+    _forget(client, results[0]["recipe"]["id"])
+
+
+def test_a_failed_add_leaves_the_item_to_retry(client, web, monkeypatch):
+    one_feed(web, client, [{"title": "Roundup", "link": "https://blog.example/roundup", "date": recent()},
+                           {"title": "Fails to save", "link": "https://blog.example/save", "date": recent()}])
+    web.page("https://blog.example/roundup", "<html><body><h1>Ten great pies</h1></body></html>", content_type="text/html")
+    got = by_title(items(client))
+    r = client.post(f"/api/feed-items/{got['Roundup']['id']}/add", headers=H)
+    assert r.status_code == 422 and "Couldn't find a recipe" in r.json()["detail"]
+    assert by_title(items(client))["Roundup"]["state"] == "new"
+    # A save that fails: nothing saved, the item as it was, and it can be tried again.
+    web.page("https://blog.example/save", recipe_page("Saved later"), content_type="text/html")
+    from app.routes import feeds as feed_routes
+
+    def broken(*a, **k):
+        raise RuntimeError("disk full")
+    monkeypatch.setattr(feed_routes, "save_unreviewed_recipe", broken)
+    r = client.post(f"/api/feed-items/{got['Fails to save']['id']}/add", headers=H)
+    assert r.status_code == 422 and r.json()["detail"] == "This recipe couldn't be saved. Try again."
+    assert by_title(items(client))["Fails to save"]["state"] == "new"
+    monkeypatch.undo()
+    from app.ingestion import url_ingest
+    monkeypatch.setattr(url_ingest, "_resolve", web.resolve)
+    monkeypatch.setattr(url_ingest, "http_get", web.get)
+    r = client.post(f"/api/feed-items/{got['Fails to save']['id']}/add", headers=H).json()
+    assert r["result"] == "added"
+    assert by_title(items(client))["Fails to save"]["state"] == "added"
+    _forget(client, r["recipe"]["id"])
+
+
+def test_added_is_set_only_with_the_save(client, web, monkeypatch):
+    """A failure inside the save's transaction rolls back the item's state
+    with the recipe."""
+    one_feed(web, client, [{"title": "Atomic", "link": "https://blog.example/atomic", "date": recent()}])
+    web.page("https://blog.example/atomic", recipe_page("Atomic cake"), content_type="text/html")
+    from app.routes import common
+    real = common._apply_tags
+
+    def fail_after(db, recipe, tags):
+        real(db, recipe, tags)
+        raise RuntimeError("late failure")
+    monkeypatch.setattr(common, "_apply_tags", fail_after)
+    item = items(client)["items"][0]
+    assert client.post(f"/api/feed-items/{item['id']}/add", headers=H).status_code == 422
+    assert items(client)["items"][0]["state"] == "new"
+    assert not [x for x in client.get("/api/recipes?q=Atomic").json() if x["title"] == "Atomic cake"]
+
+
+def test_duplicate_found_at_save_time(client, web):
+    """The feed's title doesn't match, the recipe's page does: found after
+    fetching, before saving."""
+    rec = client.post("/api/recipes", headers=H, json={
+        "title": "Grandma's pie", "source_type": "url", "source_url": "https://real.example/pie",
+        "ingredients": [{"raw_line": "1 egg"}], "steps": ["Bake."], "tags": []}).json()
+    try:
+        one_feed(web, client, [{"title": "This week: a pie", "link": "https://track.example/9", "date": recent()}])
+        web.page("https://track.example/9", status=302, headers={"Location": "https://real.example/pie?utm_source=rss"})
+        web.page("https://real.example/pie?utm_source=rss", recipe_page("Pie, the old way"), content_type="text/html")
+        item = items(client)["items"][0]
+        assert item["in_library"] is None
+        r = client.post(f"/api/feed-items/{item['id']}/add", headers=H).json()
+        assert r["result"] == "in_library" and r["recipe"]["id"] == rec["id"]
+        assert items(client)["items"][0]["state"] == "new"
+    finally:
+        _forget(client, rec["id"])
+
+
+# ---------------------------------------------------------------------------
+# Source type
+# ---------------------------------------------------------------------------
+def test_feed_source_round_trips_through_interchange(client):
+    from app import interchange, models
+    from app.database import SessionLocal
+    rec = client.post("/api/recipes", headers=H, json={
+        "title": "Interchange feed", "source_type": "feed", "source_url": "https://blog.example/i",
+        "ingredients": [{"raw_line": "1 egg"}], "steps": ["Boil."], "tags": []}).json()
+    new_ids = []
+    try:
+        with SessionLocal() as db:
+            ld = interchange.recipe_to_jsonld(db.get(models.Recipe, rec["id"]))
+        assert ld[interchange.EXT_KEY]["source_type"] == "feed"
+        assert interchange.from_jsonld(ld, "test").source_type == "feed"
+        ld["name"], ld["url"] = "Interchange feed, imported", "https://blog.example/i2"
+        r = client.post("/api/import/recipes", headers=H,
+                        files={"file": ("r.json", json.dumps(ld).encode(), "application/json")})
+        assert r.status_code == 200, r.text
+        new_ids = [s["recipe_id"] for s in r.json()["succeeded"]]
+        assert new_ids and all(client.get(f"/api/recipes/{n}").json()["source_type"] == "feed" for n in new_ids)
+    finally:
+        for nid in [rec["id"], *new_ids]:
+            _forget(client, nid)
+
+
+def test_french_label_and_detail():
+    from app import i18n
+    assert i18n.t("Feed", "fr") == "Fil"
+    assert i18n.translate("from the feed Smitten Kitchen", "fr") == "du fil Smitten Kitchen"
+    assert i18n.translate("Added to your recipes, from the feed Smitten Kitchen.", "fr") == \
+        "Ajoutée à vos recettes, du fil Smitten Kitchen."
+    from app.export import SOURCE_LABELS
+    assert SOURCE_LABELS["feed"] == "Feed"
+
+
+def test_french_through_the_api(client, web):
+    one_feed(web, client, [{"title": "Fr", "link": "https://blog.example/fr", "date": recent()}])
+    web.page("https://blog.example/fr", recipe_page("Tarte"), content_type="text/html")
+    item = items(client)["items"][0]
+    r = client.post(f"/api/feed-items/{item['id']}/add", headers={**H, "X-App-Lang": "fr"}).json()
+    assert r["message"] == "Ajoutée à vos recettes, du fil Test Kitchen."
+    web.page("https://blog.example/feed", NETSCAPE)
+    feeds_ = client.post("/api/feeds/refresh", headers={**H, "X-App-Lang": "fr"}).json()["feeds"]
+    assert feeds_[0]["error"] == "Ce fil ne peut pas être lu."
+    _forget(client, r["recipe"]["id"])
+
+
+def test_the_export_labels_a_feed_recipe(client):
+    rec = client.post("/api/recipes", headers=H, json={
+        "title": "Exported feed", "source_type": "feed",
+        "ingredients": [{"raw_line": "1 egg"}], "steps": ["Boil."], "tags": []}).json()
+    try:
+        html = client.get(f"/api/recipes/{rec['id']}/export.html", headers={"X-App-Lang": "fr"}).text
+        assert "Source\u00a0: Fil" in html
+    finally:
+        _forget(client, rec["id"])
+
+
+# ---------------------------------------------------------------------------
+# Backups
+# ---------------------------------------------------------------------------
+def test_backup_keeps_feeds_and_dismissed_items_only(client, web):
+    url = "https://blog.example/feed"
+    web.dns["blog.example"] = PUBLIC
+    web.pages[url] = lambda h: (304, {}, b"") if h.get("If-None-Match") == '"e1"' else (
+        200, {"Content-Type": "application/rss+xml", "ETag": '"e1"', "Last-Modified": "Mon, 30 Nov 2026 10:00:00 GMT"},
+        rss([{"title": t, "link": f"https://blog.example/{t}", "date": recent(n + 1)}
+             for n, t in enumerate(["new", "keep", "seen", "added"])]).encode())
+    add(client, url)
+    got = by_title(items(client))
+    client.post(f"/api/feed-items/{got['keep']['id']}/dismiss", headers=H)
+    client.post("/api/feed-items/mark-seen", headers=H, json={"up_to_id": got["seen"]["id"]})
+    web.page("https://blog.example/added", recipe_page("Added cake"), content_type="text/html")
+    rid = client.post(f"/api/feed-items/{got['added']['id']}/add", headers=H).json()["recipe"]["id"]
+    try:
+        backup = client.get("/api/backup/database.zip").content
+        path = f"/tmp/feeds-backup-{uuid.uuid4().hex}.db"
+        with zipfile.ZipFile(io.BytesIO(backup)) as zf:
+            open(path, "wb").write(zf.read("recipes.db"))
+        con = sqlite3.connect(path)
+        try:
+            assert con.execute("SELECT url, name, etag, last_modified FROM feeds").fetchall() == \
+                [(url, "Test Kitchen", None, None)]
+            assert con.execute("SELECT title, state FROM feed_items").fetchall() == [("keep", "dismissed")]
+        finally:
+            con.close()
+            os.remove(path)
+        with zipfile.ZipFile(io.BytesIO(backup)) as zf:
+            notes = zf.read("RESTORE.txt").decode()
+        assert "feed items you dismissed" in notes
+        # The live database still has them all, validators included.
+        assert {i["state"] for i in items(client)["items"]} == {"seen", "new", "added"}
+        from app import models
+        from app.database import SessionLocal
+        with SessionLocal() as db:
+            assert db.query(models.Feed.etag).scalar() == '"e1"'
+
+        # Restored: dismissed stays dismissed, the first refresh fetches in full.
+        from .test_restore import _check
+        info = _check(client, backup).json()
+        r = client.post("/api/backup/restore", headers=H, json={"token": info["token"]})
+        assert r.status_code == 200, r.text
+        assert [(i["title"], i["state"]) for i in items(client, "dismissed")["items"]] == [("keep", "dismissed")]
+        assert items(client)["items"] == []
+        web.requests.clear()
+        result = refresh(client)["feeds"][0]
+        assert result["status"] == "refreshed" and "If-None-Match" not in web.requests[-1][1]
+        after = by_title(items(client))
+        assert set(after) == {"seen", "new", "added"} and after["added"]["in_library"]["id"] == rid
+        assert items(client)["dismissed"] == 1
+        assert client.get(f"/api/recipes/{rid}").json()["source_type"] == "feed"      # through the backup
+    finally:
+        _forget(client, rid)
+
+
+def test_backup_from_before_feeds_restores_with_empty_tables(client):
+    from .test_restore import _check, _rezip
+    backup = client.get("/api/backup/database.zip").content
+    older = _rezip(backup, change_db=lambda c: (c.execute("DROP TABLE feed_items"), c.execute("DROP TABLE feeds"),
+                                                c.execute("DROP TRIGGER IF EXISTS recipes_feed_item_release")))
+    info = _check(client, older).json()
+    assert client.post("/api/backup/restore", headers=H, json={"token": info["token"]}).status_code == 200
+    assert client.get("/api/feeds").json()["feeds"] == [] and items(client)["items"] == []
+    from app.database import engine
+    from sqlalchemy import text
+    with engine.connect() as c:
+        assert c.execute(text("SELECT 1 FROM sqlite_master WHERE name = 'recipes_feed_item_release'")).fetchone()
+
+
+# ---------------------------------------------------------------------------
+# Thumbnails
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("url", [
+    "http://img.example/a.jpg", "ftp://img.example/a.jpg", "https://user:pw@img.example/a.jpg",
+    "https://user@img.example/a.jpg", "https://img.example:8443/a.jpg", "https://127.0.0.1/a.jpg",
+    "https://[::1]/a.jpg", "https://[fe80::1]/a.jpg", "https://localhost/a.jpg", "https://localhost./a.jpg",
+    "https://nas.lan./a.jpg", "https://nas/a.jpg", "https://printer.local/a.jpg", "https://box.home/a.jpg",
+    "https://svc.internal/a.jpg", "https://app.localhost/a.jpg", "https://127.1/a.jpg", "https://0x7f.1/a.jpg",
+    "https://10.0.0.1./a.jpg", "https://ｌｏｃａｌｈｏｓｔ/a.jpg",
+    "https://%6c%6fcalhost/a.jpg", "https://img.example\\@evil/a.jpg", "javascript:alert(1)", "", None,
+])
+def test_thumbnail_hosts_refused(url):
+    from app import feeds
+    assert feeds.safe_thumbnail(url) is None
+
+
+@pytest.mark.parametrize("url", ["https://img.example/a.jpg", "https://cdn.img.example:443/a.jpg?w=300",
+                                 "https://img.example./a.jpg", "https://xn--caf-dma.example/x.png"])
+def test_thumbnail_hosts_kept(url):
+    from app import feeds
+    assert feeds.safe_thumbnail(url) == url
+
+
+def test_thumbnail_order(client, web):
+    media = ('<media:thumbnail url="https://img.example/thumb.jpg"/>'
+             '<media:content url="https://img.example/content.jpg" medium="image"/>'
+             '<enclosure url="https://img.example/enc.jpg" type="image/jpeg" length="1"/>')
+    one_feed(web, client, [
+        {"title": "All", "link": "https://blog.example/1", "date": recent(), "more": media},
+        {"title": "Unsafe first", "link": "https://blog.example/2", "date": recent(),
+         "more": '<media:thumbnail url="https://localhost/x.jpg"/><enclosure url="https://img.example/enc2.jpg" '
+                 'type="image/png" length="1"/>'},
+        {"title": "In content", "link": "https://blog.example/3", "date": recent(),
+         "description": "&lt;p&gt;Hi &lt;img src=&quot;/pics/rel.jpg&quot;&gt;&lt;/p&gt;"},
+        {"title": "Not an image", "link": "https://blog.example/4", "date": recent(),
+         "more": '<enclosure url="https://img.example/a.mp3" type="audio/mpeg" length="1"/>'},
+    ])
+    got = by_title(items(client))
+    assert got["All"]["thumbnail_url"] == "https://img.example/thumb.jpg"
+    assert got["Unsafe first"]["thumbnail_url"] == "https://img.example/enc2.jpg"
+    assert got["In content"]["thumbnail_url"] == "https://blog.example/pics/rel.jpg"     # resolved, then checked
+    assert got["Not an image"]["thumbnail_url"] is None
+
+
+def test_relative_image_against_an_https_item(client, web):
+    one_feed(web, client, [{"title": "Rel", "link": "https://secure.example/post", "date": recent(),
+                            "description": "&lt;img src=&quot;/pics/rel.jpg&quot;&gt;"}],
+             url="https://secure.example/feed")
+    assert items(client)["items"][0]["thumbnail_url"] == "https://secure.example/pics/rel.jpg"
+
+
+def test_referrer_policy_and_csp_for_thumbnails(client):
+    r = client.get("/")
+    csp = {d.split()[0]: d.split()[1:] for d in r.headers["content-security-policy"].split("; ")}
+    assert csp["img-src"] == ["'self'", "data:", "blob:", "https:"]
+    assert csp["script-src"] == ["'self'"] and csp["connect-src"][0] == "'self'"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert client.get("/api/feeds").headers["referrer-policy"] == "no-referrer"
+
+
+# ---------------------------------------------------------------------------
+# Items list
+# ---------------------------------------------------------------------------
+def test_pages_of_100(client, web, monkeypatch):
+    from app import feeds
+    monkeypatch.setattr(feeds, "MAX_ITEMS_PER_FEED", 150)
+    one_feed(web, client, [{"title": f"N{n:03d}", "link": f"https://blog.example/{n}", "date": recent(n + 1)}
+                           for n in range(130)])
+    first = items(client)
+    assert len(first["items"]) == 100 and first["has_more"] and first["total"] == 130
+    second = items(client, offset=100)
+    assert len(second["items"]) == 30 and not second["has_more"]
+    assert [i["title"] for i in first["items"] + second["items"]] == [f"N{n:03d}" for n in range(130)]
+
+
+def test_removing_a_feed_removes_its_items(client, web):
+    feed = one_feed(web, client, [{"title": "Bye", "link": "https://blog.example/bye", "date": recent()}])
+    assert client.delete(f"/api/feeds/{feed['id']}", headers=H).json() == {"ok": True}
+    assert _rows() == [] and client.get("/api/feeds").json()["feeds"] == []
+    assert client.delete(f"/api/feeds/{feed['id']}", headers=H).status_code == 404
+
+
+def test_the_view_original_link_covers_feed(client):
+    """sourceLink() links any http(s) source_url whatever the source type; the
+    badge has a label and a class for feed."""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[2] / "frontend/js/app.js").read_text(encoding="utf-8")
+    body = src[src.index("function sourceLink(recipe)"):]
+    body = body[:body.index("\n}\n")]
+    assert "source_type" not in body                    # no list of types to leave feed out of
+    assert 'feed: tx("Feed")' in src
+    css = (Path(__file__).resolve().parents[2] / "frontend/css/styles.css").read_text(encoding="utf-8")
+    assert ".badge-source-feed" in css

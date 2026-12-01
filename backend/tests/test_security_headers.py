@@ -20,7 +20,8 @@ def test_main_port_headers(client):
         csp = _csp(r)
         assert csp["default-src"] == ["'self'"] and csp["script-src"] == ["'self'"], path
         assert csp["style-src"] == ["'self'", "'unsafe-inline'"]
-        assert csp["img-src"] == ["'self'", "data:", "blob:"]
+        # https: for the Feeds page's thumbnails (0256), on this port only.
+        assert csp["img-src"] == ["'self'", "data:", "blob:", "https:"]
         assert csp["object-src"] == ["'none'"] and csp["frame-ancestors"] == ["'none'"]
         assert csp["base-uri"] == ["'self'"] and csp["form-action"] == ["'self'"]
         # Settings checks whether the What to eat? port answers.
@@ -47,6 +48,7 @@ def test_picker_port_headers(client):
         r = pc.get(path)
         csp = _csp(r)
         assert csp["connect-src"] == ["'self'"], path
+        assert csp["img-src"] == ["'self'", "data:", "blob:"], path          # no feeds here
         assert csp["script-src"] == ["'self'"] and csp["frame-ancestors"] == ["'none'"]
         assert r.headers["referrer-policy"] == "no-referrer"
         assert "strict-transport-security" not in r.headers

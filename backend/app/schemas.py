@@ -99,7 +99,7 @@ def fit_recipe(fields: dict, ingredients: list[dict], steps: list[str]):
 
 class RecipeCreate(BaseModel):
     title: str = Field(..., max_length=500)
-    source_type: str = Field(..., max_length=20)  # 'url' | 'pdf' | 'screenshot' | 'manual' | 'email'
+    source_type: str = Field(..., max_length=20)  # 'url' | 'pdf' | 'document' | 'screenshot' | 'manual' | 'email' | 'feed' | 'import'
     source_url: Optional[str] = Field(default=None, max_length=2000)
     # Same cap as the Servings field on the recipe page (RatingUpdate).
     servings: Optional[str] = Field(default=None, max_length=SERVINGS_MAX)
@@ -485,3 +485,19 @@ class BackupScheduleIn(BaseModel):
 
 class RestoreRequest(BaseModel):
     token: str = Field(..., max_length=64)
+
+
+# Feeds (0256, feeds.py). A site's or a feed's address; a name to use
+# instead of the feed's own title.
+class FeedCreate(BaseModel):
+    url: str = Field(..., max_length=2000)
+    name: Optional[str] = Field(default=None, max_length=200)
+
+
+class FeedRename(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+
+
+class FeedMarkSeen(BaseModel):
+    # The list's max_id when the page read it: items added since stay new.
+    up_to_id: DbInt

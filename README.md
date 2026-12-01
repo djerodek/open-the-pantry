@@ -112,10 +112,10 @@ A backup doesn't contain `encryption.key`, `admin-password.json` or
 - **Shared from another app**: on Android once the app is installed (needs
   HTTPS); on iPhone, a Shortcut that receives URLs from the Share Sheet,
   URL-encodes them and opens `http://<server>:8090/?share_url=<encoded>`.
-- **By email**: see below.
+- **By email**, and **from recipe blogs' feeds**: see below.
 
 A single recipe opens a review screen beside the text that was read;
-batches, emails and imports are saved as *To review*. Incomplete recipes
+batches, emails, feeds and imports are saved as *To review*. Incomplete recipes
 (no steps, or no ingredients) are refused with another way in, and a link
 or title already in your library is pointed out. French recipes are read
 like English ones.
@@ -141,6 +141,21 @@ the next scan.
   senders (a From line can be forged: it filters, it doesn't prove).
 - **Use a dedicated address** with an app-specific password. The app stores
   it encrypted; **Set up encryption** in Settings creates the key.
+
+### Feeds
+
+**Feeds** in the top bar (in the ⋮ menu on a phone), or **Browse feeds** in
+the + menu: recipe blogs' RSS and Atom feeds, refreshed when the page opens
+and with Refresh, never in the background. A blog's address is enough: its
+feed is found from the page. Up to 50 feeds, each keeping its newest 50
+items from the last 30 days.
+- A title opens the recipe read from the post, without saving anything;
+  **Add** saves it as *To review*, with the post's own address. A post
+  already in your library (Recently deleted included) shows **In library**.
+- **Dismiss** moves an item to the Dismissed tab; **Mark all seen** clears
+  the *New* marks.
+- Thumbnails load straight from each blog, which then sees your device's
+  address; with the recipe list set to Titles, none are loaded.
 
 ### Finding and using recipes
 
@@ -195,6 +210,8 @@ Settings → Backup, restore and import:
   settings ([full list](SECURITY.md)), since anyone on your network can
   download one. They aren't
   encrypted: keep them where only you can read them.
+- **Feeds** are in a backup with the feed items you dismissed; the other
+  feed items come back on the first refresh after a restore.
 - **Restore or import**: a full backup replaces the library (settings
   password; a safety copy is written first; this server keeps its own
   HTTPS, schedule and email settings). If a restore fails partway, the app
@@ -240,6 +257,9 @@ backup schedule.
 - **A PDF's recipe photo** is its largest image; replace it if needed.
 - **Email ingest** needs a certificate the system trusts, and is slow on an
   inbox with hundreds of unread messages.
+- **Feeds are read only when you open the page**: a post published and
+  dropped between two visits is never seen. A feed without guids that
+  changes the form of its links brings those posts back as new.
 
 ## Logs
 

@@ -7,6 +7,7 @@ import {
 } from "./settings.js";
 import { initAddRecipe, addOverlay, discardCurrentDraftFiles, errorDetail, openSharedLink } from "./add_recipe.js";
 import { initQuickReference, recipeReferenceMenu } from "./reference.js";
+import { initFeeds, feedsPageShown } from "./feeds.js";
 const API = "/api";
 
 // Interface language helpers (js/i18n.js). Static page text is
@@ -108,7 +109,7 @@ function announceError(msg) {
   // both together read every error out twice.
   region.appendChild(el("div", { class: "toast toast-error" }, [
     el("span", { text: msg }),
-    el("button", { class: "toast-dismiss", type: "button", "aria-label": tx("Dismiss"), text: "×", onclick: () => dismissToast() }),
+    el("button", { class: "toast-dismiss", type: "button", "aria-label": tx("Close the message"), text: "×", onclick: () => dismissToast() }),
   ]));
   clearTimeout(toastTimer);
   toastTimer = setTimeout(dismissToast, 8000);
@@ -2155,7 +2156,8 @@ function reviewBanner(recipe) {
   const where = { url: tx("Saved from a batch of links without being checked."),
     pdf: tx("Saved from a batch of PDFs without being checked."),
     document: tx("Saved from a batch of documents without being checked."),
-    email: tx("Saved from an email without being checked.") }[recipe.source_type]
+    email: tx("Saved from an email without being checked."),
+    feed: tx("Saved from a feed without being checked.") }[recipe.source_type]
     || tx("Saved without being checked.");
   return el("div", { class: "review-banner", role: "note" }, [
     el("p", { class: "review-banner-text" }, [
@@ -2263,11 +2265,11 @@ function showListError(message) {
 
 function sourceBadge(recipe) {
   const label = { url: tx("Web"), pdf: "PDF", document: tx("Document"), screenshot: tx("Screenshot"), manual: tx("Handwritten/Manual"), email: tx("Email"),
-    import: tx("Imported") }[recipe.source_type] || recipe.source_type;
+    feed: tx("Feed"), import: tx("Imported") }[recipe.source_type] || recipe.source_type;
   return el("span", { class: `badge badge-source-${recipe.source_type}`, text: label });
 }
 
-// "View original": the page a web or emailed-link recipe was read from.
+// "View original": the page a web, emailed-link or feed recipe was read from.
 // Only http(s) is linked; source_url comes from stored data (including a
 // restored backup), so anything else, such as a javascript: URL, is ignored.
 function sourceLink(recipe) {
@@ -3773,6 +3775,9 @@ async function deleteRecipe(id, btn, label) {
 // Add a recipe (add_recipe.js).
 initAddRecipe();
 
+// The Feeds page (feeds.js): shown now if the address is #feeds.
+initFeeds();
+
 // -------------------------------------------------------------------
 // Pull to refresh (a home-screen app on iOS has none of its own)
 // -------------------------------------------------------------------
@@ -3790,6 +3795,7 @@ let pullStartY = null, pullDist = 0, refreshing = false;
 
 function pullAllowed() {
   if (refreshing || window.scrollY > 0) return false;
+  if (feedsPageShown()) return false;                                // it has its own Refresh
   if ($$(".modal-overlay").some((o) => !o.hidden)) return false;     // Settings, a recipe, add...
   if (isDrawer() && sidebarOpen()) return false;                     // tag drawer
   return true;
@@ -3873,6 +3879,8 @@ export {
 
 // What reference.js uses from here, besides what settings.js does.
 export { storageGet, reportClientError };
+
+// What feeds.js uses from here, besides what settings.js does: openRecipeDetail, refreshLibrary.
 
 // What settings.js uses from here.
 export {

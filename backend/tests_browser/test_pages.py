@@ -1230,11 +1230,13 @@ def test_quick_reference_from_the_top_bar_and_a_recipe(server, api, page):
     pg = p.page
     pg.goto(server["url"])
     pg.wait_for_selector("#topbar-ref-toggle")
-    assert pg.get_attribute("#topbar-ref-toggle", "aria-label") == "Quick reference"
+    # A phone: the ⋮ menu, with Feeds in it (0256).
+    assert pg.get_attribute("#topbar-ref-toggle", "aria-label") == "More options"
     pg.click("#topbar-ref-toggle")
     assert pg.locator("#topbar-ref-menu button").all_inner_texts() == [
         "Baking substitutions", "Cooking substitutions", "Meat cooking times"]
     assert pg.is_hidden("#topbar-menu-picker")                 # What to eat? is off
+    assert pg.is_visible("#topbar-menu-feeds") and pg.is_visible("#topbar-menu-head")
     pg.click("#topbar-ref-menu button[data-chart=meat]")
     pg.wait_for_selector("#reference-overlay:not([hidden]) .ref-sources")
     assert pg.inner_text("#reference-heading") == "Meat cooking times"
@@ -1291,8 +1293,19 @@ def test_quick_reference_turned_off_in_settings(server, api, page):
     assert pg.is_checked("#quick-reference-setting")
     pg.click("#settings-close")
     flip()
-    assert pg.is_hidden("#topbar-ref")
+    # On a phone the ⋮ menu stays for Feeds (0256), without the charts.
+    pg.click("#topbar-ref-toggle")
+    assert pg.is_visible("#topbar-menu-feeds")
+    assert pg.is_hidden("#topbar-menu-head") and pg.locator("#topbar-ref-menu button:visible").count() == 0
+    pg.keyboard.press("Escape")
     assert pg.evaluate("localStorage.getItem('recipe-app-quick-reference')") == "false"
+    wide = page(width=1280).page                                # from 48rem: no button at all
+    wide.goto(server["url"])
+    wide.evaluate("localStorage.setItem('recipe-app-quick-reference', 'false')")   # its own context
+    wide.reload()
+    wide.wait_for_selector("#feeds-link")
+    wait_until(wide, "!!document.querySelector('#topbar-ref')")
+    assert wide.is_hidden("#topbar-ref") and wide.is_visible("#feeds-link")
     pg.click(f"text={r['title']}")
     pg.wait_for_selector("#recipe-detail-heading")
     assert pg.is_hidden(".recipe-aids .ref-wrap")
@@ -1312,12 +1325,16 @@ def test_quick_reference_shares_its_menu_with_what_to_eat_on_a_phone(server, api
         pg = p.page
         pg.goto(server["url"])
         wait_until(pg, "document.querySelector('#topbar-ref')?.classList.contains('is-merged')")
-        assert pg.is_hidden("#picker-link")
-        assert pg.get_attribute("#topbar-ref-toggle", "aria-label") == "What to eat? and quick reference"
+        assert pg.is_hidden("#picker-link") and pg.is_hidden("#feeds-link")
+        assert pg.get_attribute("#topbar-ref-toggle", "aria-label") == "More options"
         assert pg.evaluate("document.querySelector('#search-input').getBoundingClientRect().width") >= 100
         assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
         pg.click("#topbar-ref-toggle")
         assert pg.is_visible("#topbar-menu-picker") and pg.is_visible("#topbar-menu-head")
+        # Feeds under What to eat?, then the charts.
+        order = pg.evaluate("[...document.querySelectorAll('#topbar-ref-menu > *')].filter((n) => n.offsetParent)"
+                            ".map((n) => n.id || n.dataset.chart)")
+        assert order == ["topbar-menu-picker", "topbar-menu-feeds", "topbar-menu-head", "baking", "cooking", "meat"]
         assert pg.inner_text("#topbar-menu-picker .menu-sub") == "Picks a random recipe"
         assert pg.get_attribute("#topbar-menu-picker", "href").startswith(server["picker_url"])
 
@@ -1326,7 +1343,7 @@ def test_quick_reference_shares_its_menu_with_what_to_eat_on_a_phone(server, api
         wpg.goto(server["url"])
         wpg.wait_for_selector("#picker-link")
         wait_until(wpg, "!!document.querySelector('#topbar-ref-toggle')")
-        assert wpg.is_visible("#picker-link")
+        assert wpg.is_visible("#picker-link") and wpg.is_visible("#feeds-link")
         assert not wpg.evaluate("document.querySelector('#topbar-ref').classList.contains('is-merged')")
         assert wpg.inner_text("#topbar-ref-toggle") == "Quick reference"
         wpg.click("#topbar-ref-toggle")
@@ -1342,7 +1359,8 @@ def test_quick_reference_in_french(server, page):
     pg = p.page
     pg.goto(server["url"])
     pg.wait_for_selector("#topbar-ref-toggle")
-    assert pg.get_attribute("#topbar-ref-toggle", "aria-label") == "Aide-mémoire"
+    assert pg.get_attribute("#topbar-ref-toggle", "aria-label") == "Plus d'options"
+    assert pg.text_content("#topbar-menu-head") == "Aide-mémoire"
     _open_chart(pg, "meat")
     assert pg.inner_text("#reference-heading") == "Temps de cuisson des viandes"
     text = _body_text(pg)

@@ -17,6 +17,8 @@ const PATHS = {
   camera: ["M4 8h3l2-3h6l2 3h3v11H4z", "M12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z"],
   pen: ["M4 20l4-1 11-11-3-3L5 16z", "M14 6l3 3"],
   inbox: ["M4 13l2.5-8h11l2.5 8v6H4z", "M4 13h5l1 2h4l1-2h5"],
+  // Browse feeds (0256): a dot and two arcs.
+  feed: ["M6 16.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z", "M4.5 11a8.5 8.5 0 0 1 8.5 8.5", "M4.5 4.5a15 15 0 0 1 15 15"],
 };
 
 const NS = "http://www.w3.org/2000/svg";

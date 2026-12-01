@@ -1219,9 +1219,8 @@ function pickerAddress(st) {
   } catch { return null; }
 }
 
-// On a phone with the quick reference charts on, reference.js hides this
-// link and offers it in its own menu instead; the event tells it the link
-// came, went or moved.
+// On a phone, reference.js hides this link and offers it in its ⋮ menu
+// instead; the event tells it the link came, went or moved.
 function renderPickerLink(st) {
   const url = st && st.enabled ? pickerAddress(st) : null;
   let link = $("#picker-link");
@@ -1234,7 +1233,8 @@ function renderPickerLink(st) {
     // names it either way.
     link = el("a", { id: "picker-link", class: "sidebar-toggle topbar-link", "aria-label": tx("What to eat?"),
       trustedStaticHtml: PICKER_ICON_SVG }, [el("span", { class: "topbar-link-label", text: tx("What to eat?") })]);
-    $("#settings-toggle").before(link);
+    // Before Feeds, which is always there (index.html).
+    $("#feeds-link").before(link);
   }
   link.href = url;
   document.dispatchEvent(new Event("otp:picker-link"));

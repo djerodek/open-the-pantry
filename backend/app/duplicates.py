@@ -96,21 +96,43 @@ class Index:
     a row, as an import makes: the library's links and titles normalized
     once, and each recipe saved meanwhile added. find() per recipe rescans
     the library, so a large import was quadratic (review of 0158). The
-    first recipe (lowest id) wins, as in find()."""
+    first recipe (lowest id) wins, as in find().
 
-    def __init__(self, db: Session):
+    include_deleted: recipes in Recently deleted count too, each match
+    saying whether it is there ("deleted"); one in the library wins over
+    one in Recently deleted. The Feeds page uses it, so a recipe waiting in
+    Recently deleted is never saved a second time (feeds, 0256)."""
+
+    def __init__(self, db: Session, include_deleted: bool = False):
         self.by_link: dict[str, dict] = {}
         self.by_title: dict[str, dict] = {}
-        for rid, rtitle, rurl in db.query(models.Recipe.id, models.Recipe.title, models.Recipe.source_url) \
-                .order_by(models.Recipe.id):
-            self.add(rid, rtitle, rurl)
+        self.include_deleted = include_deleted
+        query = db.query(models.Recipe.id, models.Recipe.title, models.Recipe.source_url, models.Recipe.deleted_at)
+        if include_deleted:
+            query = query.execution_options(include_deleted=True)
+        for rid, rtitle, rurl, deleted_at in query.order_by(models.Recipe.deleted_at.isnot(None), models.Recipe.id):
+            self.add(rid, rtitle, rurl, deleted=deleted_at is not None)
 
-    def add(self, rid: int, title: str | None, url: str | None) -> None:
+    def add(self, rid: int, title: str | None, url: str | None, deleted: bool = False) -> None:
         link, name = normalize_url(url), normalize_title(title)
+        extra = {"deleted": deleted} if self.include_deleted else {}
         if link:
-            self.by_link.setdefault(link, {"id": rid, "title": title, "reason": "link"})
+            self.by_link.setdefault(link, {"id": rid, "title": title, "reason": "link", **extra})
         if name:
-            self.by_title.setdefault(name, {"id": rid, "title": title, "reason": "title"})
+            self.by_title.setdefault(name, {"id": rid, "title": title, "reason": "title", **extra})
+
+    def match(self, urls=(), titles=()) -> dict | None:
+        """The first recipe with one of these links, else one of these
+        titles."""
+        for url in urls:
+            found = self.same_link(url)
+            if found:
+                return found
+        for title in titles:
+            found = self.same_title(title)
+            if found:
+                return found
+        return None
 
     def same_link(self, url: str | None) -> dict | None:
         link = normalize_url(url)

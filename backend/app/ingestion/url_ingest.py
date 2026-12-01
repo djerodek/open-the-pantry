@@ -294,7 +294,7 @@ def _read_limited(resp, url: str, max_bytes: int, deadline: float) -> bytes:
 
 
 def safe_get(url: str, timeout: int = 15, max_bytes: int = MAX_PAGE_BYTES,
-             deadline: float | None = None) -> requests.Response:
+             deadline: float | None = None, extra_headers: dict | None = None) -> requests.Response:
     """requests.get()'s default (allow_redirects=True) follows redirects
     without re-validating them -- a page could return a 302 to
     169.254.169.254 or an internal address, completely bypassing
@@ -312,9 +312,14 @@ def safe_get(url: str, timeout: int = 15, max_bytes: int = MAX_PAGE_BYTES,
 
     TOTAL_FETCH_SECONDS covers the whole fetch: every lookup, connection
     and wait for headers gets what's left of it, not a full `timeout` each
-    (GPT review of 0156: they used to be outside it)."""
+    (GPT review of 0156: they used to be outside it).
+
+    extra_headers go with every hop beside the User-Agent: a feed's Accept
+    and its conditional GET (feeds.py). A 304 comes back as the response,
+    like any status under 400."""
     if deadline is None:
         deadline = time.monotonic() + TOTAL_FETCH_SECONDS
+    headers = {**(extra_headers or {}), "User-Agent": USER_AGENT}
     current_url = url
     for _ in range(MAX_REDIRECTS + 1):
         host = requests.compat.urlparse(current_url).hostname or log_url(current_url)
@@ -330,7 +335,7 @@ def safe_get(url: str, timeout: int = 15, max_bytes: int = MAX_PAGE_BYTES,
             # stream=True: the body is read by _read_limited, which stops at
             # max_bytes and at the overall deadline, instead of requests
             # loading the whole response into memory first.
-            resp = http_get(current_url, headers={"User-Agent": USER_AGENT}, timeout=hop_timeout,
+            resp = http_get(current_url, headers=headers, timeout=hop_timeout,
                             allow_redirects=False, stream=True, pin=address, deadline=deadline)
             # The body read so far becomes the response's content (requests
             # keeps it in _content; .text and .content read it from there).

@@ -51,6 +51,9 @@ function showSourcePicker() {
     ]),
     el("button", { type: "button", onclick: () => showImageForm() }, withIcon("camera", tx("Screenshot/Photo"))),
     el("button", { type: "button", onclick: showManualForm }, withIcon("pen", tx("Manual/Handwritten"))),
+    // Always offered, unlike Check email inbox (owner, 2026-12-01): the
+    // Feeds page has its own "Add your first feed".
+    el("button", { type: "button", class: "source-feeds", onclick: browseFeeds }, withIcon("feed", tx("Browse feeds"))),
   ]);
   addBody.appendChild(picker);
 
@@ -65,6 +68,14 @@ function showSourcePicker() {
     picker.appendChild(btn);
     addBody.appendChild(status);
   }).catch(() => {});
+}
+
+// The + dialog's "Browse feeds": closes the dialog and goes to the Feeds
+// page (feeds.js), as a new history entry.
+async function browseFeeds() {
+  await discardCurrentDraftFiles();
+  closeModal(addOverlay);
+  location.hash = "feeds";
 }
 
 // One saved recipe in a batch, import or inbox-scan result, with Delete

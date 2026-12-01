@@ -134,6 +134,17 @@ INDEX_SQL = [
     "CREATE INDEX IF NOT EXISTS ix_recipe_tags_tag_id ON recipe_tags (tag_id)",
 ]
 
+# Feeds (0256): a feed item added as a recipe goes back to "seen" when that
+# recipe is deleted for good (Recently deleted emptied or purged, or any
+# other delete), in one place rather than in each path that deletes. While
+# the recipe waits in Recently deleted its row is still there, so the item
+# stays "added". After create_all(), which makes feed_items.
+FEED_TRIGGER_SQL = """
+    CREATE TRIGGER IF NOT EXISTS recipes_feed_item_release AFTER DELETE ON recipes BEGIN
+        UPDATE feed_items SET state = 'seen', recipe_id = NULL WHERE recipe_id = old.id;
+    END;
+"""
+
 
 def _migrate_and_setup_schema():
     """
@@ -267,6 +278,7 @@ def init_db():
             conn.execute(text(stmt))
         for stmt in INDEX_SQL:
             conn.execute(text(stmt))
+        conn.execute(text(FEED_TRIGGER_SQL))
         # A restored backup's "settings blanked" mark: it describes that
         # file, not this library (backup.REDACTED_MARK_TABLE).
         conn.execute(text("DROP TABLE IF EXISTS backup_settings_blanked"))

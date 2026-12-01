@@ -455,7 +455,7 @@ def merge_recipes(payload: schemas.MergeRequest, db: Session = Depends(get_db)):
         # followed the content pick above.
         content_link = pick("content").source_url
         keep.source_url = pick("source").source_url
-        if keep.source_type == "url" and not keep.source_url:
+        if keep.source_type in ("url", "feed") and not keep.source_url:
             keep.source_url = content_link
         r = pick("ratings")
         (keep.favorite, keep.tastiness_rating, keep.cook_time_rating, keep.difficulty_rating,

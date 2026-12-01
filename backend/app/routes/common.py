@@ -317,6 +317,45 @@ def _add_recipe(db: Session, fields: dict, ingredients: list[dict], steps: list[
     return recipe
 
 
+def save_unreviewed_recipe(db: Session, result: dict, source_type: str, before_commit=None) -> int:
+    """Saves a recipe nobody checked yet (needs_review), from a result dict
+    as email_processing._build_result makes it: an emailed recipe, or one
+    added from the Feeds page (0256). result["image_path"], if any, is a
+    draft in tmp/ this app generated, never a name from outside.
+    before_commit(recipe) sets more in the same transaction (a feed item's
+    state); a failure leaves nothing saved and the photo back in tmp/."""
+    image_path = _promote_temp_file(result.get("image_path")) if result.get("image_path") else None
+    # Held to RecipeCreate's limits, as a recipe saved through the API is
+    # (DeepSeek review of 0114; ingredients and steps too since 0159).
+    fields, ingredients, steps = schemas.fit_recipe(
+        {k: result.get(k) for k in ("title", "source_url", "servings", "prep_time", "cook_time", "total_time",
+                                     "raw_text")}, result["ingredients"], result["steps"])
+    try:
+        # A suggested tag that doesn't fit TagIn (a name over 100 characters
+        # from a restored library) is left off, not the whole recipe
+        # (DeepSeek review of 0132).
+        tag_ins = []
+        for t in result["tags"]:
+            try:
+                tag_ins.append(schemas.TagIn(**t))
+            except ValueError:
+                # Expected for such a tag: the name is enough, no traceback
+                # (GPT review of 0134).
+                log.warning("%s: suggested tag %r left off: not a valid tag", source_type.capitalize(),
+                            str(t.get("name"))[:60])
+        recipe = _add_recipe(db, fields, ingredients, steps, tag_ins, source_type=source_type,
+                             ocr_confidence=result.get("ocr_confidence"), image_path=image_path, needs_review=True)
+        if before_commit is not None:
+            before_commit(recipe)
+        db.commit()
+    except Exception:
+        log.debug("save_unreviewed_recipe: caught error, continuing", exc_info=True)
+        db.rollback()
+        _demote_to_tmp(image_path)
+        raise
+    return recipe.id
+
+
 def _add_lines(db: Session, recipe: models.Recipe, ingredients: list[dict], steps: list[str]):
     """A recipe's ingredients (Ingredient fields) and steps, in order. The
     recipe needs its id: flushed first."""

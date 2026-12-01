@@ -81,6 +81,9 @@ several user accounts.
   itself), a PDF (OCR only where needed), screenshots (one or several
   combined), email (optional), or typed in; one at a time with a review
   screen, or in batches marked *To review*. Already-saved links are flagged.
+- **Feeds**: recipe blogs' RSS and Atom feeds on a page of their own,
+  refreshed when you open it; a post's recipe previewed, then added with
+  one tap as *To review*.
 - **English and French** (Quebec): the interface, per device, and the
   recipes it reads.
 - **Learns from your corrections**, on the server: how your imports are

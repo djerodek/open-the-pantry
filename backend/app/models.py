@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Column, Integer, String, Text, ForeignKey, DateTime, Table, UniqueConstraint, Float, Boolean
+    Column, Integer, String, Text, ForeignKey, DateTime, Table, UniqueConstraint, Float, Boolean, Index, text
 )
 from sqlalchemy import event
 from sqlalchemy.orm import Session, relationship, with_loader_criteria
@@ -20,7 +20,7 @@ class Recipe(Base):
     id = Column(Integer, primary_key=True)
     title = Column(String, nullable=False)
     source_url = Column(String, nullable=True)
-    # 'url' | 'pdf' | 'screenshot' | 'manual' | 'email'
+    # 'url' | 'pdf' | 'document' | 'screenshot' | 'manual' | 'email' | 'feed' | 'import'
     source_type = Column(String, nullable=False)
     servings = Column(String, nullable=True)
     prep_time = Column(String, nullable=True)
@@ -268,6 +268,66 @@ class BackupSchedule(Base):
     # is tried again, scheduled_backup.due). Claude review round 13.
     last_success_at = Column(DateTime(timezone=True), nullable=True)
     last_message = Column(Text, nullable=True)
+
+
+class Feed(Base):
+    """An RSS or Atom feed on the Feeds page (feeds.py, 0256). Its URL is the
+    feed's own address, found from a site's page when that was given. A
+    database from before it has no table, and create_all() adds one."""
+    __tablename__ = "feeds"
+
+    id = Column(Integer, primary_key=True)
+    url = Column(String, nullable=False, unique=True)
+    name = Column(String, nullable=False)
+    # Conditional GET. Cleared in a backup, so the first refresh after a
+    # restore fetches every feed in full (backup.leave_out_feed_items).
+    etag = Column(String, nullable=True)
+    last_modified = Column(String, nullable=True)
+    created_at = Column(DateTime, nullable=False)
+    # The latest refresh: refreshed / not_changed / empty / nothing_recent /
+    # failed / not_reached, why it failed, how many items it added, and
+    # whether the 50-item cap left items out.
+    last_refreshed_at = Column(DateTime, nullable=True)
+    last_status = Column(String, nullable=True)
+    last_error = Column(Text, nullable=True)
+    last_new = Column(Integer, nullable=False, default=0)
+    trimmed = Column(Boolean, nullable=False, default=False)
+
+
+class FeedItem(Base):
+    """One item of a feed, kept 30 days (feeds.py). Unique by feed and
+    identifier (the guid, else the link), and by feed and link: the
+    database ignores a second copy (INSERT OR IGNORE), whichever way the
+    feed identifies it this time. AUTOINCREMENT: an id is never reused, so
+    a preview cached for an item can't be saved under a later one, and
+    "Mark all seen" up to an id leaves out items added since."""
+    __tablename__ = "feed_items"
+    __table_args__ = (
+        UniqueConstraint("feed_id", "identifier", name="uq_feed_item_identifier"),
+        Index("uq_feed_item_link", "feed_id", "link", unique=True, sqlite_where=text("link IS NOT NULL")),
+        Index("ix_feed_items_state_effective", "state", "effective_at"),
+        Index("ix_feed_items_recipe_id", "recipe_id"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id = Column(Integer, primary_key=True)
+    feed_id = Column(Integer, ForeignKey("feeds.id", ondelete="CASCADE"), nullable=False)
+    identifier = Column(Text, nullable=False)
+    title = Column(Text, nullable=False, default="")
+    summary = Column(Text, nullable=False, default="")
+    link = Column(Text, nullable=True)
+    thumbnail_url = Column(Text, nullable=True)
+    published_at = Column(DateTime, nullable=True)        # only a usable date: past, and readable
+    first_seen_at = Column(DateTime, nullable=False)
+    # The published date if usable, else first seen; set once, at insert.
+    # Shown, sorted on and purged by.
+    effective_at = Column(DateTime, nullable=False)
+    # new / seen / dismissed / added
+    state = Column(String, nullable=False, default="new")
+    # The recipe saved from it (state added). No foreign key: a trigger
+    # (init_db.FEED_TRIGGER_SQL) sets the item back to seen when that recipe
+    # is deleted for good, by whatever path.
+    recipe_id = Column(Integer, nullable=True)
 
 
 @event.listens_for(Session, "do_orm_execute")

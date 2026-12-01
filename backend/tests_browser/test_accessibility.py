@@ -18,6 +18,7 @@ import axe_playwright_python
 import pytest
 
 from .conftest import add_recipe, wait_until
+from .test_feeds import _open as _open_feeds, feeds  # noqa: F401  (feeds: a fixture)
 from .test_pages import _open_settings
 
 AXE_SOURCE = (pathlib.Path(axe_playwright_python.__file__).parent / "axe.min.js").read_text(encoding="utf-8")
@@ -182,3 +183,39 @@ def test_what_to_eat_page(server, api, page, library, lang, scheme):
         s.check()
     finally:
         api.put("/api/picker/settings", json={"enabled": False})
+
+
+@pytest.mark.parametrize("lang,scheme", VARIANTS)
+def test_feeds_page(server, api, page, feeds, lang, scheme):
+    """0256: the Feeds page empty, with items in the Feed tab, the Dismissed
+    tab, and the feed settings dialog; the ⋮ menu on a phone."""
+    p = page(locale=lang, color_scheme=scheme)
+    pg = p.page
+    s = Scanner(pg, f"{lang}/{scheme} feeds")
+    pg.goto(server["url"])
+    pg.click("#topbar-ref-toggle")
+    s.scan("main page: the ⋮ menu with Feeds", within="#topbar-ref")
+    pg.keyboard.press("Escape")
+    _open_feeds(pg, server["url"])
+    pg.wait_for_selector(".feeds-empty")
+    s.scan("feeds: empty")
+    f = feeds.add("A11y Kitchen")
+    recipe = add_recipe(api, f"A11y feed recipe {uuid.uuid4().hex[:6]}", source_type="feed")
+    try:
+        feeds.item(f, "Lemon tart", 1)
+        feeds.item(f, "Pea soup", 2, state="seen", summary="A soup of peas, mint and stock, ready in twenty minutes.")
+        feeds.item(f, recipe["title"], 3, state="added", recipe_id=recipe["id"])
+        feeds.item(f, "Old bread", 4, state="dismissed")
+        pg.reload()
+        _open_feeds(pg, server["url"])
+        s.scan("feeds: Feed tab")
+        pg.click("#feeds-tab-dismissed")
+        pg.wait_for_selector("#feeds-panel-dismissed .feed-item")
+        s.scan("feeds: Dismissed tab")
+        pg.click("#feeds-settings")
+        pg.wait_for_selector("#feed-settings-overlay:not([hidden])")
+        s.scan("feed settings")
+    finally:
+        api.delete(f"/api/recipes/{recipe['id']}")
+        api.delete(f"/api/recently-deleted/{recipe['id']}")
+    s.check()

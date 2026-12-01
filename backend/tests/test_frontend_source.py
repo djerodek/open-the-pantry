@@ -65,7 +65,8 @@ def test_no_page_sets_html_from_data():
         for m in re.finditer(r"\.innerHTML\s*=\s*([^;\n]+)", js):
             assert m.group(1).strip() in ('""', "v"), (f.name, m.group(0))
         for m in re.finditer(r"trustedStaticHtml:\s*([^,}\n]+)", js):
-            assert re.fullmatch(r"[A-Z][A-Z0-9_]*_SVG", m.group(1).strip()), (f.name, m.group(0))
+            # A fixed constant, or two side by side (reference.js: the book and ⋮).
+            assert re.fullmatch(r"[A-Z][A-Z0-9_]*_SVG(?: \+ [A-Z][A-Z0-9_]*_SVG)?", m.group(1).strip()), (f.name, m.group(0))
         # The one `= v` is el()'s trustedStaticHtml branch.
         assert len(re.findall(r"\.innerHTML\s*=\s*v\b", js)) <= 1
 

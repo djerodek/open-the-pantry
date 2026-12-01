@@ -1,0 +1,811 @@
+// The Feeds page (0256; specs/rss-feeds-spec.md): recipe blogs' RSS and
+// Atom feeds, each item added as a recipe to review with one tap. Not a
+// feed reader: refreshed when the page opens and on Refresh, items kept 30
+// days (backend: app/feeds.py, routes/feeds.py).
+//
+// A full page at #feeds, in place of the library (the first hash route;
+// recipes stay in their dialog). Its chrome: back to the library (a new
+// history entry, so the browser's Back comes back here), Refresh, and the
+// feed settings dialog. Two tabs, Feed and Dismissed, 100 items at a time.
+// A title opens the recipe on the item's page in the recipe dialog, read
+// by the URL import; the feed's own HTML is never shown.
+//
+// All feed text (titles, summaries, names, links, errors) goes in as text.
+// Thumbnails load straight from each blog, only while Settings -> Recipe
+// list shows photos: with Titles, no <img> is made at all.
+//
+// As in add_recipe.js: app.js imports this module and this module imports
+// app.js, so this one runs first. At the top level: only function
+// declarations, element lookups and constants; the rest in initFeeds().
+import {
+  API, tx, txn, el, $, $$, announce, announceError, openModal, closeModal, jsonBody, state, openRecipeDetail,
+  detailOverlay, apiErrorText, refreshLibrary,
+} from "./app.js";
+
+const page = $("#feeds-page");
+const pageBody = $("#feeds-body");
+const refreshButton = $("#feeds-refresh");
+const settingsOverlay = $("#feed-settings-overlay");
+const addForm = $("#feed-add-form");
+const addInput = $("#feed-add-url");
+const addStatus = $("#feed-add-status");
+const settingsList = $("#feed-settings-list");
+const FEEDS_HASH = "#feeds";
+// Hidden while the page is shown, and put back as they were.
+const LIBRARY_PARTS = [".topbar", ".app-shell", "#add-recipe-fab", "#batch-bar"];
+
+const view = {
+  feeds: [],
+  tab: "feed",
+  items: { feed: [], dismissed: [] },
+  total: { feed: 0, dismissed: 0 },
+  hasMore: { feed: false, dismissed: false },
+  loaded: { feed: false, dismissed: false },
+  dismissedCount: 0,
+  maxId: 0,              // the newest item stored when the Feed tab was read (Mark all seen)
+  refreshing: false,
+  lastRefresh: null,     // the latest refresh's answer, when there was one this visit
+  libraryChanged: false, // a recipe was added: the library is reloaded on the way back
+  hiddenBefore: new Map(),
+  generation: 0,         // a page shown again: answers for the last visit are dropped
+};
+
+function feedsPageShown() {
+  return !page.hidden;
+}
+
+function noNetwork() {
+  return tx("Couldn't reach Open the Pantry. Check your connection and try again.");
+}
+
+// A request's JSON and status; never rejects.
+async function call(url, options) {
+  let res;
+  try { res = await fetch(url, options); } catch { return { ok: false, status: 0, data: {} }; }
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
+function failureText(r) {
+  return r.status ? apiErrorText(r.data, r.status) : noNetwork();
+}
+
+function fmtDate(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  try {
+    return d.toLocaleDateString(window.OTP_I18N.lang === "fr" ? "fr-CA" : undefined, { dateStyle: "medium" });
+  } catch { return d.toLocaleDateString(); }
+}
+
+// Settings -> Recipe list: Titles shows no photos, here too.
+function showThumbnails() {
+  return state.listStyle !== "titles";
+}
+
+// "View original ↗": only an http(s) address becomes a link.
+function originalLink(url, cls = "feed-original") {
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+  return el("a", { class: cls, href: u.href, target: "_blank", rel: "noopener noreferrer" },
+    [el("span", { text: tx("View original") }), el("span", { "aria-hidden": "true", text: " ↗" })]);
+}
+
+// -------------------------------------------------------------------
+// The page: shown for #feeds, hidden for anything else
+// -------------------------------------------------------------------
+function route() {
+  if (location.hash === FEEDS_HASH) showPage();
+  else if (feedsPageShown()) hidePage();
+}
+
+function showPage() {
+  if (feedsPageShown()) return;
+  // Dialogs over the library don't stay open over the page (a recipe
+  // through its own close button, which also lets the screen sleep again).
+  for (const o of $$(".modal-overlay").filter((x) => !x.hidden).reverse()) {
+    if (o === detailOverlay) $("#recipe-detail-close").click();
+    else closeModal(o);
+  }
+  view.hiddenBefore.clear();
+  for (const sel of LIBRARY_PARTS) {
+    const node = $(sel);
+    if (!node) continue;
+    view.hiddenBefore.set(sel, node.hidden);
+    node.hidden = true;
+  }
+  page.hidden = false;
+  document.title = `${tx("Feeds")} — Open the Pantry`;
+  window.scrollTo(0, 0);
+  $("#feeds-heading").focus({ preventScroll: true });
+  view.generation += 1;
+  view.lastRefresh = null;
+  view.tab = "feed";
+  view.loaded = { feed: false, dismissed: false };
+  openPage(view.generation);
+}
+
+function hidePage() {
+  page.hidden = true;
+  for (const [sel, wasHidden] of view.hiddenBefore) {
+    const node = $(sel);
+    if (node) node.hidden = wasHidden;
+  }
+  document.title = "Open the Pantry";
+  view.generation += 1;
+  if (!settingsOverlay.hidden) closeModal(settingsOverlay);
+  if (view.libraryChanged) {
+    view.libraryChanged = false;
+    refreshLibrary();
+  }
+  const main = $("#main-content");
+  if (main) main.focus({ preventScroll: true });
+}
+
+// refresh: page open (yes) or back from feed settings (no: a feed just
+// added came with its items).
+async function openPage(generation, refresh = true) {
+  if (refresh) pageBody.replaceChildren(el("p", { class: "feeds-loading", role: "status", text: tx("Loading...") }));
+  const keep = focusedItem();
+  await loadFeeds();
+  if (generation !== view.generation) return;
+  view.loaded = { feed: false, dismissed: false };
+  await loadTab(view.tab);
+  if (view.tab !== "feed") await loadTab("feed");
+  if (generation !== view.generation) return;
+  render(keep);
+  if (refresh && view.feeds.length) refreshFeeds();
+}
+
+async function loadFeeds() {
+  const r = await call(`${API}/feeds`);
+  if (r.ok) view.feeds = r.data.feeds || [];
+  return r.ok;
+}
+
+async function loadTab(tab, more = false) {
+  const offset = more ? view.items[tab].length : 0;
+  const r = await call(`${API}/feed-items?tab=${tab}&offset=${offset}`);
+  if (!r.ok) {
+    if (!more) view.items[tab] = [];
+    announceError(failureText(r));
+    return false;
+  }
+  view.items[tab] = more ? view.items[tab].concat(r.data.items) : r.data.items;
+  view.total[tab] = r.data.total;
+  view.hasMore[tab] = r.data.has_more;
+  view.loaded[tab] = true;
+  view.dismissedCount = r.data.dismissed;
+  if (tab === "feed" && !more) view.maxId = r.data.max_id || 0;
+  return true;
+}
+
+// -------------------------------------------------------------------
+// Refresh: page open and the Refresh button
+// -------------------------------------------------------------------
+// The button stays focusable while it runs (aria-busy, not disabled), so a
+// keyboard user's focus isn't dropped; a second press does nothing. Busy
+// until the list has been read again and drawn.
+async function refreshFeeds() {
+  if (view.refreshing) return;
+  view.refreshing = true;
+  refreshButton.setAttribute("aria-busy", "true");
+  try {
+    await runRefresh();
+  } finally {
+    view.refreshing = false;
+    refreshButton.removeAttribute("aria-busy");
+  }
+}
+
+async function runRefresh() {
+  const generation = view.generation;
+  setProgress(tx("Refreshing your feeds…"));
+  const r = await call(`${API}/feeds/refresh`, { method: "POST" });
+  if (generation !== view.generation) {
+    // Left and opened again meanwhile: that visit's list, read again.
+    if (feedsPageShown() && r.ok && r.data.status === "done") await openPage(view.generation, false);
+    return;
+  }
+  if (!r.ok) {
+    setProgress("");
+    announceError(failureText(r));
+    return;
+  }
+  if (r.data.status === "already_refreshing") {
+    setProgress(r.data.message || "");
+    announce(r.data.message || "");
+    return;
+  }
+  view.lastRefresh = r.data.feeds || [];
+  setProgress("");
+  await loadFeeds();
+  const keep = focusedItem();
+  await loadTab(view.tab);
+  if (view.tab !== "feed") await loadTab("feed");
+  if (generation !== view.generation) return;
+  render(keep, false);
+  const added = view.lastRefresh.reduce((n, f) => n + (f.new || 0), 0);
+  const failed = view.lastRefresh.filter((f) => f.status === "failed").length;
+  let message = added ? txn(added, "Feeds refreshed: {n} new item.", "Feeds refreshed: {n} new items.")
+    : tx("Feeds refreshed: nothing new.");
+  if (failed) message += " " + txn(failed, "{n} feed couldn't be read.", "{n} feeds couldn't be read.");
+  announce(message);
+}
+
+function setProgress(text) {
+  const line = $("#feeds-progress");
+  if (!line) return;
+  line.textContent = text;
+  line.hidden = !text;
+}
+
+// -------------------------------------------------------------------
+// Rendering
+// -------------------------------------------------------------------
+function statusText(f) {
+  let text;
+  switch (f.status) {
+    case "refreshed":
+      text = f.new ? txn(f.new, "Refreshed: {n} new item", "Refreshed: {n} new items") : tx("Refreshed: nothing new");
+      break;
+    case "not_changed": text = tx("Not changed"); break;
+    case "empty": text = tx("Empty: the feed has no items"); break;
+    case "nothing_recent": text = tx("Nothing in the last 30 days"); break;
+    case "failed": text = tx("Failed: {1}", { 1: f.error || "" }); break;
+    case "not_reached": text = tx("Not refreshed: the refresh ran out of time"); break;
+    default: text = tx("Not refreshed yet");
+  }
+  return f.trimmed ? `${text}. ${tx("Showing the newest 50.")}` : text;
+}
+
+function statusSection() {
+  const rows = view.lastRefresh || view.feeds;
+  if (!rows.length) return null;
+  const failed = rows.filter((f) => f.status === "failed").length;
+  const late = rows.filter((f) => f.status === "not_reached").length;
+  const parts = [txn(rows.length, "{n} feed", "{n} feeds")];
+  if (failed) parts.push(txn(failed, "{n} failed", "{n} failed"));
+  if (late) parts.push(txn(late, "{n} not refreshed", "{n} not refreshed"));
+  const details = el("details", { class: "feeds-status" }, [
+    el("summary", { text: parts.join(", ") }),
+    el("ul", { class: "feeds-status-list" }, rows.map((f) => el("li", { class: `feed-status feed-status-${f.status || "none"}` }, [
+      el("strong", { text: f.name }), document.createTextNode(` — ${statusText(f)}`),
+    ]))),
+  ]);
+  if (failed) details.open = true;
+  return details;
+}
+
+function emptyState() {
+  return el("div", { class: "empty-state feeds-empty" }, [
+    el("p", { text: tx("Follow recipe blogs here: their new posts, ready to add in one tap.") }),
+    el("button", { type: "button", class: "btn-primary", id: "feeds-first", text: tx("Add your first feed"),
+      onclick: () => openSettings(true) }),
+  ]);
+}
+
+function tabLabel(tab) {
+  return tab === "feed" ? tx("Feed") : tx("Dismissed ({1})", { 1: view.dismissedCount });
+}
+
+function tabButton(tab) {
+  const selected = view.tab === tab;
+  return el("button", {
+    type: "button", role: "tab", id: `feeds-tab-${tab}`, class: "feeds-tab", "aria-controls": `feeds-panel-${tab}`,
+    "aria-selected": String(selected), tabindex: selected ? "0" : "-1", text: tabLabel(tab),
+    onclick: () => selectTab(tab),
+    onkeydown: onTabKey,
+  });
+}
+
+// Arrow keys move between the tabs (and choose them), Home and End too.
+function onTabKey(e) {
+  const tabs = $$(".feeds-tab", pageBody);
+  const i = tabs.indexOf(e.currentTarget);
+  let next = null;
+  if (e.key === "ArrowRight" || e.key === "ArrowDown") next = tabs[(i + 1) % tabs.length];
+  else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = tabs[(i - 1 + tabs.length) % tabs.length];
+  else if (e.key === "Home") next = tabs[0];
+  else if (e.key === "End") next = tabs[tabs.length - 1];
+  if (!next) return;
+  e.preventDefault();
+  selectTab(next.id.replace("feeds-tab-", ""), true);
+}
+
+async function selectTab(tab, focusTab = false) {
+  if (view.tab === tab && view.loaded[tab]) {
+    if (focusTab) $(`#feeds-tab-${tab}`).focus();
+    return;
+  }
+  view.tab = tab;
+  updateTabs();
+  if (focusTab) $(`#feeds-tab-${tab}`).focus();
+  if (!view.loaded[tab]) {
+    const generation = view.generation;
+    await loadTab(tab);
+    if (generation !== view.generation || view.tab !== tab) return;
+  }
+  renderPanel(tab);
+}
+
+function updateTabs() {
+  for (const tab of ["feed", "dismissed"]) {
+    const button = $(`#feeds-tab-${tab}`);
+    const panel = $(`#feeds-panel-${tab}`);
+    if (!button || !panel) continue;
+    const selected = view.tab === tab;
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    button.textContent = tabLabel(tab);
+    panel.hidden = !selected;
+  }
+}
+
+// busy: show "Refreshing…" if a refresh is under way (not for the redraw
+// that ends one).
+function render(keep = null, busy = view.refreshing) {
+  if (!view.feeds.length) {
+    pageBody.replaceChildren(emptyState());
+    return;
+  }
+  pageBody.replaceChildren(...[
+    el("p", { class: "field-hint feeds-progress", id: "feeds-progress", hidden: "" }),
+    statusSection(),
+    el("div", { class: "feeds-tabs", role: "tablist", "aria-label": tx("Feed items") }, [tabButton("feed"), tabButton("dismissed")]),
+    el("div", { class: "feeds-panel", id: "feeds-panel-feed", role: "tabpanel", "aria-labelledby": "feeds-tab-feed",
+      tabindex: "0", hidden: view.tab === "feed" ? null : "" }),
+    el("div", { class: "feeds-panel", id: "feeds-panel-dismissed", role: "tabpanel", "aria-labelledby": "feeds-tab-dismissed",
+      tabindex: "0", hidden: view.tab === "dismissed" ? null : "" }),
+  ].filter(Boolean));
+  if (busy) setProgress(tx("Refreshing your feeds…"));
+  for (const tab of ["feed", "dismissed"]) if (view.loaded[tab]) renderPanel(tab);
+  if (keep) restoreFocus(keep);
+}
+
+function renderPanel(tab) {
+  const panel = $(`#feeds-panel-${tab}`);
+  if (!panel) return;
+  const list = el("ul", { class: "feed-items" }, view.items[tab].map((item) => itemRow(item, tab)));
+  const newCount = view.items.feed.filter((i) => i.state === "new").length;
+  panel.replaceChildren(...[
+    tab === "feed" && view.items.feed.length ? el("div", { class: "feeds-tools" }, [
+      el("button", { type: "button", class: "btn-secondary btn-small", id: "feeds-mark-seen", text: tx("Mark all seen"),
+        disabled: newCount ? null : "", onclick: markAllSeen }),
+    ]) : null,
+    view.items[tab].length ? list : el("p", { class: "empty-state feeds-none", text: tab === "feed"
+      ? tx("Nothing from your feeds in the last 30 days.") : tx("Nothing dismissed.") }),
+    view.hasMore[tab] ? el("button", { type: "button", class: "btn-secondary feeds-more", text: tx("Show more"),
+      onclick: (e) => showMore(tab, e.currentTarget) }) : null,
+  ].filter(Boolean));
+}
+
+function syncMarkSeen() {
+  const button = $("#feeds-mark-seen");
+  if (button) button.disabled = !view.items.feed.some((i) => i.state === "new");
+}
+
+async function showMore(tab, button) {
+  button.disabled = true;
+  const before = view.items[tab].length;
+  const generation = view.generation;
+  await loadTab(tab, true);
+  if (generation !== view.generation) return;
+  renderPanel(tab);
+  // On to the first of the new ones.
+  const rows = $$(`#feeds-panel-${tab} .feed-item`);
+  const first = rows[before] && rows[before].querySelector(".feed-item-open");
+  if (first) first.focus();
+}
+
+// One item. Its parts are updated in place (updateRow), so the title button
+// that opened a dialog is still there to take the focus back.
+function itemRow(item, tab) {
+  const li = el("li", { class: "feed-item", "data-id": String(item.id) });
+  if (item.thumbnail_url && showThumbnails()) {
+    const img = el("img", { class: "feed-thumb", src: item.thumbnail_url, alt: "", loading: "lazy",
+      decoding: "async", referrerpolicy: "no-referrer" });
+    // A failed load leaves no broken box behind.
+    img.addEventListener("error", () => { img.remove(); li.classList.remove("has-thumb"); });
+    li.classList.add("has-thumb");
+    li.appendChild(img);
+  }
+  const open = el("button", { type: "button", class: "feed-item-open", text: item.title,
+    onclick: (e) => openPreview(item, e.currentTarget) });
+  const meta = [item.feed_name, fmtDate(item.date)].filter(Boolean).join(" · ");
+  li.appendChild(el("div", { class: "feed-item-main" }, [
+    el("h2", { class: "feed-item-title" }, [el("span", { class: "feed-item-marker" }), open]),
+    meta ? el("p", { class: "feed-item-meta", text: meta }) : null,
+    item.summary ? el("p", { class: "feed-item-summary", text: item.summary }) : null,
+    el("div", { class: "feed-item-actions" }),
+    el("p", { class: "feed-item-error", hidden: "" }),
+  ]));
+  li._item = item;
+  li._tab = tab;
+  updateRow(li);
+  return li;
+}
+
+function rowFor(id) {
+  return $(`.feed-item[data-id="${id}"]`, pageBody);
+}
+
+function updateRow(li) {
+  const item = li._item;
+  const marker = li.querySelector(".feed-item-marker");
+  marker.replaceChildren(...(item.state === "new"
+    ? [el("span", { class: "badge badge-new", text: tx("New") }), document.createTextNode(" ")] : []));
+  li.classList.toggle("is-new", item.state === "new");
+  li.querySelector(".feed-item-actions").replaceChildren(...itemActions(item, li));
+}
+
+// What a recipe already saved shows: a button that opens it, or (in
+// Recently deleted, where it can't be opened) the words alone.
+function savedState(recipe, label, deletedLabel) {
+  if (!recipe) return null;
+  if (recipe.deleted) return el("span", { class: "feed-item-state", text: deletedLabel });
+  return el("button", { type: "button", class: "feed-item-state feed-item-recipe", text: label,
+    title: recipe.title || null, onclick: () => openSaved(recipe.id) });
+}
+
+function itemActions(item, li) {
+  const out = [];
+  if (item.state === "added") {
+    out.push(savedState(item.recipe, tx("Added"), tx("Added (in Recently deleted)")));
+  } else if (item.in_library) {
+    out.push(savedState(item.in_library, tx("In library"), tx("In library (in Recently deleted)")));
+  } else {
+    out.push(el("button", { type: "button", class: "btn-secondary btn-small feed-item-add", text: tx("Add"),
+      "aria-label": tx("Add {1}", { 1: item.title }), onclick: (e) => addItem(item, e.currentTarget) }));
+  }
+  if (li._tab === "dismissed" && item.state !== "added") {
+    out.push(el("button", { type: "button", class: "btn-secondary btn-small feed-item-restore", text: tx("Restore"),
+      "aria-label": tx("Restore {1}", { 1: item.title }), onclick: () => moveItem(item, "restore") }));
+  } else if (item.state !== "added") {
+    out.push(el("button", { type: "button", class: "btn-secondary btn-small feed-item-dismiss", text: tx("Dismiss"),
+      "aria-label": tx("Dismiss {1}", { 1: item.title }), onclick: () => moveItem(item, "dismiss") }));
+  }
+  return out.filter(Boolean);
+}
+
+function showRowError(item, message) {
+  const li = rowFor(item.id);
+  if (!li) return;
+  const line = li.querySelector(".feed-item-error");
+  line.replaceChildren(document.createTextNode(message + " "), ...[originalLink(item.link)].filter(Boolean));
+  line.hidden = false;
+}
+
+function clearRowError(item) {
+  const li = rowFor(item.id);
+  const line = li && li.querySelector(".feed-item-error");
+  if (line) { line.hidden = true; line.replaceChildren(); }
+}
+
+function focusedItem() {
+  const active = document.activeElement;
+  const li = active && active.closest && active.closest(".feed-item");
+  if (!li) return null;
+  const control = ["feed-item-open", "feed-item-add", "feed-item-dismiss", "feed-item-restore", "feed-item-recipe"]
+    .find((c) => active.classList.contains(c));
+  return { id: li.dataset.id, control };
+}
+
+function restoreFocus(keep) {
+  const li = rowFor(keep.id);
+  const target = li && (li.querySelector(`.${keep.control}`) || li.querySelector(".feed-item-open"));
+  if (target) target.focus({ preventScroll: true });
+}
+
+// -------------------------------------------------------------------
+// Item actions
+// -------------------------------------------------------------------
+// Every new item in the Feed tab, those past "Show more" too, but none a
+// refresh stored after the list was read.
+async function markAllSeen() {
+  const shown = view.items.feed;
+  if (!shown.length) return;
+  const upTo = view.maxId || Math.max(...shown.map((i) => i.id));
+  const r = await call(`${API}/feed-items/mark-seen`, jsonBody("POST", { up_to_id: upTo }));
+  if (!r.ok) { announceError(failureText(r)); return; }
+  for (const item of shown) {
+    if (item.state === "new" && item.id <= upTo) {
+      item.state = "seen";
+      const li = rowFor(item.id);
+      if (li) updateRow(li);
+    }
+  }
+  syncMarkSeen();
+  announce(txn(r.data.count, "Marked {n} item as seen", "Marked {n} items as seen"));
+}
+
+async function moveItem(item, action) {
+  const r = await call(`${API}/feed-items/${item.id}/${action}`, { method: "POST" });
+  if (!r.ok) {
+    if (r.status === 404) { dropItem(item); announceError(failureText(r)); return; }
+    showRowError(item, failureText(r));
+    announce(failureText(r));
+    return;
+  }
+  const from = action === "dismiss" ? "feed" : "dismissed";
+  item.state = r.data.state;
+  view.dismissedCount = Math.max(0, view.dismissedCount + (action === "dismiss" ? 1 : -1));
+  // The other tab is read again when it is next opened.
+  view.loaded[from === "feed" ? "dismissed" : "feed"] = false;
+  dropItem(item, from);
+  updateTabs();
+  announce(action === "dismiss" ? tx("Dismissed") : tx("Restored"));
+}
+
+// Out of a tab's list; the focus moves to the next item (or the one
+// before, or the panel), not lost with the row.
+function dropItem(item, tab = view.tab) {
+  const list = view.items[tab];
+  const index = list.findIndex((i) => i.id === item.id);
+  if (index >= 0) list.splice(index, 1);
+  view.total[tab] = Math.max(0, view.total[tab] - 1);
+  const li = rowFor(item.id);
+  if (!li) return;
+  const hadFocus = li.contains(document.activeElement);
+  const next = li.nextElementSibling || li.previousElementSibling;
+  li.remove();
+  if (!list.length) renderPanel(tab);
+  syncMarkSeen();
+  if (hadFocus) {
+    const target = next && next.querySelector(".feed-item-open");
+    (target || $(`#feeds-panel-${tab}`)).focus();
+  }
+}
+
+// Add, from the list or from a preview. Never opens the original site.
+async function addItem(item, button) {
+  button.disabled = true;
+  const label = button.textContent;
+  button.textContent = tx("Adding…");
+  clearRowError(item);
+  const r = await call(`${API}/feed-items/${item.id}/add`, { method: "POST" });
+  button.disabled = false;
+  button.textContent = label;
+  if (!r.ok) {
+    if (r.status === 404) { dropItem(item); announceError(failureText(r)); return null; }
+    showRowError(item, failureText(r));
+    announce(failureText(r));
+    return { error: failureText(r) };
+  }
+  const result = r.data;
+  if (result.result === "added" || result.result === "already_added") {
+    if (item.state === "dismissed") {
+      // Out of Dismissed and into the Feed tab; its row says Added until
+      // the tab is read again.
+      view.dismissedCount = Math.max(0, view.dismissedCount - 1);
+      view.loaded.feed = false;
+      updateTabs();
+    }
+    item.state = "added";
+    item.recipe = result.recipe;
+    item.in_library = null;
+    if (result.result === "added") view.libraryChanged = true;
+  } else if (result.result === "in_library") {
+    item.in_library = result.recipe;
+  }
+  const li = rowFor(item.id);
+  if (li) updateRow(li);
+  syncMarkSeen();
+  announce(result.message || tx("Added to your recipes"));
+  return result;
+}
+
+// A saved recipe, in the recipe dialog; the list is read again once it
+// closes (it may have been deleted, or edited).
+function openSaved(recipeId) {
+  detailOverlay._onClose = () => { if (feedsPageShown()) reloadCurrentTab(); };
+  openRecipeDetail(recipeId);
+}
+
+async function reloadCurrentTab() {
+  const generation = view.generation;
+  const keep = focusedItem();
+  await loadTab(view.tab);
+  if (generation !== view.generation) return;
+  updateTabs();
+  renderPanel(view.tab);
+  if (keep) restoreFocus(keep);
+}
+
+// -------------------------------------------------------------------
+// Preview: the item's page through the URL import, in the recipe dialog
+// -------------------------------------------------------------------
+let previewTicket = 0;
+
+async function openPreview(item, opener) {
+  const ticket = ++previewTicket;
+  const body = $("#recipe-detail-body");
+  body.replaceChildren(el("p", { class: "detail-loading", role: "status", text: tx("Loading the recipe…") }));
+  $("#recipe-detail-modal").scrollTop = 0;
+  if (detailOverlay.hidden) {
+    opener.focus();               // what the dialog gives the focus back to
+    openModal(detailOverlay);
+  }
+  // Closed before the answer came: it is dropped.
+  detailOverlay._onClose = () => { previewTicket += 1; };
+  if (item.state === "new") {     // opening the preview marks it seen
+    item.state = "seen";
+    const li = rowFor(item.id);
+    if (li) updateRow(li);
+    syncMarkSeen();
+  }
+  const r = await call(`${API}/feed-items/${item.id}/preview`, { method: "POST" });
+  if (ticket !== previewTicket || detailOverlay.hidden) return;
+  if (!r.ok) {
+    if (r.status === 404) dropItem(item);
+    body.replaceChildren(el("div", { class: "recipe-detail feed-preview" }, [
+      el("h1", { id: "recipe-detail-heading", class: "recipe-title", text: item.title }),
+      el("p", { class: "feed-preview-error", role: "alert", text: failureText(r) }),
+      originalLink(item.link, "badge badge-link"),
+    ].filter(Boolean)));
+    return;
+  }
+  renderPreview(item, r.data);
+}
+
+function previewAction(item, data, errorLine) {
+  if (item.state === "added" && item.recipe) {
+    return savedState(item.recipe, tx("Added"), tx("Added (in Recently deleted)"));
+  }
+  if (data.in_library) return savedState(data.in_library, tx("In library"), tx("In library (in Recently deleted)"));
+  return el("button", {
+    type: "button", class: "btn-primary feed-preview-add", text: tx("Add recipe"),
+    onclick: async (e) => {
+      const button = e.currentTarget;
+      errorLine.textContent = "";
+      const result = await addItem(item, button);
+      if (!result || !button.isConnected) return;
+      if (result.error) { errorLine.textContent = result.error; return; }
+      if (result.result === "in_library") data.in_library = result.recipe;
+      const action = previewAction(item, data, errorLine);
+      button.replaceWith(action);
+      if (action) action.focus();
+    },
+  });
+}
+
+function renderPreview(item, data) {
+  const isPartName = window.OTP_AMOUNTS.isPartName;
+  const errorLine = el("p", { class: "feed-preview-error", role: "status" });
+  const facts = [
+    data.servings ? tx("Servings: {1}", { 1: data.servings }) : null,
+    data.prep_time ? tx("Prep: {1}", { 1: data.prep_time }) : null,
+    data.cook_time ? tx("Cook: {1}", { 1: data.cook_time }) : null,
+    data.total_time ? tx("Total: {1}", { 1: data.total_time }) : null,
+  ].filter(Boolean);
+  if (data.state) item.state = data.state;
+  if (data.recipe) item.recipe = data.recipe;
+  let n = 0;
+  $("#recipe-detail-body").replaceChildren(el("div", { class: "recipe-detail feed-preview" }, [
+    el("div", { class: "recipe-detail-header" }, [
+      el("div", { class: "recipe-detail-header-main" }, [
+        el("h1", { id: "recipe-detail-heading", class: "recipe-title", text: data.title }),
+        el("div", { class: "recipe-detail-badges" }, [
+          el("span", { class: "badge badge-source-feed", text: tx("Feed") }),
+          originalLink(data.source_url, "badge badge-link"),
+        ].filter(Boolean)),
+      ]),
+      el("div", { class: "feed-preview-action" }, [previewAction(item, data, errorLine)].filter(Boolean)),
+    ]),
+    errorLine,
+    el("p", { class: "field-hint feed-preview-note", text: tx("A preview from {1}: nothing is saved until you add it.", { 1: item.feed_name }) }),
+    facts.length ? el("div", { class: "recipe-meta" }, facts.map((f) => el("span", { text: f }))) : null,
+    el("div", { class: "recipe-body" }, [
+      el("section", { class: "recipe-ingredients" }, [
+        el("h2", { text: tx("Ingredients") }),
+        el("ul", { class: "ingredients-list" }, (data.ingredients || []).map((t) => isPartName(t)
+          ? el("li", { class: "list-part", text: t }) : el("li", { text: t }))),
+      ]),
+      el("section", { class: "recipe-steps" }, [
+        el("h2", { text: tx("Instructions") }),
+        el("ol", { class: "steps-list" }, (data.steps || []).map((t) => isPartName(t)
+          ? el("li", { class: "list-part", text: t }) : el("li", { value: String(++n), text: t }))),
+      ]),
+    ]),
+  ].filter(Boolean)));
+  const li = rowFor(item.id);
+  if (li) updateRow(li);
+}
+
+// -------------------------------------------------------------------
+// Feed settings: add, rename, remove
+// -------------------------------------------------------------------
+let settingsChanged = false;
+
+function openSettings(focusAdd = false) {
+  renderSettingsList();
+  addStatus.textContent = "";
+  settingsChanged = false;
+  settingsOverlay._onClose = () => { if (settingsChanged && feedsPageShown()) openPage(view.generation, false); };
+  openModal(settingsOverlay);
+  if (focusAdd || !view.feeds.length) addInput.focus();
+}
+
+function renderSettingsList() {
+  settingsList.replaceChildren(...view.feeds.map((f) => {
+    const input = el("input", { type: "text", id: `feed-name-${f.id}`, class: "feed-name-input", value: f.name,
+      maxlength: "200", autocomplete: "off" });
+    const rename = async () => {
+      const name = input.value.trim();
+      if (!name || name === f.name) { input.value = f.name; return; }
+      const r = await call(`${API}/feeds/${f.id}`, jsonBody("PATCH", { name }));
+      if (!r.ok) { announceError(failureText(r)); return; }
+      f.name = r.data.name;
+      input.value = f.name;
+      settingsChanged = true;
+      announce(tx("Renamed {1}.", { 1: f.name }));
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); rename(); } });
+    return el("li", { class: "feed-setting" }, [
+      el("label", { class: "visually-hidden", for: input.id, text: tx("Name of the feed {1}", { 1: f.url }) }),
+      el("div", { class: "feed-setting-row" }, [
+        input,
+        el("button", { type: "button", class: "btn-secondary btn-small", text: tx("Rename"),
+          "aria-label": tx("Rename {1}", { 1: f.name }), onclick: rename }),
+        el("button", { type: "button", class: "btn-secondary btn-small btn-danger", text: tx("Remove"),
+          "aria-label": tx("Remove {1}", { 1: f.name }), onclick: (e) => removeFeed(f, e.currentTarget) }),
+      ]),
+      el("p", { class: "field-hint feed-setting-url", text: f.url }),
+      f.status ? el("p", { class: "field-hint feed-setting-status", text: statusText(f) }) : null,
+    ]);
+  }));
+}
+
+async function removeFeed(f, button) {
+  if (!confirm(tx("Remove {1}? Its items go too.", { 1: f.name }))) return;
+  button.disabled = true;
+  const r = await call(`${API}/feeds/${f.id}`, { method: "DELETE" });
+  if (!r.ok && r.status !== 404) { button.disabled = false; announceError(failureText(r)); return; }
+  view.feeds = view.feeds.filter((x) => x.id !== f.id);
+  settingsChanged = true;
+  renderSettingsList();
+  addInput.focus();
+  announce(tx("Removed {1}.", { 1: f.name }));
+}
+
+async function onAddFeed(e) {
+  e.preventDefault();
+  const url = addInput.value.trim();
+  if (!url) { addStatus.textContent = tx("Enter a blog's or a feed's address."); addInput.focus(); return; }
+  const button = $("#feed-add-submit");
+  button.disabled = true;
+  addStatus.textContent = tx("Looking for the feed…");
+  const r = await call(`${API}/feeds`, jsonBody("POST", { url }));
+  button.disabled = false;
+  if (!r.ok) {
+    addStatus.textContent = failureText(r);
+    addInput.focus();
+    return;
+  }
+  addInput.value = "";
+  settingsChanged = true;
+  await loadFeeds();
+  renderSettingsList();
+  addStatus.textContent = tx("Added {1}.", { 1: r.data.name });
+  announce(tx("Added {1}.", { 1: r.data.name }));
+}
+
+// -------------------------------------------------------------------
+// Init
+// -------------------------------------------------------------------
+export function initFeeds() {
+  $("#feeds-back").addEventListener("click", () => {
+    // A new history entry: Back returns to this page.
+    location.hash = "";
+  });
+  refreshButton.addEventListener("click", refreshFeeds);
+  $("#feeds-settings").addEventListener("click", () => openSettings(false));
+  $("#feed-settings-close").addEventListener("click", () => closeModal(settingsOverlay));
+  settingsOverlay.addEventListener("click", (e) => { if (e.target === settingsOverlay) closeModal(settingsOverlay); });
+  addForm.addEventListener("submit", onAddFeed);
+  window.addEventListener("hashchange", route);
+  route();
+}
+
+export { feedsPageShown };

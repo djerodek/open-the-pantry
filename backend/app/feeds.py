@@ -1,0 +1,748 @@
+"""RSS and Atom feeds for the Feeds page (0256; specs/rss-feeds-spec.md).
+
+Recipe discovery, not a feed reader: feeds are refreshed when the page
+opens and on Refresh, never in the background; their items are kept 30
+days; nothing is saved as a recipe until someone taps Add, and then with
+needs_review (routes/feeds.py).
+
+Every request goes through url_ingest.safe_get, the fetcher web pages use:
+public addresses only, every redirect checked again, 10 MB and 30 seconds.
+feedparser never fetches anything. It is handed the downloaded bytes, in a
+BytesIO: given a URL it would make its own requests (past those checks),
+and given bare bytes it first tries them as a file name to open
+(feedparser.api._open_resource), so a feed whose body was a path on this
+server would have been read from the disk. Before feedparser, defusedxml
+refuses a document type or entity declaration (screen_xml).
+
+Feed text (titles, summaries, guids, links, thumbnail addresses, errors) is
+untrusted: summaries and titles are reduced to plain text here, and the
+page only ever sets them as text."""
+from __future__ import annotations
+
+import io
+import ipaddress
+import re
+import threading
+import time
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urljoin, urlsplit
+
+import defusedxml
+import defusedxml.ElementTree
+import feedparser
+from bs4 import BeautifulSoup
+from sqlalchemy import delete, exists, func, insert, literal, select, update, DateTime, Integer, Text, String
+
+from . import duplicates, models
+from .database import SessionLocal
+from .ingestion.url_ingest import UrlValidationError, log_url, redact_urls, safe_get, TOTAL_FETCH_SECONDS
+from .logging_setup import get_logger
+
+log = get_logger("feeds")
+
+MAX_FEEDS = 50
+# A whole refresh, page open or Refresh: at most 4 feeds fetched at once,
+# and what isn't reached by then is reported as not refreshed (not failed).
+MAX_FEED_REFRESH_SECONDS = 120
+MAX_PARALLEL_FETCHES = 4
+RETENTION_DAYS = 30
+MAX_ITEMS_PER_FEED = 50
+PAGE_SIZE = 100
+SUMMARY_CHARS = 280
+TITLE_CHARS = 300
+NAME_CHARS = 200
+MAX_URL_CHARS = 2000            # as a recipe's source_url (schemas.UrlIngestRequest)
+PREVIEW_CACHE_SIZE = 20
+PREVIEW_CACHE_SECONDS = 10 * 60
+
+STATES = ("new", "seen", "dismissed", "added")
+
+ACCEPT = ("application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, "
+          "text/html;q=0.8, */*;q=0.5")
+
+# Messages for the page (translated by i18n.py on the way out).
+UNREADABLE = "This feed can't be read."
+NO_FEED_FOUND = "No RSS or Atom feed found at this address."
+ALREADY_IN_FEEDS = "Already in your feeds."
+TOO_MANY_FEEDS = f"You have {MAX_FEEDS} feeds, the most there can be. Remove one to add another."
+
+
+class FeedError(Exception):
+    """A feed that can't be added or read; the message is for the page."""
+
+
+class NotAFeed(FeedError):
+    """Neither RSS nor Atom (nothing feedparser recognised): "can't be read"
+    on a refresh, "no feed found" when adding."""
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+# ---------------------------------------------------------------------------
+# Parsing: defusedxml first, then feedparser on the bytes
+# ---------------------------------------------------------------------------
+_FORBIDDEN = (defusedxml.DTDForbidden, defusedxml.EntitiesForbidden, defusedxml.ExternalReferenceForbidden)
+
+
+def _declaration_pattern() -> re.Pattern:
+    """<!DOCTYPE or <!ENTITY, any case, as UTF-8, UTF-16 or UTF-32 (little
+    and big endian) would write them. UTF-32 isn't in the spec: expat
+    can't read it, so it lands here, and feedparser can (0256)."""
+    alternatives = []
+    for word in ("<!DOCTYPE", "<!ENTITY"):
+        for enc in ("utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"):
+            alternatives.append(b"".join(
+                b"(?:" + b"|".join(re.escape(c.encode(enc)) for c in sorted({ch.lower(), ch.upper()})) + b")"
+                for ch in word))
+    return re.compile(b"|".join(alternatives))
+
+
+_DECLARATION = _declaration_pattern()
+
+
+def screen_xml(data: bytes) -> None:
+    """Refuses (FeedError) a feed with a document type or an entity
+    declaration, before feedparser sees it. A strict parse forbids them;
+    one that stops on malformed XML instead (feedparser accepts many such
+    feeds) has the bytes searched for either declaration anywhere, not only
+    after where the parse stopped: a broken comment before a DOCTYPE stops
+    the parse before it gets there. So old RSS 0.91 feeds, which carry a
+    Netscape DOCTYPE, are refused (accepted in the spec: rare today)."""
+    try:
+        defusedxml.ElementTree.fromstring(data, forbid_dtd=True, forbid_entities=True, forbid_external=True)
+    except _FORBIDDEN:
+        raise FeedError(UNREADABLE)
+    except Exception:
+        # Malformed (ParseError, an encoding expat doesn't know...).
+        log.debug("Feeds: not well-formed XML; searched for declarations instead", exc_info=True)
+        if _DECLARATION.search(data):
+            raise FeedError(UNREADABLE)
+
+
+def parse_feed(data: bytes, url: str, content_type: str | None = None):
+    """feedparser's result for downloaded bytes, after screen_xml. Raises
+    FeedError when it isn't a feed at all. url: the feed's address, the
+    base for relative links."""
+    screen_xml(data)
+    headers = {"content-location": url}
+    if content_type:
+        headers["content-type"] = content_type
+    # BytesIO, never bytes or a URL: see the module's docstring.
+    parsed = feedparser.parse(io.BytesIO(data), response_headers=headers)
+    if not parsed.get("version") and not parsed.get("entries"):
+        raise NotAFeed(UNREADABLE)
+    return parsed
+
+
+_FEED_START = re.compile(rb"\s*(?:<\?xml[^>]*>\s*)?(?:<!--.*?-->\s*)*<(?:rss|feed|rdf:rdf)\b", re.I | re.S)
+_HTML_START = re.compile(rb"\s*(?:<!--.*?-->\s*)*<(?:!doctype\s+html|html)\b", re.I | re.S)
+
+
+def looks_like_html(data: bytes, content_type: str | None) -> bool:
+    """A web page to look for a feed in, rather than a feed: by the start
+    of the document, else by its Content-Type (some servers label RSS
+    text/html)."""
+    head = data[:4096].lstrip(b"\xef\xbb\xbf")
+    if _FEED_START.match(head):
+        return False
+    if _HTML_START.match(head):
+        return True
+    ct = (content_type or "").lower()
+    return "html" in ct and "xml" not in ct
+
+
+def discover(html: bytes, page_url: str) -> str | None:
+    """The page's first <link rel="alternate" type="application/rss+xml"> or
+    atom+xml, as an absolute address. Never fetched here."""
+    soup = BeautifulSoup(html, "html.parser")
+    for link in soup.find_all("link", href=True):
+        rel = link.get("rel") or []
+        rels = [r.lower() for r in (rel if isinstance(rel, list) else str(rel).split())]
+        kind = (link.get("type") or "").split(";")[0].strip().lower()
+        if "alternate" in rels and kind in ("application/rss+xml", "application/atom+xml"):
+            href = str(link["href"]).strip()
+            if href:
+                return urljoin(page_url, href)
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Items: text, links, dates, thumbnails
+# ---------------------------------------------------------------------------
+_UNSAFE_URL = re.compile(r"[\\\x00-\x20\x7f]")
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_MARKUP = re.compile(r"<[A-Za-z!/?]|&(?:#\d+|#x[0-9A-Fa-f]+|[A-Za-z]+);")
+_TAG_START = re.compile(r"<(?=[A-Za-z!/?])")
+
+
+def clean_text(value, limit: int) -> str:
+    """Feed text as plain text: HTML removed by an HTML parser (twice at
+    most, for a summary escaped twice), entities decoded, whitespace
+    collapsed, then cut to `limit` characters. What's left can't read as
+    markup: a "<" before a letter becomes "‹", so cutting can't leave half
+    a tag either."""
+    if not isinstance(value, str):
+        return ""
+    text = value
+    for _ in range(2):
+        if not _MARKUP.search(text):
+            break
+        soup = BeautifulSoup(text, "html.parser")
+        for tag in soup(["script", "style"]):
+            tag.decompose()
+        text = soup.get_text(" ")
+    text = _TAG_START.sub("‹", _CONTROL.sub(" ", text))
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > limit:
+        text = text[:limit - 1].rstrip() + "…"
+    return text
+
+
+def http_url(value) -> str | None:
+    """An item's link: http(s), with a host, nothing a browser and a parser
+    could read two ways, at most MAX_URL_CHARS. Else None."""
+    if not isinstance(value, str):
+        return None
+    url = value.strip()
+    if not url or len(url) > MAX_URL_CHARS or _UNSAFE_URL.search(url):
+        return None
+    try:
+        parts = urlsplit(url)
+        parts.port                      # ValueError for a bad port
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        return None
+    return url
+
+
+_LOCAL_SUFFIXES = (".local", ".lan", ".home", ".internal", ".localhost")
+_HOST_CHARS = re.compile(r"[a-z0-9_.-]+")
+_NUMERIC_LABEL = re.compile(r"\d+|0x[0-9a-f]*")
+
+
+def safe_thumbnail(value) -> str | None:
+    """A thumbnail address the browser may load straight from the blog, or
+    None. Kept only if https://, a URL, no user name or password, no port
+    but 443, and a host that isn't an IP address, localhost, a single-label
+    name or a local suffix (a trailing dot removed first). No DNS check:
+    the browser looks the name up itself, so a public name pointing at a
+    LAN address isn't caught (accepted in the spec).
+
+    Hosts are judged as a browser reads them: a Unicode name in its IDNA
+    form (fullwidth "ｌｏｃａｌｈｏｓｔ" is localhost), and a last label of
+    digits or 0x... is an IPv4 address there ("127.1", "0x7f.1")."""
+    if not isinstance(value, str):
+        return None
+    url = value.strip()
+    if not url or len(url) > MAX_URL_CHARS or _UNSAFE_URL.search(url):
+        return None
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+        host = parts.hostname
+    except ValueError:
+        return None
+    if parts.scheme.lower() != "https" or not host or "@" in parts.netloc:
+        return None
+    if port is not None and port != 443:
+        return None
+    if not host.isascii():
+        try:
+            import idna
+            host = idna.encode(host, uts46=True).decode("ascii")
+        except (idna.IDNAError, UnicodeError):
+            return None
+    host = host.lower().rstrip(".")
+    if not host or not _HOST_CHARS.fullmatch(host):
+        return None                     # a bracketed IPv6 literal ends here too (":"), and "%"-escapes
+    try:
+        ipaddress.ip_address(host)
+        return None
+    except ValueError:
+        pass
+    if host == "localhost" or "." not in host or host.endswith(_LOCAL_SUFFIXES):
+        return None
+    if _NUMERIC_LABEL.fullmatch(host.rsplit(".", 1)[-1]):
+        return None
+    return url
+
+
+def _entry_html(entry) -> str:
+    for c in entry.get("content") or []:
+        if isinstance(c, dict) and isinstance(c.get("value"), str) and c["value"].strip():
+            return c["value"]
+    s = entry.get("summary")
+    return s if isinstance(s, str) else ""
+
+
+def find_thumbnail(entry, base: str | None) -> str | None:
+    """In this order: media:thumbnail, media:content (an image), an image
+    enclosure, the first <img src> in the content; the first that passes
+    safe_thumbnail. Relative addresses against the item's link."""
+    candidates = []
+    for m in entry.get("media_thumbnail") or []:
+        if isinstance(m, dict):
+            candidates.append(m.get("url"))
+    for m in entry.get("media_content") or []:
+        if isinstance(m, dict) and (m.get("medium") == "image" or str(m.get("type") or "").startswith("image/")):
+            candidates.append(m.get("url"))
+    for enc in entry.get("enclosures") or []:
+        if isinstance(enc, dict) and str(enc.get("type") or "").startswith("image/"):
+            candidates.append(enc.get("href"))
+    html = _entry_html(entry)
+    if "<img" in html.lower():
+        img = BeautifulSoup(html, "html.parser").find("img", src=True)
+        if img is not None:
+            candidates.append(str(img["src"]))
+    for c in candidates:
+        if not isinstance(c, str) or not c.strip():
+            continue
+        try:
+            absolute = urljoin(base, c.strip()) if base else c.strip()
+        except ValueError:
+            continue
+        kept = safe_thumbnail(absolute)
+        if kept:
+            return kept
+    return None
+
+
+def usable_date(entry, now: datetime) -> datetime | None:
+    """The published date (an Atom entry's updated date when it has no
+    published one), in UTC; None if missing, unreadable or in the future."""
+    st = entry.get("published_parsed") or entry.get("updated_parsed")
+    if not st:
+        return None
+    try:
+        when = datetime(*st[:6])
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return None if when > now else when
+
+
+@dataclass
+class Item:
+    identifier: str
+    link: str
+    title: str
+    summary: str
+    thumbnail_url: str | None
+    published_at: datetime | None
+
+
+def item_from_entry(entry, feed_url: str, now: datetime) -> Item | None:
+    """One entry as an item, or None to drop it. Identifier: the guid if not
+    empty (compared as given, not as a URL), else the link. An entry without
+    an http(s) link is dropped as well, guid or not: nothing could open it
+    or add it."""
+    link = http_url(entry.get("link"))
+    if not link:
+        return None
+    guid = entry.get("id")
+    guid = guid if isinstance(guid, str) and guid.strip() else None
+    identifier = guid or link
+    if len(identifier) > MAX_URL_CHARS:
+        return None
+    return Item(identifier=identifier, link=link,
+                title=clean_text(entry.get("title"), TITLE_CHARS) or clean_text(link, TITLE_CHARS),
+                summary=clean_text(_entry_html(entry), SUMMARY_CHARS),
+                thumbnail_url=find_thumbnail(entry, link or feed_url),
+                published_at=usable_date(entry, now))
+
+
+@dataclass
+class Candidates:
+    items: list                 # newest first, at most MAX_ITEMS_PER_FEED, none older than 30 days
+    usable: int                 # entries with a link, before the age limit
+    over_cap: bool              # more than MAX_ITEMS_PER_FEED recent ones
+
+
+def candidates(parsed, feed_url: str, now: datetime) -> Candidates:
+    """The items a refresh may insert: none older than 30 days, newest first
+    by the date they would get (published, else now), the feed's own order
+    breaking ties, then cut to the newest 50. An item the cap would trim at
+    once isn't inserted, so a feed longer than 50 doesn't bring its tail
+    back on every refresh (and, undated, as new)."""
+    cutoff = now - timedelta(days=RETENTION_DAYS)
+    usable = []
+    for position, entry in enumerate(parsed.get("entries") or []):
+        item = item_from_entry(entry, feed_url, now)
+        if item is not None:
+            usable.append((position, item))
+    recent = [(p, it) for p, it in usable if (it.published_at or now) >= cutoff]
+    recent.sort(key=lambda pi: (now - (pi[1].published_at or now), pi[0]))
+    return Candidates(items=[it for _, it in recent[:MAX_ITEMS_PER_FEED]], usable=len(usable),
+                      over_cap=len(recent) > MAX_ITEMS_PER_FEED)
+
+
+# ---------------------------------------------------------------------------
+# Storing and retention
+# ---------------------------------------------------------------------------
+_items = models.FeedItem.__table__
+
+
+def store_items(db, feed_id: int, items: list, now: datetime) -> int:
+    """Inserts the items not already stored; returns how many went in.
+    Oldest first, so insertion order follows the feed (ties in the effective
+    date are broken by it). Each row goes in only if its feed still exists,
+    checked in the same statement: a refresh still running for a feed just
+    removed stores nothing for it. INSERT OR IGNORE: the unique (feed,
+    identifier) and (feed, link) keep the first copy stored, whichever way
+    the feed identifies it later. The caller commits."""
+    added = 0
+    feed_exists = exists().where(models.Feed.id == feed_id)
+    for item in reversed(items):
+        row = select(
+            literal(feed_id, Integer), literal(item.identifier, Text), literal(item.title, Text),
+            literal(item.summary, Text), literal(item.link, Text), literal(item.thumbnail_url, Text),
+            literal(item.published_at, DateTime), literal(now, DateTime),
+            literal(item.published_at or now, DateTime), literal("new", String),
+        ).where(feed_exists)
+        result = db.execute(insert(_items).prefix_with("OR IGNORE").from_select(
+            ["feed_id", "identifier", "title", "summary", "link", "thumbnail_url", "published_at",
+             "first_seen_at", "effective_at", "state"], row))
+        added += max(result.rowcount or 0, 0)
+    return added
+
+
+def purge(db, now: datetime) -> set:
+    """Items older than 30 days go, whatever their state (an added item
+    loses only its row here, never its recipe); then each feed keeps its
+    newest 50, ties broken by insertion order. Returns the ids of feeds the
+    cap trimmed. The caller commits."""
+    cutoff = now - timedelta(days=RETENTION_DAYS)
+    db.execute(delete(_items).where(_items.c.effective_at < cutoff))
+    trimmed = set()
+    over = db.execute(select(_items.c.feed_id).group_by(_items.c.feed_id)
+                      .having(func.count() > MAX_ITEMS_PER_FEED)).scalars().all()
+    for feed_id in over:
+        keep = (select(_items.c.id).where(_items.c.feed_id == feed_id)
+                .order_by(_items.c.effective_at.desc(), _items.c.id.desc()).limit(MAX_ITEMS_PER_FEED))
+        result = db.execute(delete(_items).where(_items.c.feed_id == feed_id, _items.c.id.notin_(keep.scalar_subquery())))
+        if result.rowcount:
+            trimmed.add(feed_id)
+    return trimmed
+
+
+# ---------------------------------------------------------------------------
+# Fetching
+# ---------------------------------------------------------------------------
+def fetch(url: str, deadline: float, etag: str | None = None, last_modified: str | None = None):
+    """The guarded fetch (safe_get), with Accept and the conditional GET."""
+    headers = {"Accept": ACCEPT}
+    if etag:
+        headers["If-None-Match"] = etag
+    if last_modified:
+        headers["If-Modified-Since"] = last_modified
+    return safe_get(url, deadline=deadline, extra_headers=headers)
+
+
+def _validator(resp, name: str) -> str | None:
+    value = resp.headers.get(name)
+    return value[:500] if isinstance(value, str) and value.strip() and len(value) <= 500 else None
+
+
+@dataclass
+class Found:
+    """A feed found from what was typed: its address, and the response and
+    parse it came with (not fetched twice)."""
+    url: str
+    final_url: str
+    parsed: object
+    etag: str | None
+    last_modified: str | None
+    title: str
+
+
+def find_feed(url: str) -> Found:
+    """A site's or a feed's address: the feed, found by the site page's
+    <link rel="alternate">, and parsed. Every request goes through the
+    guarded fetcher, the discovered address checked like any other."""
+    deadline = time.monotonic() + TOTAL_FETCH_SECONDS
+    resp = fetch(url, deadline)
+    content_type = resp.headers.get("Content-Type")
+    feed_url = url
+    if looks_like_html(resp.content, content_type):
+        feed_url = discover(resp.content, resp.url or url)
+        if not feed_url or not http_url(feed_url):
+            raise FeedError(NO_FEED_FOUND)
+        log.info("Feeds: %s names its feed %s", log_url(url), log_url(feed_url))
+        resp = fetch(feed_url, time.monotonic() + TOTAL_FETCH_SECONDS)
+        content_type = resp.headers.get("Content-Type")
+        if looks_like_html(resp.content, content_type):
+            raise FeedError(NO_FEED_FOUND)
+    try:
+        parsed = parse_feed(resp.content, resp.url or feed_url, content_type)
+    except NotAFeed:
+        # Neither a web page nor a feed (an image, JSON, plain text).
+        raise FeedError(NO_FEED_FOUND)
+    title = clean_text((parsed.get("feed") or {}).get("title"), NAME_CHARS)
+    return Found(url=feed_url, final_url=resp.url or feed_url, parsed=parsed, etag=_validator(resp, "ETag"),
+                 last_modified=_validator(resp, "Last-Modified"), title=title)
+
+
+# ---------------------------------------------------------------------------
+# Refresh
+# ---------------------------------------------------------------------------
+# One refresh at a time, across every tab and device: the app runs as a
+# single process by design (main._acquire_single_instance_lock), so a
+# module-level lock covers them all. If the app ever runs several workers,
+# this must become an inter-process lock (a file or database lock).
+_refresh_lock = threading.Lock()
+
+
+@dataclass
+class Outcome:
+    feed_id: int
+    status: str                         # refreshed / not_changed / empty / nothing_recent / failed / not_reached
+    error: str | None = None
+    items: list = field(default_factory=list)
+    over_cap: bool = False
+    etag: str | None = None
+    last_modified: str | None = None
+    full: bool = False                  # a 200: the validators are replaced (or cleared)
+
+
+def _refresh_one(feed: dict, deadline: float, now: datetime) -> Outcome:
+    """Fetches and parses one feed, in a worker thread. Started only before
+    the refresh's deadline, and its fetch ends by it."""
+    if time.monotonic() >= deadline:
+        return Outcome(feed["id"], "not_reached")
+    fetch_deadline = min(time.monotonic() + TOTAL_FETCH_SECONDS, deadline)
+    try:
+        resp = fetch(feed["url"], fetch_deadline, feed["etag"], feed["last_modified"])
+        if resp.status_code == 304:
+            return Outcome(feed["id"], "not_changed")
+        parsed = parse_feed(resp.content, resp.url or feed["url"], resp.headers.get("Content-Type"))
+        found = candidates(parsed, feed["url"], now)
+    except (FeedError, UrlValidationError) as e:
+        if time.monotonic() >= deadline:
+            return Outcome(feed["id"], "not_reached")
+        log.info("Feeds: %s failed: %s", log_url(feed["url"]), redact_urls(e))
+        return Outcome(feed["id"], "failed", error=str(e)[:500])
+    except Exception:
+        if time.monotonic() >= deadline:
+            return Outcome(feed["id"], "not_reached")
+        log.exception("Feeds: %s couldn't be read", log_url(feed["url"]))
+        return Outcome(feed["id"], "failed", error=UNREADABLE)
+    status = "refreshed" if found.items else ("nothing_recent" if found.usable else "empty")
+    return Outcome(feed["id"], status, items=found.items, over_cap=found.over_cap,
+                   etag=_validator(resp, "ETag"), last_modified=_validator(resp, "Last-Modified"), full=True)
+
+
+def _save_outcome(db, outcome: Outcome, now: datetime) -> int:
+    added = store_items(db, outcome.feed_id, outcome.items, now) if outcome.items else 0
+    values = {"last_refreshed_at": now, "last_status": outcome.status, "last_error": outcome.error,
+              "last_new": added, "trimmed": outcome.over_cap}
+    if outcome.full:
+        values.update(etag=outcome.etag, last_modified=outcome.last_modified)
+    if outcome.status in ("not_changed", "not_reached", "failed"):
+        values.pop("trimmed")           # unknown this time: as it was
+    db.execute(update(models.Feed).where(models.Feed.id == outcome.feed_id).values(**values))
+    db.commit()
+    return added
+
+
+def refresh(now: datetime | None = None) -> dict:
+    """Every feed, at most MAX_PARALLEL_FETCHES at once, within
+    MAX_FEED_REFRESH_SECONDS; then the purge. One failing feed never stops
+    the others. {"status": "already_refreshing"} when one is running: it
+    fetches nothing."""
+    if not _refresh_lock.acquire(blocking=False):
+        return {"status": "already_refreshing"}
+    try:
+        return _refresh_locked(now)
+    finally:
+        _refresh_lock.release()
+
+
+def _refresh_locked(now: datetime | None) -> dict:
+    now = now or utc_now()
+    db = SessionLocal()
+    try:
+        feeds = [{"id": f.id, "url": f.url, "etag": f.etag, "last_modified": f.last_modified}
+                 for f in db.query(models.Feed).order_by(models.Feed.id)]
+    finally:
+        db.close()
+    deadline = time.monotonic() + MAX_FEED_REFRESH_SECONDS
+    outcomes: dict[int, Outcome] = {}
+    added: dict[int, int] = {}
+    db = SessionLocal()
+
+    def record(outcome: Outcome):
+        # Stored as each feed finishes, on this thread: one session, and
+        # SQLite's writes one at a time anyway.
+        try:
+            added[outcome.feed_id] = _save_outcome(db, outcome, now)
+        except Exception:
+            db.rollback()
+            log.exception("Feeds: couldn't store feed %s", outcome.feed_id)
+            outcome = Outcome(outcome.feed_id, "failed", error=UNREADABLE)
+        outcomes[outcome.feed_id] = outcome
+
+    try:
+        with ThreadPoolExecutor(max_workers=MAX_PARALLEL_FETCHES, thread_name_prefix="feed") as pool:
+            pending = {pool.submit(_refresh_one, f, deadline, now): f["id"] for f in feeds}
+            while pending:
+                left = deadline - time.monotonic()
+                done, _ = wait(pending, timeout=max(left, 0) + 1, return_when=FIRST_COMPLETED)
+                if not done:
+                    # Past the deadline: a feed not started won't be (and is
+                    # reported as not reached); a fetch under way ends at the
+                    # deadline, its own.
+                    for fut in list(pending):
+                        if fut.cancel():
+                            record(Outcome(pending.pop(fut), "not_reached"))
+                    continue
+                for fut in done:
+                    feed_id = pending.pop(fut)
+                    try:
+                        outcome = fut.result()
+                    except Exception:
+                        log.exception("Feeds: refresh of feed %s failed", feed_id)
+                        outcome = Outcome(feed_id, "failed", error=UNREADABLE)
+                    record(outcome)
+        trimmed = purge(db, now)
+        if trimmed:
+            db.execute(update(models.Feed).where(models.Feed.id.in_(trimmed)).values(trimmed=True))
+        db.commit()
+        rows = {f.id: f for f in db.query(models.Feed).filter(models.Feed.id.in_([f["id"] for f in feeds]))}
+        result = []
+        for f in feeds:
+            row = rows.get(f["id"])
+            if row is None:
+                continue                # removed while this refresh ran
+            outcome = outcomes.get(f["id"]) or Outcome(f["id"], "not_reached")
+            result.append({"id": row.id, "name": row.name, "status": outcome.status, "error": outcome.error,
+                           "new": added.get(f["id"], 0), "trimmed": bool(row.trimmed)})
+        counts = {}
+        for r in result:
+            counts[r["status"]] = counts.get(r["status"], 0) + 1
+        log.info("Feeds: refreshed %d feed(s): %s", len(result), counts)
+        return {"status": "done", "feeds": result}
+    finally:
+        db.close()
+
+
+# ---------------------------------------------------------------------------
+# Adding a feed
+# ---------------------------------------------------------------------------
+_feed_list_lock = threading.Lock()
+
+
+def add_feed(url: str, name: str | None = None, now: datetime | None = None) -> models.Feed:
+    """A site's or a feed's address into the list, with the items it has now.
+    Refused past MAX_FEEDS, and when the feed (compared after discovery, on
+    its resolved address) is already there."""
+    now = now or utc_now()
+    if not http_url(url):
+        raise FeedError("Only http and https addresses can be added.")
+    with _feed_list_lock:
+        db = SessionLocal()
+        try:
+            if db.query(models.Feed).count() >= MAX_FEEDS:
+                raise FeedError(TOO_MANY_FEEDS)
+        finally:
+            db.close()
+    found = find_feed(url)          # outside the lock: up to two fetches
+    with _feed_list_lock:
+        db = SessionLocal()
+        try:
+            if db.query(models.Feed).count() >= MAX_FEEDS:
+                raise FeedError(TOO_MANY_FEEDS)
+            wanted = {duplicates.normalize_url(found.url), duplicates.normalize_url(found.final_url)} - {None}
+            for (existing,) in db.query(models.Feed.url):
+                if duplicates.normalize_url(existing) in wanted:
+                    raise FeedError(ALREADY_IN_FEEDS)
+            label = clean_text(name, NAME_CHARS) if name and name.strip() else ""
+            feed = models.Feed(url=found.url[:MAX_URL_CHARS],
+                               name=label or found.title or (urlsplit(found.url).hostname or found.url)[:NAME_CHARS],
+                               etag=found.etag, last_modified=found.last_modified, created_at=now)
+            db.add(feed)
+            db.flush()
+            got = candidates(found.parsed, found.url, now)
+            new = store_items(db, feed.id, got.items, now)
+            feed.last_refreshed_at, feed.last_new = now, new
+            feed.last_status = "refreshed" if got.items else ("nothing_recent" if got.usable else "empty")
+            feed.trimmed = got.over_cap
+            db.commit()
+            db.refresh(feed)
+            db.expunge(feed)
+            log.info("Feeds: added %s (%s), %d item(s)", log_url(feed.url), feed.name, new)
+            return feed
+        finally:
+            db.close()
+
+
+# ---------------------------------------------------------------------------
+# Preview drafts and per-item locks (routes/feeds.py)
+# ---------------------------------------------------------------------------
+class PreviewCache:
+    """A preview's parsed recipe, keyed to its feed item: at most 20, each
+    for 10 minutes, the least recently used dropped first. Kept with the
+    item's link, and only given back for that link: an item's draft can't
+    be saved under another (ids are never reused either: AUTOINCREMENT)."""
+
+    def __init__(self, size: int = PREVIEW_CACHE_SIZE, seconds: float = PREVIEW_CACHE_SECONDS):
+        self.size, self.seconds = size, seconds
+        self.clock = time.monotonic
+        self._entries: OrderedDict = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, item_id: int, link: str):
+        with self._lock:
+            entry = self._entries.get(item_id)
+            if entry is None:
+                return None
+            stored_at, stored_link, draft = entry
+            if stored_link != link or self.clock() - stored_at > self.seconds:
+                del self._entries[item_id]
+                return None
+            self._entries.move_to_end(item_id)
+            return draft
+
+    def put(self, item_id: int, link: str, draft) -> None:
+        with self._lock:
+            self._entries[item_id] = (self.clock(), link, draft)
+            self._entries.move_to_end(item_id)
+            while len(self._entries) > self.size:
+                self._entries.popitem(last=False)
+
+    def drop(self, item_id: int) -> None:
+        with self._lock:
+            self._entries.pop(item_id, None)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+
+preview_cache = PreviewCache()
+
+_item_locks: dict[int, list] = {}
+_item_locks_guard = threading.Lock()
+
+
+@contextmanager
+def item_lock(item_id: int):
+    """Add for one item, one at a time (the app is a single process): a
+    second Add, from any device, waits for the first, then finds the item
+    added. The lock goes once nobody holds or waits for it."""
+    with _item_locks_guard:
+        entry = _item_locks.setdefault(item_id, [threading.Lock(), 0])
+        entry[1] += 1
+    try:
+        with entry[0]:
+            yield
+    finally:
+        with _item_locks_guard:
+            entry[1] -= 1
+            if entry[1] == 0 and _item_locks.get(item_id) is entry:
+                del _item_locks[item_id]

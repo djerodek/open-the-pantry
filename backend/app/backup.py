@@ -87,9 +87,25 @@ def _write_mark(conn, version: int) -> None:
     conn.execute(f"INSERT INTO {REDACTED_MARK_TABLE} (version) VALUES (?)", (version,))
 
 
+def leave_out_feed_items(conn) -> None:
+    """Feeds in a backup (0256): each feed's address and name, its ETag and
+    Last-Modified cleared, so the first refresh after a restore fetches it
+    in full; dismissed items kept whole, so they stay dismissed; every
+    other item left out (an added one comes back as "In library" through
+    the duplicate check, the rest on the next refresh). On the backup's
+    copy of the database, before it is zipped: the live one keeps them all,
+    and the zip is already as a restore wants it, by hand too."""
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if "feeds" in tables:
+        conn.execute("UPDATE feeds SET etag = NULL, last_modified = NULL")
+    if "feed_items" in tables:
+        conn.execute("DELETE FROM feed_items WHERE state != 'dismissed'")
+
+
 def blank_settings(db_path: str) -> None:
     """REDACTED_SETTINGS applied to a snapshot, then VACUUM, so the old
-    values aren't left in the file's free pages either."""
+    values aren't left in the file's free pages either. Feed items other
+    than dismissed ones go too (leave_out_feed_items)."""
     conn = sqlite3.connect(db_path)
     try:
         for table, values in REDACTED_SETTINGS.items():
@@ -101,6 +117,7 @@ def blank_settings(db_path: str) -> None:
         # (Claude review of 0148).
         if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'email_notification_queue'").fetchone():
             conn.execute("DELETE FROM email_notification_queue")
+        leave_out_feed_items(conn)
         # Says so in the backup itself, for a restore to read (GPT review of
         # 0147: guessing from four blank fields took an older backup with
         # no keyword or sender list for a blanked one).
@@ -249,6 +266,9 @@ Notes
   somewhere else first.
 * recipes.db is an ordinary SQLite database. You can open it with any SQLite
   tool if you ever want the data out without running this app.
+* Feeds: this archive has your feeds and the feed items you dismissed. The
+  other feed items come back on the first refresh after a restore (one you
+  added shows as In library).
 * Email ingest and HTTPS: this archive holds no email login or password and
   no cPanel token (see above), so encryption.key isn't needed to restore it.
   On a new server, restore first, then enter the email login and password
@@ -331,6 +351,10 @@ Remarques
 * recipes.db est une base de données SQLite ordinaire. N'importe quel outil
   SQLite peut l'ouvrir si vous voulez récupérer les données sans cette
   application.
+* Fils : cette archive contient vos fils et les éléments que vous avez
+  écartés. Les autres éléments reviennent à la première actualisation après
+  une restauration (ceux que vous avez ajoutés s'affichent « Dans la
+  bibliothèque »).
 * Réception par courriel et HTTPS : cette archive ne contient ni identifiant
   ni mot de passe de courriel, ni jeton cPanel (voir plus haut); encryption.key
   n'est donc pas nécessaire pour la restaurer. Sur un nouveau serveur,
@@ -401,6 +425,21 @@ _EMAIL_BULLET = {
            "  de la sauvegarde tant que le serveur n'a pas d'identifiant de courriel.\n"
            "  Celui qui en a un garde tous les siens.\n"),
 }
+# A downloaded backup leaves most feed items out (leave_out_feed_items);
+# the safety copy keeps them all.
+_FEEDS_BULLET = {
+    "en": ("* Feeds: this archive has your feeds and the feed items you dismissed. The\n"
+           "  other feed items come back on the first refresh after a restore (one you\n"
+           "  added shows as In library).\n"),
+    "fr": ("* Fils : cette archive contient vos fils et les éléments que vous avez\n"
+           "  écartés. Les autres éléments reviennent à la première actualisation après\n"
+           "  une restauration (ceux que vous avez ajoutés s'affichent « Dans la\n"
+           "  bibliothèque »).\n"),
+}
+_SAFETY_FEEDS_BULLET = {
+    "en": "* Feeds: this safety copy keeps every feed item, as it was.\n",
+    "fr": "* Fils : cette copie de sécurité garde tous les éléments des fils, tels quels.\n",
+}
 _SAFETY_EMAIL_BULLET = {
     "en": ("* Email ingest and HTTPS: see the note on the safety copy above.\n"),
     "fr": ("* Réception par courriel et HTTPS : voir la note sur la copie de sécurité\n"
@@ -414,11 +453,12 @@ def restore_instructions(lang: str, blank: bool = True) -> str:
     text = RESTORE_INSTRUCTIONS_FR if key == "fr" else RESTORE_INSTRUCTIONS
     if blank:
         return text
-    for old in (_LEFT_OUT[key], _EMAIL_BULLET[key]):
+    for old in (_LEFT_OUT[key], _EMAIL_BULLET[key], _FEEDS_BULLET[key]):
         if old not in text:
-            raise RuntimeError("restore_instructions: RESTORE text changed; update _LEFT_OUT/_EMAIL_BULLET")
+            raise RuntimeError("restore_instructions: RESTORE text changed; update _LEFT_OUT/_EMAIL_BULLET/_FEEDS_BULLET")
     return (text.replace(_LEFT_OUT[key], _SAFETY_COPY_NOTE[key])
-            .replace(_EMAIL_BULLET[key], _SAFETY_EMAIL_BULLET[key]))
+            .replace(_EMAIL_BULLET[key], _SAFETY_EMAIL_BULLET[key])
+            .replace(_FEEDS_BULLET[key], _SAFETY_FEEDS_BULLET[key]))
 
 
 def build_database_backup(dest_zip_path: str, blank: bool = True) -> dict:

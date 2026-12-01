@@ -22,7 +22,7 @@ from .. import duplicates
 from ..ml import service as learning
 from ..file_validation import safe_join
 from .ingest import MAX_BATCH_SECONDS, MAX_BATCH_URLS
-from .common import _add_recipe, _attachment_disposition, _demote_to_tmp, _discard_temp_file, _iso_utc, _promote_temp_file, _restoring, _run_heavy, _utc_now
+from .common import _attachment_disposition, _discard_temp_file, _iso_utc, _restoring, _run_heavy, _utc_now, save_unreviewed_recipe
 from fastapi import APIRouter
 from ..logging_setup import get_logger
 
@@ -159,36 +159,9 @@ def _flush_notifications(db: Session, settings: models.EmailIngestSettings, forc
 def _save_email_recipe(db: Session, result: dict, subject: str) -> int:
     """Persists a successfully-parsed emailed recipe. Mirrors the
     auto-save batch endpoints (no manual review stage) since there's no
-    one at the keyboard during a 3am scan."""
-    # result["image_path"] is a name process_tagged_email generated, never
-    # one from the email itself.
-    image_path = _promote_temp_file(result.get("image_path")) if result.get("image_path") else None
-    # Held to RecipeCreate's limits, as a recipe saved through the API is
-    # (DeepSeek review of 0114; ingredients and steps too since 0159).
-    fields, ingredients, steps = schemas.fit_recipe(
-        {k: result.get(k) for k in ("title", "source_url", "servings", "prep_time", "cook_time", "total_time",
-                                     "raw_text")}, result["ingredients"], result["steps"])
-    try:
-        # A suggested tag that doesn't fit TagIn (a name over 100 characters
-        # from a restored library) is left off, not the whole recipe
-        # (DeepSeek review of 0132).
-        tag_ins = []
-        for t in result["tags"]:
-            try:
-                tag_ins.append(schemas.TagIn(**t))
-            except ValueError:
-                # Expected for such a tag: the name is enough, no traceback
-                # (GPT review of 0134).
-                log.warning("Email: suggested tag %r left off: not a valid tag", str(t.get("name"))[:60])
-        recipe = _add_recipe(db, fields, ingredients, steps, tag_ins, source_type="email",
-                             ocr_confidence=result.get("ocr_confidence"), image_path=image_path, needs_review=True)
-        db.commit()
-    except Exception:
-        log.debug("_save_email_recipe: caught error, continuing", exc_info=True)
-        db.rollback()
-        _demote_to_tmp(image_path)
-        raise
-    return recipe.id
+    one at the keyboard during a 3am scan. The save itself is shared with
+    the Feeds page's Add (common.save_unreviewed_recipe)."""
+    return save_unreviewed_recipe(db, result, "email")
 
 
 _email_scan_lock = threading.Lock()

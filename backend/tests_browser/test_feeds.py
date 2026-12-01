@@ -1,0 +1,443 @@
+"""The Feeds page in the browser (0256): navigation (phone and wide, the ⋮
+menu, the back arrow and the browser's Back), the + dialog's Browse feeds,
+tabs and arrow keys, item actions and their announcements, Show more,
+thumbnails (attributes, a failed load, none with the Titles list style),
+the preview in the recipe dialog, and feed settings.
+
+Feeds and items are written into the server's database directly: the page
+only ever fetches through the server, and the server only from public
+addresses, which a test has none of. The feeds here point at 127.0.0.1, so
+the refresh each page opening starts fails at once (refused as a private
+address) and leaves the seeded items alone. A preview's answer is supplied
+by intercepting its request (Playwright's route), the same for Add."""
+import json
+import sqlite3
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from .conftest import add_recipe, wait_until
+
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108020000009077"
+    "53de0000000c4944415478da6360000002000155075ce9c30000000049454e44ae426082")
+
+
+def _db(server):
+    con = sqlite3.connect(Path(server["data"]) / "recipes.db", timeout=30)
+    con.execute("PRAGMA foreign_keys=ON")
+    return con
+
+
+def _when(hours_ago=1):
+    return (datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=hours_ago)).strftime("%Y-%m-%d %H:%M:%S.%f")
+
+
+@pytest.fixture
+def feeds(server):
+    """Seeds feeds and items: feeds.add(name) -> id; feeds.item(feed_id, title,
+    **columns) -> id. Every feed and item is gone before and after."""
+    class Seed:
+        def __init__(self):
+            self.con = _db(server)
+            self.wipe()
+
+        def wipe(self):
+            self.con.execute("DELETE FROM feed_items")
+            self.con.execute("DELETE FROM feeds")
+            self.con.commit()
+
+        def add(self, name="Test Kitchen", url=None):
+            cur = self.con.execute(
+                "INSERT INTO feeds (url, name, created_at, last_new, trimmed) VALUES (?, ?, ?, 0, 0)",
+                (url or f"http://127.0.0.1:9/{uuid.uuid4().hex}", name, _when()))
+            self.con.commit()
+            return cur.lastrowid
+
+        def item(self, feed_id, title, hours_ago=1, state="new", **cols):
+            values = {"feed_id": feed_id, "identifier": uuid.uuid4().hex, "title": title,
+                      "summary": cols.pop("summary", f"About {title}."),
+                      "link": cols.pop("link", f"https://blog.example/{uuid.uuid4().hex}"),
+                      "first_seen_at": _when(hours_ago), "effective_at": _when(hours_ago), "state": state, **cols}
+            cur = self.con.execute(f"INSERT INTO feed_items ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})",
+                                   list(values.values()))
+            self.con.commit()
+            return cur.lastrowid
+
+    seed = Seed()
+    yield seed
+    seed.wipe()
+    seed.con.close()
+
+
+def _open(pg, url):
+    """The Feeds page, once its refresh is over (or there's nothing to refresh)."""
+    pg.goto(url + "/#feeds")
+    pg.wait_for_selector("#feeds-page:not([hidden])")
+    wait_until(pg, "!document.querySelector('#feeds-refresh').hasAttribute('aria-busy') && "
+                   "!!document.querySelector('.feed-item, .feeds-empty, .feeds-none') && "
+                   "!document.querySelector('.feeds-loading')", timeout=20)
+
+
+def _status(pg):
+    return pg.text_content("#status-region") or ""
+
+
+def test_empty_page_and_navigation_on_a_phone(server, page, feeds):
+    p = page()
+    pg = p.page
+    pg.goto(server["url"])
+    pg.wait_for_selector("#topbar-ref-toggle")
+    assert pg.is_hidden("#feeds-link")                         # on a phone: in the ⋮ menu
+    pg.click("#topbar-ref-toggle")
+    pg.click("#topbar-menu-feeds")
+    pg.wait_for_selector("#feeds-page:not([hidden])")
+    assert pg.evaluate("location.hash") == "#feeds"
+    assert pg.is_hidden(".topbar") and pg.is_hidden("#add-recipe-fab") and pg.is_hidden(".app-shell")
+    assert pg.evaluate("document.activeElement.id") == "feeds-heading"
+    for button in ("#feeds-back", "#feeds-refresh", "#feeds-settings"):
+        assert pg.get_attribute(button, "aria-label")
+    pg.wait_for_selector(".feeds-empty")
+    assert "Add your first feed" in pg.inner_text(".feeds-empty")
+    pg.click("#feeds-first")
+    pg.wait_for_selector("#feed-settings-overlay:not([hidden])")
+    assert pg.evaluate("document.activeElement.id") == "feed-add-url"
+    pg.keyboard.press("Escape")
+    assert pg.is_hidden("#feed-settings-overlay")
+    # The back arrow: the library, as a new history entry...
+    pg.click("#feeds-back")
+    pg.wait_for_selector("#feeds-page", state="hidden")
+    assert pg.is_visible(".topbar") and pg.is_visible("#add-recipe-fab")
+    assert pg.evaluate("location.hash") in ("", "#")
+    # ...so the browser's Back comes back to the feeds.
+    pg.go_back()
+    pg.wait_for_selector("#feeds-page:not([hidden])")
+    pg.go_back()
+    pg.wait_for_selector("#feeds-page", state="hidden")
+
+
+def test_browse_feeds_from_the_add_dialog(server, page, feeds):
+    p = page()
+    pg = p.page
+    pg.goto(server["url"])
+    pg.click("#add-recipe-fab")
+    pg.wait_for_selector(".source-type-picker")
+    pg.click("text=Browse feeds")                               # always offered
+    pg.wait_for_selector("#feeds-page:not([hidden])")
+    assert pg.is_hidden("#add-recipe-overlay")
+
+
+def test_wide_layout_and_768px_with_everything_on(server, api, page, feeds):
+    assert api.put("/api/picker/settings", json={"enabled": True}).status_code == 200
+    try:
+        for lang in ("en", "fr"):
+            p = page(width=768, locale=lang)
+            pg = p.page
+            pg.goto(server["url"])
+            pg.wait_for_selector("#picker-link")
+            wait_until(pg, "!!document.querySelector('#topbar-ref-toggle')")
+            for sel in ("#picker-link", "#feeds-link", "#topbar-ref-toggle"):
+                assert pg.is_visible(sel), (lang, sel)
+            assert pg.is_visible("#feeds-link .topbar-link-label")
+            assert not pg.evaluate("document.querySelector('#topbar-ref').classList.contains('is-merged')")
+            # Order: Quick reference, What to eat?, Feeds, Settings.
+            order = pg.evaluate("[...document.querySelector('.topbar').children].filter((n) => n.offsetParent)"
+                                ".map((n) => n.id || n.className)")
+            assert order[-4:] == ["topbar-ref", "picker-link", "feeds-link", "settings-toggle"], order
+            # Not crowded: nothing past the edge, every label on one line,
+            # and the search box still a usable width.
+            assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth"), lang
+            assert pg.evaluate("document.querySelector('#search-input').getBoundingClientRect().width") >= 150, lang
+            heights = pg.evaluate("[...document.querySelectorAll('.topbar .topbar-link')].filter((n) => n.offsetParent)"
+                                  ".map((n) => n.getBoundingClientRect().height)")
+            assert max(heights) <= 40, heights
+            pg.click("#feeds-link")
+            pg.wait_for_selector("#feeds-page:not([hidden])")
+    finally:
+        api.put("/api/picker/settings", json={"enabled": False})
+
+
+def test_the_menu_holds_feeds_alone(server, page, feeds):
+    """Phone, What to eat? off, Quick reference off: the ⋮ menu is still
+    shown, with Feeds in it."""
+    p = page(width=320)
+    pg = p.page
+    pg.goto(server["url"])
+    pg.evaluate("localStorage.setItem('recipe-app-quick-reference', 'false')")
+    pg.reload()
+    pg.wait_for_selector("#topbar-ref-toggle")
+    assert pg.is_visible("#topbar-ref-toggle") and pg.is_hidden("#feeds-link")
+    pg.click("#topbar-ref-toggle")
+    assert pg.locator("#topbar-ref-menu > :visible").count() == 1 and pg.is_visible("#topbar-menu-feeds")
+    assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_items_tabs_and_actions(server, api, page, feeds):
+    sfx = uuid.uuid4().hex[:6]
+    f = feeds.add("Smitten Test")
+    a = feeds.item(f, f"Apple cake {sfx}", 1)
+    b = feeds.item(f, f"Bean soup {sfx}", 2)
+    c = feeds.item(f, f"Carrot salad {sfx}", 3, state="seen")
+    feeds.item(f, f"Date bars {sfx}", 4, state="dismissed")
+    p = page(width=1024)
+    pg = p.page
+    _open(pg, server["url"])
+    titles = pg.locator("#feeds-panel-feed .feed-item-open").all_inner_texts()
+    assert titles == [f"Apple cake {sfx}", f"Bean soup {sfx}", f"Carrot salad {sfx}"]
+    assert pg.locator("#feeds-panel-feed .badge-new").count() == 2
+    assert "Smitten Test" in pg.inner_text(f".feed-item[data-id='{a}'] .feed-item-meta")
+    assert pg.inner_text("#feeds-tab-dismissed") == "Dismissed (1)"
+    # The refresh's result, feed by feed: this one failed (a private address).
+    assert pg.is_visible(".feeds-status[open]") and "Failed" in pg.inner_text(".feeds-status-list")
+
+    # Tabs: roles, and the arrow keys.
+    assert pg.get_attribute(".feeds-tabs", "role") == "tablist"
+    assert pg.get_attribute("#feeds-tab-feed", "aria-selected") == "true"
+    assert pg.get_attribute("#feeds-panel-feed", "role") == "tabpanel"
+    pg.focus("#feeds-tab-feed")
+    pg.keyboard.press("ArrowRight")
+    wait_until(pg, "document.activeElement.id === 'feeds-tab-dismissed'")
+    pg.wait_for_selector("#feeds-panel-dismissed .feed-item")
+    assert pg.get_attribute("#feeds-tab-dismissed", "aria-selected") == "true"
+    assert pg.is_hidden("#feeds-panel-feed") and pg.get_attribute("#feeds-tab-feed", "tabindex") == "-1"
+    assert pg.locator("#feeds-panel-dismissed .feed-item-open").all_inner_texts() == [f"Date bars {sfx}"]
+    pg.keyboard.press("ArrowLeft")
+    wait_until(pg, "document.activeElement.id === 'feeds-tab-feed'")
+    assert pg.is_visible("#feeds-panel-feed")
+
+    # Dismiss: announced, counted, focus on to the next item.
+    pg.click(f".feed-item[data-id='{a}'] .feed-item-dismiss")
+    wait_until(pg, f"!document.querySelector(\".feed-item[data-id='{a}']\")")
+    assert _status(pg) == "Dismissed"
+    assert pg.inner_text("#feeds-tab-dismissed") == "Dismissed (2)"
+    assert pg.evaluate("document.activeElement.closest('.feed-item')?.dataset.id") == str(b)
+    # Mark all seen: only the new ones.
+    pg.click("#feeds-mark-seen")
+    wait_until(pg, "document.querySelector('#status-region').textContent.startsWith('Marked')")
+    assert _status(pg) == "Marked 1 item as seen"
+    assert pg.locator("#feeds-panel-feed .badge-new").count() == 0
+    assert pg.is_disabled("#feeds-mark-seen")
+    # Restore, in the Dismissed tab.
+    pg.click("#feeds-tab-dismissed")
+    pg.wait_for_selector(f"#feeds-panel-dismissed .feed-item[data-id='{a}']")
+    pg.click(f".feed-item[data-id='{a}'] .feed-item-restore")
+    wait_until(pg, "document.querySelector('#status-region').textContent === 'Restored'")
+    assert pg.inner_text("#feeds-tab-dismissed") == "Dismissed (1)"
+    pg.click("#feeds-tab-feed")
+    pg.wait_for_selector(f"#feeds-panel-feed .feed-item[data-id='{a}']")
+    assert not pg.locator(f".feed-item[data-id='{a}'] .badge-new").count()    # restored as seen
+    assert c
+
+
+def test_added_and_in_library_states(server, api, page, feeds):
+    sfx = uuid.uuid4().hex[:6]
+    kept = add_recipe(api, f"Kept pie {sfx}", source_type="feed", source_url=f"https://blog.example/kept-{sfx}")
+    binned = add_recipe(api, f"Binned tart {sfx}")
+    api.delete(f"/api/recipes/{binned['id']}")
+    live = add_recipe(api, f"Library stew {sfx}")
+    gone = add_recipe(api, f"Gone soup {sfx}")
+    api.delete(f"/api/recipes/{gone['id']}")
+    f = feeds.add()
+    feeds.item(f, f"Kept pie {sfx}", 1, state="added", recipe_id=kept["id"])
+    feeds.item(f, f"Binned tart {sfx}", 2, state="added", recipe_id=binned["id"])
+    feeds.item(f, f"Library Stew! {sfx}", 3)
+    feeds.item(f, f"Gone soup {sfx}", 4)
+    try:
+        p = page()
+        pg = p.page
+        _open(pg, server["url"])
+        states = pg.locator("#feeds-panel-feed .feed-item-state").all_inner_texts()
+        assert states == ["Added", "Added (in Recently deleted)", "In library", "In library (in Recently deleted)"]
+        assert pg.locator("#feeds-panel-feed .feed-item-add").count() == 0
+        assert pg.locator("#feeds-panel-feed .feed-item-dismiss").count() == 2     # not for added items
+        # "Added" opens the recipe; closing it reads the list again.
+        pg.click("#feeds-panel-feed button.feed-item-state >> nth=0")
+        pg.wait_for_selector("#recipe-detail-heading")
+        assert pg.inner_text("#recipe-detail-heading") == kept["title"]
+        assert pg.inner_text(".badge-source-feed") == "Feed"
+        assert pg.get_attribute(".recipe-detail-badges .badge-link", "href") == kept["source_url"]
+        pg.click("#recipe-detail-close")
+        pg.wait_for_selector("#recipe-detail-overlay", state="hidden")
+    finally:
+        for r in (kept, binned, live, gone):
+            api.delete(f"/api/recipes/{r['id']}")
+            api.delete(f"/api/recently-deleted/{r['id']}")
+
+
+def test_show_more(server, page, feeds):
+    for n in range(3):
+        f = feeds.add(f"Feed {n}")
+        for k in range(35):
+            feeds.item(f, f"Post {n}-{k:02d}", hours_ago=1 + n * 35 + k)
+    p = page()
+    pg = p.page
+    _open(pg, server["url"])
+    assert pg.locator("#feeds-panel-feed .feed-item").count() == 100
+    pg.click("#feeds-panel-feed .feeds-more")
+    wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 105")
+    assert pg.is_hidden("#feeds-panel-feed .feeds-more") or not pg.locator("#feeds-panel-feed .feeds-more").count()
+    assert pg.evaluate("document.activeElement.closest('.feed-item') === "
+                       "document.querySelectorAll('#feeds-panel-feed .feed-item')[100]")
+
+
+def test_thumbnails(server, page, feeds):
+    f = feeds.add()
+    shown = feeds.item(f, "With a photo", 1, thumbnail_url="https://img.example/ok.png")
+    broken = feeds.item(f, "Broken photo", 2, thumbnail_url="https://img.example/broken.png")
+    feeds.item(f, "No photo", 3)
+    p = page()
+    pg = p.page
+    seen = []
+
+    def serve(route):
+        seen.append((route.request.url, route.request.headers.get("referer")))
+        if "broken" in route.request.url:
+            route.abort()
+        else:
+            route.fulfill(status=200, content_type="image/png", body=PNG)
+    pg.route("https://img.example/**", serve)
+    _open(pg, server["url"])
+    img = f".feed-item[data-id='{shown}'] img.feed-thumb"
+    pg.wait_for_selector(img)
+    attrs = pg.evaluate(f"(() => {{ const i = document.querySelector(\"{img}\"); return [i.getAttribute('loading'), "
+                        "i.getAttribute('referrerpolicy'), i.getAttribute('decoding'), i.getAttribute('alt')]; })()")
+    assert attrs == ["lazy", "no-referrer", "async", ""]
+    wait_until(pg, f"document.querySelector(\"{img}\").naturalWidth > 0")
+    # A failed load leaves no broken box.
+    wait_until(pg, f"!document.querySelector(\".feed-item[data-id='{broken}'] img\")")
+    assert all(ref is None for _, ref in seen)
+
+    # Titles (no photos in the recipe list): no <img> made at all, so no request.
+    p2 = page()
+    pg2 = p2.page
+    requests = []
+    pg2.route("https://img.example/**", lambda route: (requests.append(route.request.url), route.abort()))
+    p2.context.add_init_script("localStorage.setItem('recipe-app-list-style', 'titles')")
+    _open(pg2, server["url"])
+    assert pg2.locator("#feeds-page img").count() == 0
+    pg2.wait_for_timeout(300)
+    assert requests == []
+
+
+def test_preview_and_add_from_it(server, page, feeds):
+    sfx = uuid.uuid4().hex[:6]
+    f = feeds.add("Preview Kitchen")
+    item = feeds.item(f, f"Lemon tart {sfx}", 1, link="https://blog.example/lemon")
+    p = page()
+    pg = p.page
+    calls = []
+
+    def preview(route):
+        calls.append("preview")
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "item_id": item, "title": f"Lemon tart {sfx}", "servings": "8", "prep_time": "20 min", "cook_time": None,
+            "total_time": None, "ingredients": ["Crust:", "1 cup flour", "<b>2 lemons</b>"],
+            "steps": ["Bake the crust.", "Fill and chill."], "source_url": "https://blog.example/lemon",
+            "state": "seen", "recipe": None, "in_library": None}))
+
+    def add(route):
+        calls.append("add")
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "result": "added", "recipe": {"id": 999999, "title": f"Lemon tart {sfx}", "deleted": False},
+            "message": "Added to your recipes, from the feed Preview Kitchen."}))
+    pg.route(f"**/api/feed-items/{item}/preview", preview)
+    pg.route(f"**/api/feed-items/{item}/add", add)
+    _open(pg, server["url"])
+    pg.click(f".feed-item[data-id='{item}'] .feed-item-open")
+    pg.wait_for_selector(".feed-preview #recipe-detail-heading")
+    assert pg.inner_text("#recipe-detail-heading") == f"Lemon tart {sfx}"
+    assert pg.inner_text(".feed-preview .badge-source-feed") == "Feed"
+    assert pg.get_attribute(".feed-preview .badge-link", "href") == "https://blog.example/lemon"
+    assert pg.locator(".feed-preview .ingredients-list li").all_inner_texts() == ["Crust:", "1 cup flour", "<b>2 lemons</b>"]
+    assert pg.locator(".feed-preview b").count() == 0                  # text, never markup
+    assert "Preview Kitchen" in pg.inner_text(".feed-preview-note")
+    assert not pg.locator(f".feed-item[data-id='{item}'] .badge-new").count()     # marked seen
+    pg.click(".feed-preview-add")
+    pg.wait_for_selector(".feed-preview-action .feed-item-state")
+    assert pg.inner_text(".feed-preview-action .feed-item-state") == "Added"
+    assert _status(pg) == "Added to your recipes, from the feed Preview Kitchen."
+    assert calls == ["preview", "add"]
+    pg.keyboard.press("Escape")
+    pg.wait_for_selector("#recipe-detail-overlay", state="hidden")
+    # The dialog gave the focus back to the title; the row says Added.
+    assert pg.evaluate("document.activeElement.closest('.feed-item')?.dataset.id") == str(item)
+    assert pg.inner_text(f".feed-item[data-id='{item}'] .feed-item-state") == "Added"
+
+
+def test_a_failed_preview_and_add_show_why(server, page, feeds):
+    f = feeds.add()
+    item = feeds.item(f, "Unreachable", 1, link="https://127.0.0.1:9/recipe")
+    p = page()
+    pg = p.page
+    _open(pg, server["url"])
+    pg.click(f".feed-item[data-id='{item}'] .feed-item-open")
+    pg.wait_for_selector(".feed-preview-error")
+    assert "private" in pg.inner_text(".feed-preview-error")
+    assert pg.get_attribute(".feed-preview .badge-link", "href") == "https://127.0.0.1:9/recipe"
+    pg.click("#recipe-detail-close")
+    pg.click(f".feed-item[data-id='{item}'] .feed-item-add")
+    pg.wait_for_selector(f".feed-item[data-id='{item}'] .feed-item-error:not([hidden])")
+    line = f".feed-item[data-id='{item}'] .feed-item-error"
+    assert "private" in pg.inner_text(line) and pg.get_attribute(f"{line} a", "href") == "https://127.0.0.1:9/recipe"
+    assert pg.is_enabled(f".feed-item[data-id='{item}'] .feed-item-add")         # left to try again
+
+
+def test_feed_settings(server, page, feeds):
+    f = feeds.add("Old name")
+    feeds.item(f, "Something", 1)
+    p = page()
+    pg = p.page
+    _open(pg, server["url"])
+    pg.click("#feeds-settings")
+    pg.wait_for_selector("#feed-settings-overlay:not([hidden])")
+    field = f"#feed-name-{f}"
+    assert pg.input_value(field) == "Old name"
+    pg.fill(field, "New name")
+    pg.click(f"#feed-settings-list button:has-text('Rename')")
+    wait_until(pg, "document.querySelector('#status-region').textContent === 'Renamed New name.'")
+    # A refused add says why, in the dialog.
+    pg.fill("#feed-add-url", "ftp://nope.example/feed")
+    pg.click("#feed-add-submit")
+    wait_until(pg, "document.querySelector('#feed-add-status').textContent.includes('http')")
+    pg.keyboard.press("Escape")
+    pg.wait_for_selector("#feed-settings-overlay", state="hidden")
+    assert pg.evaluate("document.activeElement.id") == "feeds-settings"
+    wait_until(pg, "document.querySelector('.feed-item-meta')?.textContent.includes('New name')")
+    # Removing asks first ("Its items go too"); the page's dialog handler accepts.
+    pg.click("#feeds-settings")
+    pg.click(f"#feed-settings-list button:has-text('Remove')")
+    wait_until(pg, "document.querySelector('#status-region').textContent === 'Removed New name.'")
+    pg.keyboard.press("Escape")
+    pg.wait_for_selector(".feeds-empty")
+
+
+def test_french(server, page, feeds):
+    f = feeds.add("Fil test")
+    feeds.item(f, "Tarte", 1)
+    feeds.item(f, "Soupe", 2, state="dismissed")
+    p = page(locale="fr")
+    pg = p.page
+    _open(pg, server["url"])
+    assert pg.inner_text("#feeds-heading") == "Fils"
+    assert pg.inner_text("#feeds-tab-feed") == "Fil" and pg.inner_text("#feeds-tab-dismissed") == "Écartés (1)"
+    assert pg.inner_text(".feed-item .badge-new") == "Nouveau"
+    assert pg.inner_text(".feed-item-dismiss") == "Écarter"
+
+
+def test_a_recipe_photo_still_loads_under_the_csp(server, api, page):
+    up = api.post("/api/upload-image", files={"file": ("p.png", PNG, "image/png")})
+    r = add_recipe(api, f"Photo under CSP {uuid.uuid4().hex[:6]}", image_path=up.json()["stored_file"])
+    try:
+        p = page()
+        pg = p.page
+        pg.goto(server["url"])
+        pg.click(f"text={r['title']}")
+        pg.wait_for_selector("#recipe-detail-heading")
+        wait_until(pg, "[...document.querySelectorAll('#recipe-detail-body img')].some((i) => i.naturalWidth > 0)")
+        csp = pg.evaluate("fetch('/').then((r) => r.headers.get('content-security-policy'))")
+        assert "img-src 'self' data: blob: https:" in csp
+    finally:
+        api.delete(f"/api/recipes/{r['id']}")
+        api.delete(f"/api/recently-deleted/{r['id']}")

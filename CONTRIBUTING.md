@@ -41,8 +41,9 @@ scheduled runs after 60 days without a commit.
 ## Source layout
 
 ```
-backend/app/        FastAPI app (main.py: start-up, middleware), models, backup, HTTPS, picker
-  routes/           the API by area: recipes, ingest, email, settings, backup; common.py shared
+backend/app/        FastAPI app (main.py: start-up, middleware), models, backup, HTTPS, picker,
+                    feeds.py (feed fetching, parsing, refresh, retention)
+  routes/           the API by area: recipes, ingest, email, settings, backup, feeds; common.py shared
   ingestion/        link, PDF (pdf_read), OCR (ocr), segmentation into title, ingredients and steps (segment) and email reading; tagging
   ml/               Settings -> Learning (numpy only)
   templates/        the print/PDF/HTML template
@@ -50,7 +51,7 @@ backend/tests/      server tests; corpus/: import corpus cases
 backend/tests_browser/  page tests (Playwright)
 frontend/           the app: index.html, js/app.js (a JavaScript module, no build step),
                     js/settings.js (the Settings panels), js/add_recipe.js (the Add dialog),
-                    js/i18n.js, css/;
+                    js/feeds.js (the Feeds page, #feeds), js/i18n.js, css/;
                     js/amounts.js + js/weights.js: scaling, Weights, Volumes (also used by What to eat?);
                     js/reference.js + js/reference-data.json: the Quick reference charts (content
                     and sources in the JSON, checked by backend/tests/test_reference_charts.py)
@@ -60,8 +61,8 @@ docker-compose*.yml published image, build from source, HTTPS via Traefik
 
 ## Logs while debugging
 
-Each entry is tagged by area: `otp.scan`, `otp.email`, `otp.url`, `otp.ocr`
-and `otp.client` (errors from the pages), e.g.
+Each entry is tagged by area: `otp.scan`, `otp.email`, `otp.url`, `otp.ocr`,
+`otp.feeds` and `otp.client` (errors from the pages), e.g.
 `docker logs open-the-pantry 2>&1 | grep otp.scan`. `RECIPE_APP_LOG_LEVEL`
 is `DEBUG` for more detail, `WARNING` for less. The log file rotates at
 1 MB, with 3 old files kept.

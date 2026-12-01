@@ -35,6 +35,7 @@
   --badge-screenshot-bg: #FCEFDD; --badge-screenshot-fg: #A0631D;
   --badge-manual-bg: #EDE8DC;   --badge-manual-fg: #6B5B3A;
   --badge-email-bg: #E6EFE9;    --badge-email-fg: #2F6B4F;
+  --badge-feed-bg: #FBE8E1;     --badge-feed-fg: #A2401F;     /* 5.4:1 */
   --badge-conf-high-bg: #E3EEE0; --badge-conf-high-fg: #3D6B32;
   --badge-conf-med-bg: #FBF0D9;  --badge-conf-med-fg: #8A6410;
   --badge-conf-low-bg: #F6DEDA;  --badge-conf-low-fg: #A8443A;
@@ -91,6 +92,7 @@
     --badge-screenshot-bg: #2E2008; --badge-screenshot-fg: #E8B66A;
     --badge-manual-bg: #262218;   --badge-manual-fg: #CDBE9A;
     --badge-email-bg: #12241A;    --badge-email-fg: #7FC49D;
+    --badge-feed-bg: #2E140C;     --badge-feed-fg: #F0A585;
     --badge-conf-high-bg: #16260F; --badge-conf-high-fg: #8FCB7A;
     --badge-conf-med-bg: #2E2408;  --badge-conf-med-fg: #E0B84A;
     --badge-conf-low-bg: #300F0C;  --badge-conf-low-fg: #E88A7A;
@@ -120,6 +122,7 @@ html[data-theme="dark"] {
   --badge-screenshot-bg: #2E2008; --badge-screenshot-fg: #E8B66A;
   --badge-manual-bg: #262218;   --badge-manual-fg: #CDBE9A;
   --badge-email-bg: #12241A;    --badge-email-fg: #7FC49D;
+  --badge-feed-bg: #2E140C;     --badge-feed-fg: #F0A585;
   --badge-conf-high-bg: #16260F; --badge-conf-high-fg: #8FCB7A;
   --badge-conf-med-bg: #2E2408;  --badge-conf-med-fg: #E0B84A;
   --badge-conf-low-bg: #300F0C;  --badge-conf-low-fg: #E88A7A;
@@ -1238,6 +1241,7 @@ button.tag-node[data-filter="out"] {
 .badge-source-screenshot { background: var(--badge-screenshot-bg); color: var(--badge-screenshot-fg); }
 .badge-source-manual { background: var(--badge-manual-bg); color: var(--badge-manual-fg); }
 .badge-source-email { background: var(--badge-email-bg); color: var(--badge-email-fg); }
+.badge-source-feed { background: var(--badge-feed-bg); color: var(--badge-feed-fg); }
 .badge-source-import { background: var(--badge-manual-bg); color: var(--badge-manual-fg); }
 
 .badge-confidence-high { background: var(--badge-conf-high-bg); color: var(--badge-conf-high-fg); }
@@ -2340,3 +2344,134 @@ input.needs-check, textarea.needs-check {
   flex-shrink: 0;
 }
 .icon-star { color: var(--color-accent-text); }
+
+/* ---------------------------------------------------------------------
+   Feeds page (#feeds; feeds.js, 0256). Shown in place of the library, top
+   bar included: its own bar has the way back, Refresh and feed settings.
+--------------------------------------------------------------------- */
+.feeds-page { max-width: 50rem; margin: 0 auto; padding: 0 0 4rem; }
+.feeds-bar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  height: var(--topbar-height);
+  padding: 0 0.75rem;
+  background: var(--color-bg-raised);
+  border-bottom: 1px solid var(--color-border);
+}
+.feeds-heading {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.2rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.feeds-body { padding: 1rem 1.25rem; }
+/* Refresh turns while it runs. */
+@keyframes feeds-spin { to { transform: rotate(360deg); } }
+#feeds-refresh[aria-busy="true"] .icon { animation: feeds-spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { #feeds-refresh[aria-busy="true"] .icon { animation: none; opacity: 0.5; } }
+.feeds-progress, .feeds-loading { margin: 0 0 0.6rem; }
+.feeds-empty .btn-primary { margin-top: 0.4rem; }
+
+/* What the latest refresh did, feed by feed; open when one failed. */
+.feeds-status { margin: 0 0 0.4rem; font-size: 0.85rem; }
+.feeds-status summary { cursor: pointer; color: var(--color-ink-muted); padding: 0.25rem 0; }
+.feeds-status-list { margin: 0.3rem 0 0; padding-left: 1.2rem; }
+.feeds-status-list li { margin: 0.15rem 0; overflow-wrap: anywhere; }
+.feed-status-failed { color: var(--color-alert); }
+
+.feeds-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--color-border); margin: 0.5rem 0 0.75rem; }
+.feeds-tab {
+  background: none;
+  border: none;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+  padding: 0.6rem 0.9rem;
+  min-height: 2.75rem;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+}
+.feeds-tab[aria-selected="true"] { color: var(--color-ink); border-bottom-color: var(--color-accent); font-weight: 600; }
+.feeds-panel:focus-visible { outline-offset: 4px; }
+.feeds-tools { display: flex; justify-content: flex-end; margin-bottom: 0.25rem; }
+.feeds-none { padding: 2rem 1rem; }
+.feeds-more { display: block; margin: 1rem auto 0; }
+
+.feed-items { list-style: none; padding: 0; margin: 0; }
+.feed-item { display: flex; gap: 0.85rem; padding: 0.9rem 0; border-bottom: 1px solid var(--color-border); }
+/* Loaded from the blog itself (CSP img-src https:), lazily, no referrer;
+   removed if it doesn't load. */
+.feed-thumb {
+  flex: none;
+  width: 4.5rem;
+  height: 4.5rem;
+  object-fit: cover;
+  border-radius: var(--radius);
+  background: var(--color-border);
+}
+@media (min-width: 48rem) { .feed-thumb { width: 6rem; height: 6rem; } }
+.feed-item-main { flex: 1; min-width: 0; }
+.feed-item-title { margin: 0 0 0.2rem; font-size: 1.02rem; font-family: var(--font-display); }
+/* The title opens the preview: a button drawn as a link, at least 24px tall. */
+.feed-item-open {
+  display: inline;
+  min-height: 1.5rem;
+  padding: 0.15rem 0;
+  margin: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  color: var(--color-focus);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.feed-item.is-new .feed-item-open { font-weight: 700; }
+.badge-new { background: var(--color-accent); color: var(--color-accent-ink); vertical-align: 0.15em; }
+.feed-item-meta { margin: 0; font-size: 0.8rem; color: var(--color-ink-muted); overflow-wrap: anywhere; }
+.feed-item-summary { margin: 0.3rem 0 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+.feed-item-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.55rem; }
+.feed-item-state { font-size: 0.85rem; color: var(--color-ink-muted); }
+button.feed-item-state {
+  min-height: 2rem;
+  padding: 0.3rem 0;
+  background: none;
+  border: none;
+  font-family: var(--font-body);
+  color: var(--color-focus);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.feed-item-error { margin: 0.45rem 0 0; font-size: 0.85rem; color: var(--color-alert); overflow-wrap: anywhere; }
+.feed-item-error a, .feed-original { color: var(--color-focus); white-space: nowrap; }
+
+/* The preview, in the recipe dialog: Add recipe in the top-right corner,
+   kept off the close button as Share is. */
+.feed-preview-action { margin-right: 0.85rem; }
+.feed-preview-error { color: var(--color-alert); margin: 0.6rem 0 0; }
+.feed-preview-error:empty { display: none; }
+.feed-preview-note { margin: 0.6rem 0 0; }
+.feed-preview .recipe-meta { margin-top: 0.6rem; }
+
+/* Feed settings. */
+.feed-add-form { margin-top: 0.75rem; }
+.feed-add-form label { display: block; font-weight: 600; margin-bottom: 0.3rem; }
+.feed-add-row { display: flex; gap: 0.5rem; }
+.feed-add-row input { flex: 1; min-width: 0; padding: 0.5rem 0.75rem; border-radius: var(--radius); font-size: 1rem; }
+.feed-settings-list { list-style: none; padding: 0; margin: 0.75rem 0 0; }
+.feed-setting { padding: 0.75rem 0; border-top: 1px solid var(--color-border); }
+.feed-setting-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.feed-name-input { flex: 1 1 10rem; min-width: 0; padding: 0.45rem 0.6rem; border-radius: var(--radius); font-size: 0.95rem; }
+.feed-setting-url { margin: 0.3rem 0 0; overflow-wrap: anywhere; }
+.feed-setting-status { margin: 0.15rem 0 0; }

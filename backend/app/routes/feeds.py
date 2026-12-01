@@ -1,0 +1,302 @@
+"""The Feeds page (0256; specs/rss-feeds-spec.md): feeds added, renamed,
+removed and refreshed; their items listed, marked seen, dismissed and
+restored, previewed through the URL import, and added as recipes to review.
+Fetching, parsing and retention are in app/feeds.py."""
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, update
+from sqlalchemy.orm import Session
+
+from .. import duplicates, feeds, models, schemas
+from ..database import get_db, SessionLocal, TMP_DIR
+from ..ingestion.email_processing import _build_result
+from ..ingestion.url_ingest import UrlValidationError, ingest_url, log_url, require_complete
+from ..logging_setup import get_logger
+from .common import _discard_temp_file, _download_and_save_showcase_image, _iso_utc, _run_heavy, save_unreviewed_recipe
+
+log = get_logger("feeds")
+router = APIRouter()
+
+ITEM_NOT_FOUND = "This item is no longer in your feeds."
+FEED_NOT_FOUND = "This feed is no longer in your list."
+FEED_TAB = ("new", "seen", "added")
+
+
+def _feed_out(f: models.Feed) -> dict:
+    return {"id": f.id, "name": f.name, "url": f.url, "status": f.last_status, "error": f.last_error,
+            "new": f.last_new or 0, "trimmed": bool(f.trimmed), "refreshed_at": _iso_utc(f.last_refreshed_at)}
+
+
+@router.get("/api/feeds")
+def list_feeds(db: Session = Depends(get_db)):
+    rows = db.query(models.Feed).order_by(func.lower(models.Feed.name), models.Feed.id).all()
+    return {"feeds": [_feed_out(f) for f in rows], "max": feeds.MAX_FEEDS}
+
+
+@router.post("/api/feeds")
+def add_feed(payload: schemas.FeedCreate):
+    """A site's or a feed's address (the feed is found from the site's page),
+    with the items it has now."""
+    try:
+        feed = feeds.add_feed(payload.url.strip(), payload.name)
+    except (feeds.FeedError, UrlValidationError) as e:
+        log.info("Feeds: %s not added: %s", log_url(payload.url), e)
+        raise HTTPException(status_code=400, detail=str(e))
+    return _feed_out(feed)
+
+
+@router.patch("/api/feeds/{feed_id}")
+def rename_feed(feed_id: schemas.DbId, payload: schemas.FeedRename, db: Session = Depends(get_db)):
+    """Only the name changes."""
+    feed = db.get(models.Feed, feed_id)
+    if feed is None:
+        raise HTTPException(status_code=404, detail=FEED_NOT_FOUND)
+    name = feeds.clean_text(payload.name, feeds.NAME_CHARS)
+    if not name:
+        raise HTTPException(status_code=400, detail="A feed needs a name.")
+    feed.name = name
+    db.commit()
+    return _feed_out(feed)
+
+
+@router.delete("/api/feeds/{feed_id}")
+def remove_feed(feed_id: schemas.DbId, db: Session = Depends(get_db)):
+    """The feed and its items (the database cascades); recipes added from it
+    stay."""
+    feed = db.get(models.Feed, feed_id)
+    if feed is None:
+        raise HTTPException(status_code=404, detail=FEED_NOT_FOUND)
+    db.delete(feed)
+    db.commit()
+    log.info("Feeds: removed %s", log_url(feed.url))
+    return {"ok": True}
+
+
+@router.post("/api/feeds/refresh")
+def refresh_feeds():
+    """Page open and Refresh: every feed, within feeds.MAX_FEED_REFRESH_SECONDS.
+    A second request while one runs is told so and fetches nothing."""
+    result = feeds.refresh()
+    if result["status"] == "already_refreshing":
+        return {"status": "already_refreshing", "message": "Your feeds are already being refreshed.", "feeds": []}
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Items
+# ---------------------------------------------------------------------------
+def _library_index(db: Session) -> duplicates.Index:
+    """Recipes in the library and in Recently deleted, by link and title."""
+    return duplicates.Index(db, include_deleted=True)
+
+
+def _match_out(found: dict | None) -> dict | None:
+    return {"id": found["id"], "title": found["title"], "deleted": bool(found.get("deleted"))} if found else None
+
+
+def _recipes_by_id(db: Session, ids) -> dict:
+    ids = [i for i in ids if i is not None]
+    if not ids:
+        return {}
+    rows = (db.query(models.Recipe.id, models.Recipe.title, models.Recipe.deleted_at)
+            .execution_options(include_deleted=True).filter(models.Recipe.id.in_(ids)))
+    return {rid: {"id": rid, "title": title, "deleted": deleted is not None} for rid, title, deleted in rows}
+
+
+def _item_out(item: models.FeedItem, feed_name: str, recipes: dict, index: duplicates.Index | None) -> dict:
+    recipe = recipes.get(item.recipe_id) if item.state == "added" else None
+    in_library = None
+    if item.state != "added" and index is not None:
+        in_library = _match_out(index.match([item.link], [item.title]))
+    return {"id": item.id, "feed_id": item.feed_id, "feed_name": feed_name, "title": item.title,
+            "summary": item.summary, "link": item.link, "thumbnail_url": item.thumbnail_url,
+            "date": _iso_utc(item.effective_at), "state": item.state, "recipe": recipe, "in_library": in_library}
+
+
+@router.get("/api/feed-items")
+def list_items(tab: str = Query("feed", pattern="^(feed|dismissed)$"), offset: int = Query(0, ge=0, le=1_000_000),
+               db: Session = Depends(get_db)):
+    """One tab, newest first by the item's date, feeds.PAGE_SIZE at a time
+    ("Show more"). Feed: new, seen and added items; Dismissed: the rest."""
+    states = FEED_TAB if tab == "feed" else ("dismissed",)
+    base = db.query(models.FeedItem, models.Feed.name).join(models.Feed, models.Feed.id == models.FeedItem.feed_id) \
+        .filter(models.FeedItem.state.in_(states))
+    total = base.count()
+    rows = base.order_by(models.FeedItem.effective_at.desc(), models.FeedItem.id.desc()) \
+        .offset(offset).limit(feeds.PAGE_SIZE).all()
+    recipes = _recipes_by_id(db, [i.recipe_id for i, _ in rows if i.state == "added"])
+    index = _library_index(db) if any(i.state != "added" for i, _ in rows) else None
+    counts = dict(db.query(models.FeedItem.state, func.count()).group_by(models.FeedItem.state).all())
+    # The newest item stored now, for Mark all seen: what a later refresh
+    # adds has a higher id (never reused), and stays new.
+    max_id = db.query(func.max(models.FeedItem.id)).scalar() or 0
+    return {"items": [_item_out(i, name, recipes, index) for i, name in rows], "total": total, "offset": offset,
+            "has_more": offset + len(rows) < total, "dismissed": counts.get("dismissed", 0),
+            "new": counts.get("new", 0), "feeds": db.query(models.Feed).count(), "max_id": max_id}
+
+
+@router.post("/api/feed-items/mark-seen")
+def mark_all_seen(payload: schemas.FeedMarkSeen, db: Session = Depends(get_db)):
+    """New items in the Feed tab, all of them up to the newest stored when
+    the page read the list (its max_id), shown yet or not ("Show more");
+    never dismissed or added ones, nor any a refresh added since."""
+    result = db.execute(update(models.FeedItem)
+                        .where(models.FeedItem.state == "new", models.FeedItem.id <= payload.up_to_id)
+                        .values(state="seen"))
+    db.commit()
+    return {"count": result.rowcount or 0}
+
+
+def _move(db: Session, item_id: int, from_states: tuple, to_state: str, refusal: str) -> dict:
+    result = db.execute(update(models.FeedItem)
+                        .where(models.FeedItem.id == item_id, models.FeedItem.state.in_(from_states))
+                        .values(state=to_state))
+    db.commit()
+    if not result.rowcount:
+        item = db.get(models.FeedItem, item_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)
+        if item.state != to_state:
+            raise HTTPException(status_code=409, detail=refusal)
+    return {"id": item_id, "state": to_state}
+
+
+@router.post("/api/feed-items/{item_id}/dismiss")
+def dismiss_item(item_id: schemas.DbId, db: Session = Depends(get_db)):
+    return _move(db, item_id, ("new", "seen"), "dismissed", "An added item stays in the Feed tab.")
+
+
+@router.post("/api/feed-items/{item_id}/restore")
+def restore_item(item_id: schemas.DbId, db: Session = Depends(get_db)):
+    return _move(db, item_id, ("dismissed",), "seen", "Only a dismissed item can be restored.")
+
+
+def _draft(link: str):
+    """The recipe on an item's page, through the URL import, waiting for a
+    heavy-job slot like an import from an email. Raises UrlValidationError
+    (with the reason) when the page has no complete recipe."""
+    return require_complete(_run_heavy(ingest_url, link))
+
+
+def _load_item(item_id: int):
+    """(item, feed name) as plain values, the session closed: nothing is held
+    open during a page fetch."""
+    db = SessionLocal()
+    try:
+        row = db.query(models.FeedItem, models.Feed.name).join(models.Feed, models.Feed.id == models.FeedItem.feed_id) \
+            .filter(models.FeedItem.id == item_id).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)
+        item, name = row
+        db.expunge(item)
+        return item, name
+    finally:
+        db.close()
+
+
+def _failure(e: Exception) -> HTTPException:
+    """The reason a page gave no recipe (no recipe, a refusal, the network),
+    or a plain sentence for anything unexpected; logged where it's caught."""
+    if isinstance(e, UrlValidationError):
+        return HTTPException(status_code=422, detail=str(e))
+    return HTTPException(status_code=422, detail="This recipe couldn't be read. Open the original to see it.")
+
+
+@router.post("/api/feed-items/{item_id}/preview")
+def preview_item(item_id: schemas.DbId):
+    """The item's page through the URL import, for the recipe dialog. Marks
+    a new item seen. The draft is kept for this item (feeds.preview_cache),
+    for Add; the feed's own HTML is never shown."""
+    item, _ = _load_item(item_id)
+    if not item.link:
+        raise HTTPException(status_code=422, detail="This item has no link to open.")
+    with SessionLocal() as db:
+        db.execute(update(models.FeedItem).where(models.FeedItem.id == item_id, models.FeedItem.state == "new")
+                   .values(state="seen"))
+        db.commit()
+    draft = feeds.preview_cache.get(item.id, item.link)
+    if draft is None:
+        try:
+            draft = _draft(item.link)
+        except Exception as e:
+            log.info("Feeds: item %s (%s): %s", item.id, log_url(item.link), e,
+                     exc_info=not isinstance(e, UrlValidationError))
+            raise _failure(e)
+        feeds.preview_cache.put(item.id, item.link, draft)
+    with SessionLocal() as db:
+        current = db.get(models.FeedItem, item_id)
+        state = current.state if current else item.state
+        recipe = _recipes_by_id(db, [current.recipe_id]).get(current.recipe_id) if current and state == "added" else None
+        in_library = None if recipe else _match_out(
+            _library_index(db).match([item.link, draft.final_url], [item.title, draft.title]))
+    return {"item_id": item.id, "title": draft.title, "servings": draft.servings, "prep_time": draft.prep_time,
+            "cook_time": draft.cook_time, "total_time": draft.total_time, "ingredients": list(draft.ingredients or []),
+            "steps": list(draft.steps or []), "source_url": draft.final_url or item.link, "state": state,
+            "recipe": recipe, "in_library": in_library}
+
+
+def _in_library_message(found: dict) -> str:
+    return "Already in your library, in Recently deleted." if found.get("deleted") else "Already in your library."
+
+
+@router.post("/api/feed-items/{item_id}/add")
+def add_item(item_id: schemas.DbId):
+    """The item's recipe saved to review (needs_review), once: a per-item lock
+    covers checking the item and the library, and saving, so a second Add
+    from anywhere waits, then answers "Already added". In order: the draft
+    (the preview's, or the page fetched again); nothing saved if the
+    library has it (Recently deleted included); saved through the email
+    import's save, source "feed", from the page's address after redirects;
+    the item set to added in the same transaction. Any failure leaves the
+    item as it was."""
+    with feeds.item_lock(item_id):
+        item, feed_name = _load_item(item_id)
+        with SessionLocal() as db:
+            if item.state == "added" and item.recipe_id is not None:
+                recipe = _recipes_by_id(db, [item.recipe_id]).get(item.recipe_id)
+                if recipe:
+                    return {"result": "already_added", "recipe": recipe, "message": "Already added."}
+            found = _library_index(db).match([item.link], [item.title])
+        if found:
+            return {"result": "in_library", "recipe": _match_out(found), "message": _in_library_message(found)}
+        if not item.link:
+            raise HTTPException(status_code=422, detail="This item has no link to open.")
+        draft = feeds.preview_cache.get(item.id, item.link)
+        if draft is None:
+            try:
+                draft = _draft(item.link)
+            except Exception as e:
+                log.info("Feeds: item %s (%s): %s", item.id, log_url(item.link), e,
+                         exc_info=not isinstance(e, UrlValidationError))
+                raise _failure(e)
+        source_url = (draft.final_url or item.link)[:feeds.MAX_URL_CHARS]
+        # Read again: the fetch can take a while, and another item may have
+        # saved the same page meanwhile.
+        with SessionLocal() as db:
+            found = _library_index(db).match([item.link, source_url], [item.title, draft.title])
+        if found:
+            return {"result": "in_library", "recipe": _match_out(found), "message": _in_library_message(found)}
+        detail = f"from the feed {feed_name}"
+        image_path = None
+        try:
+            if draft.image_url:
+                image_path = _download_and_save_showcase_image(draft.image_url, TMP_DIR, f"url-img-{uuid.uuid4().hex}")
+            result = _build_result(draft.title, draft.ingredients, draft.steps, draft.raw_text, image_path=image_path,
+                                   source_detail=detail, source_url=source_url, servings=draft.servings,
+                                   times={k: getattr(draft, k, None) for k in ("prep_time", "cook_time", "total_time")})
+            with SessionLocal() as save_db:
+                recipe_id = save_unreviewed_recipe(
+                    save_db, result, "feed",
+                    before_commit=lambda recipe: save_db.execute(
+                        update(models.FeedItem).where(models.FeedItem.id == item.id)
+                        .values(state="added", recipe_id=recipe.id)))
+        except Exception:
+            # A failed save puts a promoted photo back in tmp/: gone from there too.
+            _discard_temp_file(image_path)
+            log.exception("Feeds: item %s (%s) not saved", item.id, log_url(item.link))
+            raise HTTPException(status_code=422, detail="This recipe couldn't be saved. Try again.")
+        feeds.preview_cache.drop(item.id)
+        log.info("Feeds: saved recipe %s (%r), %s", recipe_id, result["title"], detail)
+        return {"result": "added", "recipe": {"id": recipe_id, "title": result["title"], "deleted": False},
+                "message": f"Added to your recipes, {detail}."}

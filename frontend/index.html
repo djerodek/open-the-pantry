@@ -50,6 +50,13 @@
     <button type="submit" aria-label="Search"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13z"/><path d="M15.5 15.5L20 20"/></svg></button>
   </form>
 
+  <!-- The Feeds page (feeds.js): a labelled link from 48rem, like What to
+       eat?; on a phone it moves into the ⋮ menu (reference.js). -->
+  <a id="feeds-link" class="sidebar-toggle topbar-link" href="#feeds" aria-label="Feeds">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="18" r="2" fill="currentColor"/><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <span class="topbar-link-label">Feeds</span>
+  </a>
+
   <button
     id="settings-toggle"
     class="sidebar-toggle"
@@ -117,6 +124,25 @@
     </div>
   </main>
 </div>
+
+<!-- The Feeds page (#feeds; feeds.js): recipe blogs' new posts, to add one
+     tap at a time. Shown in place of the library, top bar included: the
+     page's main landmark while the library's is hidden. -->
+<main id="feeds-page" class="feeds-page" aria-labelledby="feeds-heading" hidden>
+  <div class="feeds-bar">
+    <button type="button" id="feeds-back" class="sidebar-toggle" aria-label="Back to your recipes">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <h1 id="feeds-heading" class="feeds-heading" tabindex="-1">Feeds</h1>
+    <button type="button" id="feeds-refresh" class="sidebar-toggle" aria-label="Refresh">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button type="button" id="feeds-settings" class="sidebar-toggle" aria-label="Feed settings" aria-haspopup="dialog" aria-controls="feed-settings-overlay">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    </button>
+  </div>
+  <div id="feeds-body" class="feeds-body"><!-- populated by feeds.js --></div>
+</main>
 
 <div id="batch-bar" class="batch-bar" role="region" aria-label="Selected recipes" hidden>
   <span id="batch-count">0 selected</span>
@@ -298,6 +324,29 @@
     <h2 id="email-sheet-heading">Email PDF</h2>
     <p id="email-sheet-title" class="share-sheet-title"></p>
     <div id="email-sheet-body"><!-- populated by app.js --></div>
+  </div>
+</div>
+
+<!-- Feeds -> feed settings: add, rename and remove feeds (feeds.js). -->
+<div class="modal-overlay" id="feed-settings-overlay" hidden>
+  <div
+    class="modal modal-sheet"
+    id="feed-settings-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="feed-settings-heading">
+    <button class="modal-close" id="feed-settings-close" type="button" aria-label="Close dialog">&times;</button>
+    <h2 id="feed-settings-heading">Your feeds</h2>
+    <form id="feed-add-form" class="feed-add-form" novalidate>
+      <label for="feed-add-url">Add a feed</label>
+      <div class="feed-add-row">
+        <input type="url" id="feed-add-url" inputmode="url" autocomplete="off" placeholder="https://" aria-describedby="feed-add-hint">
+        <button type="submit" id="feed-add-submit" class="btn-primary">Add</button>
+      </div>
+      <p class="field-hint" id="feed-add-hint">A blog's address is enough: its feed is found for you.</p>
+      <p class="field-hint" id="feed-add-status" role="status"></p>
+    </form>
+    <ul id="feed-settings-list" class="feed-settings-list"><!-- populated by feeds.js --></ul>
   </div>
 </div>
 
@@ -533,6 +582,8 @@
           <p>The backup doesn't include the email encryption key. If you use email ingest,
           copy <code>encryption.key</code> from the old folder too, or set up encryption
           again and re-enter the password.</p>
+          <p>A backup has your feeds and the feed items you dismissed. The other feed items
+          come back on the first refresh after a restore.</p>
         </details>
       </div>
     </section>

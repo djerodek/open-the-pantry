@@ -266,7 +266,7 @@ def test_main_app_link_to_the_picker_follows_the_server():
     js = app_source()
     link = js[js.index("function renderPickerLink("):js.index("async function refreshPickerLink(")]
     assert "st && st.enabled ? pickerAddress(st) : null" in link and "link.remove()" in link
-    assert '$("#settings-toggle").before(link)' in link and '"aria-label": tx("What to eat?")' in link
+    assert '$("#feeds-link").before(link)' in link and '"aria-label": tx("What to eat?")' in link
     refresh = js[js.index("async function refreshPickerLink("):js.index("function renderPickerSettings(")]
     assert "renderPickerLink(null)" in refresh
     assert "refreshPickerLink();" in js[js.index("(async function init() {"):]

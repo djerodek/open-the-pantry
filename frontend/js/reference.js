@@ -9,8 +9,11 @@
 // The top bar (owner, 2026-11-23, "Option B"): from 48rem, a labelled
 // "Quick reference" button beside What to eat?. On a phone, a button each
 // left the search box 88 px wide at 320 px and crushed the search button,
-// so there What to eat? moves into this menu, under a ⋮ button; with What
-// to eat? off, the button shows the book and holds only the charts.
+// so there What to eat? moves into this menu, under a ⋮ button. Feeds
+// (0256) is treated the same: its own labelled link from 48rem, an item
+// under What to eat? in the ⋮ menu on a phone. So on a phone the ⋮ menu
+// always has something in it and is always shown; the charts are in it
+// only while Quick reference is on.
 //
 // Nothing here runs when the module loads: app.js imports this file, and
 // its own constants (tx among them) aren't ready until initQuickReference().
@@ -24,10 +27,10 @@ const LB_KG = 0.45359237;
 const OZ_G = 28.349523125;
 
 // Fixed markup: an open book, and three dots.
-const BOOK_ICON = '<svg class="icon icon-book" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+const BOOK_ICON_SVG = '<svg class="icon icon-book" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
   '<path d="M12 6.6C10.2 5.2 7.8 4.6 4 4.6v13.2c3.8 0 6.2.6 8 2 1.8-1.4 4.2-2 8-2V4.6c-3.8 0-6.2.6-8 2zM12 6.6v13.2" ' +
   'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
-const MORE_ICON = '<svg class="icon icon-more" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+const MORE_ICON_SVG = '<svg class="icon icon-more" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
   '<circle cx="12" cy="5.5" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/>' +
   '<circle cx="12" cy="18.5" r="1.8" fill="currentColor"/></svg>';
 
@@ -479,20 +482,25 @@ let closeTopbarMenu = () => {};
 function buildTopbar() {
   const toggle = el("button", {
     id: "topbar-ref-toggle", class: "sidebar-toggle topbar-link", type: "button", "aria-haspopup": "true",
-    "aria-expanded": "false", "aria-controls": "topbar-ref-menu", trustedStaticHtml: BOOK_ICON + MORE_ICON,
+    "aria-expanded": "false", "aria-controls": "topbar-ref-menu", trustedStaticHtml: BOOK_ICON_SVG + MORE_ICON_SVG,
   }, [el("span", { class: "topbar-link-label", text: tx("Quick reference") })]);
   const menu = el("div", { class: "share-menu topbar-ref-menu", id: "topbar-ref-menu", hidden: "" }, [
     el("a", { class: "menu-picker", id: "topbar-menu-picker", hidden: "" }, [
       el("span", { text: tx("What to eat?") }),
       el("span", { class: "menu-sub", text: tx("Picks a random recipe") }),
     ]),
+    el("a", { class: "menu-feeds", id: "topbar-menu-feeds", href: "#feeds", hidden: "",
+      onclick: () => closeTopbarMenu() }, [
+      el("span", { text: tx("Feeds") }),
+      el("span", { class: "menu-sub", text: tx("New posts from recipe blogs") }),
+    ]),
     el("div", { class: "menu-head", id: "topbar-menu-head", hidden: "", text: tx("Quick reference") }),
   ]);
   const wrap = el("div", { class: "share-menu-wrap topbar-ref", id: "topbar-ref" }, [toggle, menu]);
   closeTopbarMenu = menuControls(toggle, menu);
   // Before What to eat? if it's already there, so the order is the same
-  // whichever arrives first; settings.js adds that link before Settings.
-  ($("#picker-link") || $("#settings-toggle")).before(wrap);
+  // whichever arrives first; settings.js adds that link before Feeds.
+  ($("#picker-link") || $("#feeds-link")).before(wrap);
 }
 
 const wide = window.matchMedia("(min-width: 48rem)");
@@ -502,23 +510,29 @@ function layoutTopbar() {
   if (!wrap) return;
   const on = quickReferenceOn();
   const picker = $("#picker-link");
-  const merged = on && !!picker && !wide.matches;
-  wrap.hidden = !on;
-  if (!on) closeTopbarMenu();
+  const feeds = $("#feeds-link");
+  // On a phone, the ⋮ menu: What to eat? (while it runs), Feeds, then the
+  // charts (while on). From 48rem, each its own labelled link or button.
+  const merged = !wide.matches;
+  wrap.hidden = !merged && !on;
+  if (wrap.hidden) closeTopbarMenu();
   if (picker) picker.hidden = merged;
+  if (feeds) feeds.hidden = merged;
   const item = $("#topbar-menu-picker");
-  item.hidden = !merged;
-  $("#topbar-menu-head").hidden = !merged;
+  item.hidden = !merged || !picker;
   if (picker) item.href = picker.href; else item.removeAttribute("href");
+  $("#topbar-menu-feeds").hidden = !merged;
+  $("#topbar-menu-head").hidden = !(merged && on);
+  $$("#topbar-ref-menu button[data-chart]").forEach((b) => { b.hidden = !on; });
   wrap.classList.toggle("is-merged", merged);
-  $("#topbar-ref-toggle").setAttribute("aria-label", merged ? tx("What to eat? and quick reference") : tx("Quick reference"));
+  $("#topbar-ref-toggle").setAttribute("aria-label", merged ? tx("More options") : tx("Quick reference"));
 }
 
 /** The recipe view's button (beside Keep screen on). */
 export function recipeReferenceMenu() {
   const toggle = el("button", {
     class: "btn-secondary ref-toggle", type: "button", "aria-haspopup": "true", "aria-expanded": "false",
-    trustedStaticHtml: BOOK_ICON,
+    trustedStaticHtml: BOOK_ICON_SVG,
   }, [el("span", { text: tx("Quick reference") })]);
   const menu = el("div", { class: "share-menu ref-menu", hidden: "" });
   const wrap = el("div", { class: "share-menu-wrap ref-wrap", hidden: quickReferenceOn() ? null : "" }, [toggle, menu]);

@@ -133,10 +133,11 @@ courriel et HTTPS.
   l'application installée (il faut HTTPS); sur iPhone, un raccourci qui
   reçoit des URL depuis la feuille de partage, les encode et ouvre
   `http://<serveur>:8090/?share_url=<encodé>`.
-- **Par courriel** : voir plus bas.
+- **Par courriel**, et **depuis les fils de blogues de recettes** : voir plus
+  bas.
 
 Une recette seule ouvre un écran de vérification à côté du texte lu; les
-lots, courriels et importations sont enregistrés *À vérifier*. Les recettes
+lots, courriels, fils et importations sont enregistrés *À vérifier*. Les recettes
 incomplètes (sans étapes, ou sans ingrédients) sont refusées avec une autre
 façon de faire, et un lien ou un titre déjà dans votre bibliothèque est
 signalé. Les recettes en français sont lues comme celles en anglais.
@@ -168,6 +169,24 @@ n'ont pas pu être envoyés attendent la prochaine.
 - **Utilisez une adresse réservée** avec un mot de passe d'application.
   L'application le garde chiffré; **Configurer le chiffrement** dans les
   Paramètres crée la clé.
+
+### Fils
+
+**Fils** dans la barre du haut (dans le menu ⋮ sur un téléphone), ou
+**Parcourir les fils** dans le menu + : les fils RSS et Atom de blogues de
+recettes, actualisés à l'ouverture de la page et avec Actualiser, jamais en
+arrière-plan. L'adresse d'un blogue suffit : son fil est trouvé à partir de
+la page. Jusqu'à 50 fils, chacun gardant ses 50 éléments les plus récents
+des 30 derniers jours.
+- Un titre ouvre la recette lue dans l'article, sans rien enregistrer;
+  **Ajouter** l'enregistre *À vérifier*, avec l'adresse de l'article. Un
+  article déjà dans votre bibliothèque (Récemment supprimées comprises)
+  affiche **Dans la bibliothèque**.
+- **Écarter** passe un élément dans l'onglet Écartés; **Tout marquer comme
+  vu** retire les marques *Nouveau*.
+- Les vignettes viennent directement de chaque blogue, qui voit alors
+  l'adresse de votre appareil; avec la liste des recettes en titres,
+  aucune n'est chargée.
 
 ### Trouver et utiliser les recettes
 
@@ -236,6 +255,9 @@ Paramètres → Sauvegarde, restauration et importation :
   ([liste complète](SECURITY.fr.md)), puisque n'importe qui sur
   votre réseau peut en télécharger une. Elles ne sont pas chiffrées :
   gardez-les là où vous seul pouvez les lire.
+- **Les fils** sont dans une sauvegarde avec les éléments que vous avez
+  écartés; les autres éléments reviennent à la première actualisation après
+  une restauration.
 - **Restaurer ou importer** : une sauvegarde complète remplace la
   bibliothèque (mot de passe des paramètres; une copie de sécurité est
   d'abord écrite; ce serveur garde ses propres réglages HTTPS, d'horaire et
@@ -290,6 +312,9 @@ courriel, la restauration d'une sauvegarde et l'horaire des sauvegardes.
 - **La réception par courriel** demande un certificat reconnu par le
   système, et elle est lente sur une boîte qui a des centaines de messages
   non lus.
+- **Les fils ne sont lus qu'à l'ouverture de la page** : un article publié
+  puis retiré entre deux visites n'est jamais vu. Un fil sans guid qui
+  change la forme de ses liens fait revenir ces articles comme nouveaux.
 
 ## Journal
 
