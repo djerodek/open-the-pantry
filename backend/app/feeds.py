@@ -578,7 +578,8 @@ def _refresh_locked(now: datetime | None) -> dict:
 
     def record(outcome: Outcome):
         # Stored as each feed finishes, on this thread: one session, and
-        # SQLite's writes one at a time anyway.
+        # SQLite's writes one at a time anyway. The fetch threads never touch
+        # db; keep every write here, or give each thread its own session.
         try:
             added[outcome.feed_id] = _save_outcome(db, outcome, now)
         except Exception:

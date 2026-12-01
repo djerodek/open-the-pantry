@@ -550,6 +550,13 @@ def test_fifty_cap_with_ties_and_its_note(client, web):
         assert feeds.purge(db, now_utc()) == {fid}
         db.commit()
     assert not [i for i in items(client)["items"] if i["title"].startswith("Old")]
+    # A refresh that learns nothing of the feed's length (304, failed)
+    # keeps its note as it was (Mistral review of 0256).
+    web.pages[url] = lambda h: (304, {}, b"")
+    assert refresh(client)["feeds"][0]["trimmed"] is True
+    web.page(url, status=500)
+    result = refresh(client)["feeds"][0]
+    assert result["status"] == "failed" and result["trimmed"] is True
 
 
 def test_effective_date_never_moves(client, web):

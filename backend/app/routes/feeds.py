@@ -37,7 +37,9 @@ def list_feeds(db: Session = Depends(get_db)):
 @router.post("/api/feeds")
 def add_feed(payload: schemas.FeedCreate):
     """A site's or a feed's address (the feed is found from the site's page),
-    with the items it has now."""
+    with the items it has now. Not behind the heavy-job slots, like a
+    refresh: fetching only (at most two 30-second downloads), no OCR or PDF
+    work."""
     try:
         feed = feeds.add_feed(payload.url.strip(), payload.name)
     except (feeds.FeedError, UrlValidationError) as e:
