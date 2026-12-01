@@ -51,8 +51,9 @@ backend/tests/      server tests; corpus/: import corpus cases
 backend/tests_browser/  page tests (Playwright)
 frontend/           the app: index.html, js/app.js (a JavaScript module, no build step),
                     js/settings.js (the Settings panels), js/add_recipe.js (the Add dialog),
-                    js/feeds.js (the Feeds page, #feeds), js/i18n.js, css/;
-                    js/amounts.js + js/weights.js: scaling, Weights, Volumes (also used by What to eat?);
+                    js/feeds.js (the Feeds page, #feeds), js/icons.js (line icons), js/i18n.js, css/;
+                    js/amounts.js + js/weights.js: scaling, Weights, Volumes;
+                    js/share.js: the Share menu (these three also used by What to eat?);
                     js/reference.js + js/reference-data.json: the Quick reference charts (content
                     and sources in the JSON, checked by backend/tests/test_reference_charts.py)
 frontend-picker/    the What to eat? page (port 8091)

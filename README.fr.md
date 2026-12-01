@@ -182,8 +182,6 @@ des 30 derniers jours.
   **Ajouter** l'enregistre *À vérifier*, avec l'adresse de l'article. Un
   article déjà dans votre bibliothèque (Récemment supprimées comprises)
   affiche **Dans la bibliothèque**.
-- **Écarter** passe un élément dans l'onglet Écartés; **Tout marquer comme
-  vu** retire les marques *Nouveau*.
 - Les vignettes viennent directement de chaque blogue, qui voit alors
   l'adresse de votre appareil; avec la liste des recettes en titres,
   aucune n'est chargée.

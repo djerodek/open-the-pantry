@@ -104,8 +104,8 @@ several user accounts.
   the PDF from the Share menu.
 - **What to eat?** (optional, port 8091): a read-only page that picks a
   random recipe from your choices, with the same scaling, units and Share
-  menu (but Email PDF). It has
-  no login, so anyone who can reach the port can read your recipes.
+  menu (without Email PDF). It has no login, so anyone who can reach the
+  port can read your recipes.
 - **HTTPS on your LAN** (optional): a real Let's Encrypt certificate, set
   up from Settings for cPanel-managed domains.
 - **Backups**: full backups (credentials left out) on demand or daily, to

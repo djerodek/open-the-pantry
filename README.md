@@ -152,8 +152,6 @@ items from the last 30 days.
 - A title opens the recipe read from the post, without saving anything;
   **Add** saves it as *To review*, with the post's own address. A post
   already in your library (Recently deleted included) shows **In library**.
-- **Dismiss** moves an item to the Dismissed tab; **Mark all seen** clears
-  the *New* marks.
 - Thumbnails load straight from each blog, which then sees your device's
   address; with the recipe list set to Titles, none are loaded.
 

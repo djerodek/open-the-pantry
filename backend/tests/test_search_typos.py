@@ -105,7 +105,8 @@ def test_leave_words_out(client, library):
              _recipe(client, "Brambish new york tart", ingredients=["brambish crust"])]
     try:
         found, _ = _search(client, "brambish -berries")
-        assert "Brambish berry fool" not in _titles(found) and "Brambish tart" in _titles(found)
+        assert "Brambish berry fool" not in _titles(found)
+        assert "Brambish tart" in _titles(found)
         found, _ = _search(client, "brambish -news")
         assert "Brambish new york tart" in _titles(found)
     finally:

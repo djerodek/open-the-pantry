@@ -15,12 +15,12 @@ review; they were moved into these files with their history in git.)
 
 | Feature | Files |
 |---|---|
-| Recipes: create, edit, delete, list, sort, API limits | `test_api_core.py`, `test_pace_filter.py`, `test_servings.py`, `test_showcase_image.py`, `test_recently_deleted.py` |
+| Recipes: create, edit, delete, list, sort, API limits | `test_api_core.py`, `test_pace_filter.py`, `test_exclusion_filters.py`, `test_seasons.py`, `test_servings.py`, `test_showcase_image.py`, `test_recently_deleted.py` |
 | Merge and duplicate a recipe | `test_merge.py`, `test_duplicate_recipe.py` |
 | The database (indexes, busy as 503, older databases) | `test_database.py` |
 | Search | `test_search_and_parsing.py`, `test_search_typos.py` |
 | Import from a link | `test_url_import.py` (what's read, the download budget, URLs in the log), `test_url_errors.py`, `test_incomplete_sources.py`, `test_chrome_version.py` |
-| Import from a PDF or photo | `test_pdf_ingest.py`, `test_component_recipes.py`, `test_deskew.py`, `test_import_layouts.py`, `test_incomplete_sources.py` |
+| Import from a document or photo | `test_pdf_ingest.py`, `test_document_import.py`, `test_component_recipes.py`, `test_deskew.py`, `test_import_layouts.py`, `test_incomplete_sources.py` |
 | Ingredients (parsing, scaling, units) | `test_ingredient_parser.py`, `test_ui_consistency.py` (scaling), `test_weights.py`, `test_volumes.py` |
 | Recipe language, French | `test_language.py`, `test_french.py`, `test_i18n_catalog.py` |
 | Tags and the tagger | `test_tagger.py`, `test_auto_tag.py`, `test_tag_groups.py`, `test_batch_tags.py` |
@@ -28,7 +28,8 @@ review; they were moved into these files with their history in git.)
 | Import corpus | `test_corpus.py` |
 | Already in your library? | `test_duplicates.py`, `test_library_check.py` |
 | Review queue (To review) | `test_review_queue.py` |
-| Email ingest | `test_email_ingest.py`, `test_email_real_world.py` |
+| Email ingest | `test_email_ingest.py`, `test_email_real_world.py`, `test_email_documents.py` |
+| Feeds | `test_feeds.py` |
 | Share and export (PDF, HTML, JSON, Email PDF) | `test_export.py` |
 | Backup | `test_backup.py`, `test_backup_settings.py`, `test_scheduled_backup.py`, `test_interchange.py` (schema.org, Paprika) |
 | Restore | `test_restore.py` |
@@ -38,13 +39,14 @@ review; they were moved into these files with their history in git.)
 | Logs | `test_logs.py` |
 | Startup and background jobs | `test_startup.py` |
 | What to eat? | `test_picker.py`, `test_picker_amounts.py` |
+| Quick reference charts | `test_reference_charts.py` |
 | Things kept in two places | `test_ui_consistency.py`, `test_i18n_catalog.py` |
 | Page behaviour without a browser | `test_frontend_source.py` |
 | CI and the Docker image | `test_ci_and_image.py` |
 | Times and dates | `test_time_utils.py` |
 
 The pages themselves: `tests_browser/test_pages.py` (each test names the
-patch whose bug it would have caught) and `test_accessibility.py`.
+patch whose bug it would have caught), `test_feeds.py` and `test_accessibility.py`.
 
 ## Import corpus
 
