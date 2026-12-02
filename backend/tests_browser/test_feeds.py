@@ -526,3 +526,25 @@ def test_add_from_the_dismissed_tab_moves_the_item(server, page, feeds):
     assert pg.inner_text("#feeds-tab-dismissed") == "Dismissed (1)"
     assert pg.evaluate("document.activeElement.closest('.feed-item')?.dataset.id") == str(kept)
     assert saved == {direct: True, viewed: True}
+
+
+def test_the_library_comes_back_without_transitions(server, page, feeds):
+    """Back from Feeds: no transitions for two frames (html.no-motion), so
+    the closed tag drawer's slide doesn't play as the library is shown
+    again (Safari on the owner's iPhone), then they work again."""
+    feeds.add()
+    p = page()
+    pg = p.page
+    _open(pg, server["url"])
+    seen = pg.evaluate("""() => new Promise((resolve) => {
+        // After the app's own hashchange listener, which shows the library.
+        window.addEventListener('hashchange', () => {
+            const during = document.documentElement.classList.contains('no-motion')
+              && getComputedStyle(document.querySelector('#sidebar')).transitionDuration === '0s';
+            setTimeout(() => resolve([during, document.documentElement.classList.contains('no-motion')]), 300);
+        }, { once: true });
+        document.querySelector('#feeds-back').click();
+    })""")
+    assert seen == [True, False]
+    assert pg.is_visible(".app-shell")
+    assert pg.evaluate("getComputedStyle(document.querySelector('#sidebar')).transitionDuration") != "0s"

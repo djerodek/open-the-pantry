@@ -129,6 +129,12 @@ function showPage() {
 }
 
 function hidePage() {
+  // The library comes back with no transitions for two frames: Safari on
+  // the owner's iPhone ran the closed tag drawer's slide (margin-left) as
+  // the page was shown again, a dark strip across the list for a moment.
+  const root = document.documentElement;
+  root.classList.add("no-motion");
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("no-motion")));
   page.hidden = true;
   for (const [sel, wasHidden] of view.hiddenBefore) {
     const node = $(sel);

@@ -1881,6 +1881,9 @@ li.is-ticked .tick-text {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+/* Set for two frames while the library is shown again after Feeds
+   (feeds.js hidePage). */
+html.no-motion * { transition: none !important; }
 
 /* ---------------------------------------------------------------------
    Print styles: used both for browser Ctrl/Cmd+P on the recipe detail
