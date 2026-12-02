@@ -159,7 +159,14 @@ def parse_feed(data: bytes, url: str, content_type: str | None = None):
     # or the document names. Its markup counted first, before any parser
     # builds anything (defusedxml's tree in screen_xml included): the work
     # grows with it, not with the items kept (GPT reviews of 0259, 0260).
-    decoded = convert_to_utf8(dict(headers), data, feedparser.FeedParserDict())
+    try:
+        decoded = convert_to_utf8(dict(headers), data, feedparser.FeedParserDict())
+    except Exception:
+        # A Content-Type it can't take (a NUL in the charset raised
+        # ValueError): unreadable, not a 500 when adding (DeepSeek review
+        # of 0260).
+        log.info("Feeds: charset of %s not usable", log_url(url), exc_info=True)
+        raise FeedError(UNREADABLE)
     if decoded.count(b"<") > MAX_FEED_MARKUP:
         raise FeedError(TOO_LARGE)
     # Declarations searched in that text too: in UTF-7 or EBCDIC, which
@@ -657,7 +664,8 @@ def start_refresh(skip_recent: bool = False, now: datetime | None = None) -> Run
     global _last_run
     if not _refresh_lock.acquire(blocking=False):
         return None
-    run = _last_run = Run()
+    previous, run = _last_run, Run()
+    _last_run = run
 
     def work():
         try:
@@ -671,6 +679,9 @@ def start_refresh(skip_recent: bool = False, now: datetime | None = None) -> Run
     try:
         threading.Thread(target=work, name="feed-refresh", daemon=True).start()
     except Exception:
+        # Not left as a run that never ends: GET would answer "running"
+        # until a restart (DeepSeek review of 0260).
+        _last_run = previous
         log.exception("Feeds: couldn't start the refresh")
         _refresh_lock.release()
         raise

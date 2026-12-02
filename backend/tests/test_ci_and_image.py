@@ -63,6 +63,23 @@ def test_ci_token_reads_only_and_the_audit_is_pinned():
     assert re.search(r"pip install pip-audit==\d+\.\d+\.\d+", ci)
 
 
+def test_the_audit_covers_every_requirements_file():
+    """CI audits requirements-browser.txt, which includes the test file,
+    which includes the app's: splitting one off would narrow the audit
+    without a word (DeepSeek review of 0260)."""
+    ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert re.search(r"pip-audit -r backend/requirements-browser\.txt$", ci, re.M)
+    reached, todo = set(), ["requirements-browser.txt"]
+    while todo:
+        name = todo.pop()
+        reached.add(name)
+        for line in (ROOT / "backend" / name).read_text(encoding="utf-8").splitlines():
+            m = re.match(r"-r\s+(\S+)", line.strip())
+            if m and m.group(1) not in reached:
+                todo.append(m.group(1))
+    assert reached == {p.name for p in (ROOT / "backend").glob("requirements*.txt")}
+
+
 def test_the_entrypoint_fixes_root_owned_files_inside(tmp_path):
     script = (ROOT / "backend/docker-entrypoint.sh").read_text(encoding="utf-8")
     m = re.search(r'\$\(find /app/data (.+?) -print -quit 2>/dev/null\)', script)

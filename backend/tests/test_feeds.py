@@ -1523,3 +1523,32 @@ def test_an_email_and_a_feed_for_one_page_save_it_once(client, web, monkeypatch)
         assert out["r"]["result"] == "in_library" and out["r"]["recipe"]["id"] == rec["id"]
     finally:
         _forget(client, rec["id"])
+
+
+def test_an_unusable_charset_is_unreadable_not_a_500():
+    """A Content-Type convert_to_utf8 can't take is "can't be read"
+    (DeepSeek review of 0260)."""
+    from app import feeds
+    doc = b'<?xml version="1.0"?><rss version="2.0"><channel><title>t</title></channel></rss>'
+    with pytest.raises(feeds.FeedError, match="can't be read"):
+        feeds.parse_feed(doc, "https://b.example/feed", 'text/xml; charset="\x00"')
+
+
+def test_a_refresh_that_cant_start_isnt_left_running(monkeypatch):
+    """A thread that can't be started: the lock is free and GET doesn't
+    answer "running" for ever (DeepSeek review of 0260)."""
+    from app import feeds
+
+    class NoThread:
+        def __init__(self, *a, **k):
+            pass
+
+        def start(self):
+            raise RuntimeError("can't start new thread")
+    before = feeds.refresh_status()
+    monkeypatch.setattr(feeds.threading, "Thread", NoThread)
+    with pytest.raises(RuntimeError):
+        feeds.start_refresh()
+    assert feeds.refresh_status() == before and feeds.refresh_status() != {"status": "running"}
+    assert feeds._refresh_lock.acquire(blocking=False)
+    feeds._refresh_lock.release()
