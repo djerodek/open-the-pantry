@@ -85,6 +85,8 @@ _FR_PATTERNS = [
     _p(r"^Already in your library, in Recently deleted\.$", "Déjà dans votre bibliothèque, dans Récemment supprimées."),
     _p(r"^Already in your library\.$", "Déjà dans votre bibliothèque."),
     # source_detail, as email's "via the link ... in the body" lines are.
+    _p(r"^Added to your recipes, from the feed (.+)\. A recipe with this title was already in your library\.$",
+       r"Ajoutée à vos recettes, du fil \1. Une recette de ce titre était déjà dans votre bibliothèque."),
     _p(r"^Added to your recipes, from the feed (.+)\.$", r"Ajoutée à vos recettes, du fil \1."),
     _p(r"^from the feed (.+)$", r"du fil \1"),
     _p(r"At most (\d+) tags can be selected at once\.", r"Au plus \1 étiquettes peuvent être choisies à la fois."),

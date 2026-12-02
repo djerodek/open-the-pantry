@@ -498,6 +498,11 @@ class FeedRename(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
 
 
+class FeedRefresh(BaseModel):
+    # Page open: feeds refreshed in the last 15 minutes are left out.
+    skip_recent: bool = False
+
+
 class FeedMarkSeen(BaseModel):
     # The list's max_id when the page read it: items added since stay new.
     up_to_id: DbInt

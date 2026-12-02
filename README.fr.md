@@ -174,14 +174,16 @@ n'ont pas pu être envoyés attendent la prochaine.
 
 **Fils** dans la barre du haut (dans le menu ⋮ sur un téléphone), ou
 **Parcourir les fils** dans le menu + : les fils RSS et Atom de blogues de
-recettes, actualisés à l'ouverture de la page et avec Actualiser, jamais en
-arrière-plan. L'adresse d'un blogue suffit : son fil est trouvé à partir de
-la page. Jusqu'à 50 fils, chacun gardant ses 50 éléments les plus récents
-des 30 derniers jours.
+recettes, actualisés à l'ouverture de la page (sauf ceux actualisés dans les
+15 dernières minutes) et avec Actualiser, jamais selon un horaire. L'adresse
+d'un blogue suffit : son fil est trouvé à partir de la page. Jusqu'à 50 fils,
+chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
+élément sans date tant que le fil le liste).
 - Un titre ouvre la recette lue dans l'article, sans rien enregistrer;
   **Ajouter** l'enregistre *À vérifier*, avec l'adresse de l'article. Un
-  article déjà dans votre bibliothèque (Récemment supprimées comprises)
-  affiche **Dans la bibliothèque**.
+  article dont l'adresse est déjà dans votre bibliothèque (Récemment
+  supprimées comprises) affiche **Dans la bibliothèque**; un article qui n'a
+  que le même titre peut quand même être ajouté.
 - Les vignettes viennent directement de chaque blogue, qui voit alors
   l'adresse de votre appareil; avec la liste des recettes en titres,
   aucune n'est chargée.

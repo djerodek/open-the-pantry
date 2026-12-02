@@ -1,7 +1,8 @@
 """RSS and Atom feeds for the Feeds page (0256; specs/rss-feeds-spec.md).
 
 Recipe discovery, not a feed reader: feeds are refreshed when the page
-opens and on Refresh, never in the background; their items are kept 30
+opens and on Refresh, never on a schedule (the refresh itself runs in a
+thread of its own, so a slow one outlives no request: start_refresh); their items are kept 30
 days; nothing is saved as a recipe until someone taps Add, and then with
 needs_review (routes/feeds.py).
 
@@ -24,6 +25,7 @@ import ipaddress
 import re
 import threading
 import time
+import warnings
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from contextlib import contextmanager
@@ -34,8 +36,9 @@ from urllib.parse import urljoin, urlsplit
 import defusedxml
 import defusedxml.ElementTree
 import feedparser
-from bs4 import BeautifulSoup
-from sqlalchemy import delete, exists, func, insert, literal, select, update, DateTime, Integer, Text, String
+from feedparser.encodings import convert_to_utf8   # what feedparser.parse decodes with (6.0.x)
+from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning
+from sqlalchemy import delete, exists, func, insert, literal, or_, select, update, DateTime, Integer, Text, String
 
 from . import duplicates, models
 from .database import SessionLocal
@@ -44,11 +47,25 @@ from .logging_setup import get_logger
 
 log = get_logger("feeds")
 
+# A feed title or summary that looks like a file name or an address
+# ("recipes.html") is still only text to clean: bs4's warning that it
+# might be meant as a file is noise here (review-0258 N3). Set once, at
+# import: catch_warnings() isn't safe across the refresh's threads.
+warnings.filterwarnings("ignore", category=MarkupResemblesLocatorWarning)
+
 MAX_FEEDS = 50
 # A whole refresh, page open or Refresh: at most 4 feeds fetched at once,
 # and what isn't reached by then is reported as not refreshed (not failed).
 MAX_FEED_REFRESH_SECONDS = 120
 MAX_PARALLEL_FETCHES = 4
+# A refresh runs in a thread of its own; the request that started it waits
+# this long for the result, then answers "running" and the page asks again
+# (GET /api/feeds/refresh). Under a proxy's usual 60-second timeout
+# (review-0258 #4).
+REFRESH_WAIT_SECONDS = 20
+# Opening the page leaves out feeds refreshed this recently (Refresh
+# doesn't): coming back to the page doesn't fetch every feed again.
+RECENT_SECONDS = 15 * 60
 RETENTION_DAYS = 30
 MAX_ITEMS_PER_FEED = 50
 PAGE_SIZE = 100
@@ -133,11 +150,38 @@ def parse_feed(data: bytes, url: str, content_type: str | None = None):
     headers = {"content-location": url}
     if content_type:
         headers["content-type"] = content_type
+    # Searched again as feedparser will read it: decoded by the charset the
+    # server or the document names. In UTF-7 or EBCDIC, which expat doesn't
+    # read and in which "<!DOCTYPE" isn't ASCII, the first screen sees
+    # nothing (review-0258 #2).
+    if _DECLARATION.search(convert_to_utf8(dict(headers), data, feedparser.FeedParserDict())):
+        raise FeedError(UNREADABLE)
     # BytesIO, never bytes or a URL: see the module's docstring.
     parsed = feedparser.parse(io.BytesIO(data), response_headers=headers)
     if not parsed.get("version") and not parsed.get("entries"):
         raise NotAFeed(UNREADABLE)
+    _drop_guid_links(parsed, data, headers)
     return parsed
+
+
+def _drop_guid_links(parsed, data: bytes, headers: dict) -> None:
+    """An RSS item with no <link> gets its <guid> as its link (a permalink
+    by default), joined to the feed's address: "abc" became
+    https://blog.example/abc, a page that doesn't exist (review-0258). Only
+    a guid that is an address itself is kept as the link. feedparser
+    resolves the guid too, so the guids as written come from a second
+    parse without the base, done only when such an item is there."""
+    entries = parsed.get("entries") or []
+    if not any(e.get("guidislink") and not e.get("links") for e in entries):
+        return
+    plain = feedparser.parse(io.BytesIO(data), response_headers={k: v for k, v in headers.items()
+                                                                   if k != "content-location"})
+    raw = plain.get("entries") or []
+    if len(raw) != len(entries):
+        return
+    for entry, written in zip(entries, raw):
+        if entry.get("guidislink") and not entry.get("links") and not http_url(written.get("id")):
+            entry["link"] = None
 
 
 _FEED_START = re.compile(rb"\s*(?:<\?xml[^>]*>\s*)?(?:<!--.*?-->\s*)*<(?:rss|feed|rdf:rdf)\b", re.I | re.S)
@@ -275,11 +319,23 @@ def safe_thumbnail(value) -> str | None:
 
 
 def _entry_html(entry) -> str:
+    """The entry's content, else its summary: where a thumbnail is looked for."""
     for c in entry.get("content") or []:
         if isinstance(c, dict) and isinstance(c.get("value"), str) and c["value"].strip():
             return c["value"]
     s = entry.get("summary")
     return s if isinstance(s, str) else ""
+
+
+def _entry_summary(entry) -> str:
+    """The first of the content and the summary with any text once cleaned:
+    content holding only an image doesn't hide a real summary (review-0258)."""
+    values = [c.get("value") for c in entry.get("content") or [] if isinstance(c, dict)]
+    for value in values + [entry.get("summary")]:
+        text = clean_text(value, SUMMARY_CHARS)
+        if text:
+            return text
+    return ""
 
 
 def find_thumbnail(entry, base: str | None) -> str | None:
@@ -352,7 +408,7 @@ def item_from_entry(entry, feed_url: str, now: datetime) -> Item | None:
         return None
     return Item(identifier=identifier, link=link,
                 title=clean_text(entry.get("title"), TITLE_CHARS) or clean_text(link, TITLE_CHARS),
-                summary=clean_text(_entry_html(entry), SUMMARY_CHARS),
+                summary=_entry_summary(entry),
                 thumbnail_url=find_thumbnail(entry, link or feed_url),
                 published_at=usable_date(entry, now))
 
@@ -395,7 +451,8 @@ def store_items(db, feed_id: int, items: list, now: datetime) -> int:
     checked in the same statement: a refresh still running for a feed just
     removed stores nothing for it. INSERT OR IGNORE: the unique (feed,
     identifier) and (feed, link) keep the first copy stored, whichever way
-    the feed identifies it later. The caller commits."""
+    the feed identifies it later. Every item given, stored before or not, is
+    marked listed now (purge). The caller commits."""
     added = 0
     feed_exists = exists().where(models.Feed.id == feed_id)
     for item in reversed(items):
@@ -403,22 +460,31 @@ def store_items(db, feed_id: int, items: list, now: datetime) -> int:
             literal(feed_id, Integer), literal(item.identifier, Text), literal(item.title, Text),
             literal(item.summary, Text), literal(item.link, Text), literal(item.thumbnail_url, Text),
             literal(item.published_at, DateTime), literal(now, DateTime),
-            literal(item.published_at or now, DateTime), literal("new", String),
+            literal(item.published_at or now, DateTime), literal("new", String), literal(now, DateTime),
         ).where(feed_exists)
         result = db.execute(insert(_items).prefix_with("OR IGNORE").from_select(
             ["feed_id", "identifier", "title", "summary", "link", "thumbnail_url", "published_at",
-             "first_seen_at", "effective_at", "state"], row))
+             "first_seen_at", "effective_at", "state", "listed_at"], row))
         added += max(result.rowcount or 0, 0)
+    if items:
+        db.execute(update(_items).where(
+            _items.c.feed_id == feed_id,
+            or_(_items.c.identifier.in_([i.identifier for i in items]), _items.c.link.in_([i.link for i in items])),
+        ).values(listed_at=now))
     return added
 
 
 def purge(db, now: datetime) -> set:
     """Items older than 30 days go, whatever their state (an added item
-    loses only its row here, never its recipe); then each feed keeps its
-    newest 50, ties broken by insertion order. Returns the ids of feeds the
-    cap trimmed. The caller commits."""
+    loses only its row here, never its recipe), but an undated one only
+    once its feed hasn't listed it for 30 days: else the next refresh would
+    bring it back as new. Then each feed keeps its newest 50, ties broken
+    by insertion order. Returns the ids of feeds the cap trimmed. The
+    caller commits."""
     cutoff = now - timedelta(days=RETENTION_DAYS)
-    db.execute(delete(_items).where(_items.c.effective_at < cutoff))
+    db.execute(delete(_items).where(
+        _items.c.effective_at < cutoff,
+        or_(_items.c.published_at.isnot(None), _items.c.listed_at.is_(None), _items.c.listed_at < cutoff)))
     trimmed = set()
     over = db.execute(select(_items.c.feed_id).group_by(_items.c.feed_id)
                       .having(func.count() > MAX_ITEMS_PER_FEED)).scalars().all()
@@ -545,30 +611,89 @@ def _save_outcome(db, outcome: Outcome, now: datetime) -> int:
         values.update(etag=outcome.etag, last_modified=outcome.last_modified)
     if outcome.status in ("not_changed", "not_reached", "failed"):
         values.pop("trimmed")           # unknown this time: as it was
+    if outcome.status == "not_changed":
+        # The same document: it still lists its undated items.
+        db.execute(update(_items).where(_items.c.feed_id == outcome.feed_id, _items.c.published_at.is_(None))
+                   .values(listed_at=now))
     db.execute(update(models.Feed).where(models.Feed.id == outcome.feed_id).values(**values))
     db.commit()
     return added
 
 
-def refresh(now: datetime | None = None) -> dict:
+class Run:
+    """One refresh, running in its own thread: done is set once result (as
+    refresh() returns it) is there."""
+
+    def __init__(self):
+        self.done = threading.Event()
+        self.result: dict | None = None
+
+
+_last_run: Run | None = None
+
+
+def start_refresh(skip_recent: bool = False, now: datetime | None = None) -> Run | None:
+    """Starts a refresh in a thread of its own, or None when one is running
+    (it fetches nothing then). The thread holds _refresh_lock until it ends,
+    MAX_FEED_REFRESH_SECONDS at most, whether anyone waits for it or not."""
+    global _last_run
+    if not _refresh_lock.acquire(blocking=False):
+        return None
+    run = _last_run = Run()
+
+    def work():
+        try:
+            run.result = _refresh_locked(now, skip_recent)
+        except Exception:
+            log.exception("Feeds: refresh failed")
+            run.result = {"status": "done", "feeds": [], "skipped": 0}
+        finally:
+            _refresh_lock.release()
+            run.done.set()
+    try:
+        threading.Thread(target=work, name="feed-refresh", daemon=True).start()
+    except Exception:
+        log.exception("Feeds: couldn't start the refresh")
+        _refresh_lock.release()
+        raise
+    return run
+
+
+def refresh(now: datetime | None = None, skip_recent: bool = False) -> dict:
     """Every feed, at most MAX_PARALLEL_FETCHES at once, within
     MAX_FEED_REFRESH_SECONDS; then the purge. One failing feed never stops
     the others. {"status": "already_refreshing"} when one is running: it
-    fetches nothing."""
-    if not _refresh_lock.acquire(blocking=False):
+    fetches nothing. skip_recent: leaves out feeds refreshed in the last
+    RECENT_SECONDS (page open). Waits for the end (start_refresh doesn't)."""
+    run = start_refresh(skip_recent, now)
+    if run is None:
         return {"status": "already_refreshing"}
-    try:
-        return _refresh_locked(now)
-    finally:
-        _refresh_lock.release()
+    run.done.wait()
+    return run.result
 
 
-def _refresh_locked(now: datetime | None) -> dict:
+def refresh_status() -> dict:
+    """The refresh running ({"status": "running"}), else the last one's
+    result, else {"status": "idle"}."""
+    run = _last_run
+    if run is None:
+        return {"status": "idle"}
+    return run.result if run.done.is_set() else {"status": "running"}
+
+
+def _recent(f: models.Feed, now: datetime) -> bool:
+    return (f.last_refreshed_at is not None and f.last_status not in ("failed", "not_reached")
+            and timedelta(0) <= now - f.last_refreshed_at < timedelta(seconds=RECENT_SECONDS))
+
+
+def _refresh_locked(now: datetime | None, skip_recent: bool = False) -> dict:
     now = now or utc_now()
     db = SessionLocal()
     try:
-        feeds = [{"id": f.id, "url": f.url, "etag": f.etag, "last_modified": f.last_modified}
-                 for f in db.query(models.Feed).order_by(models.Feed.id)]
+        rows = db.query(models.Feed).order_by(models.Feed.id).all()
+        kept = [f for f in rows if not (skip_recent and _recent(f, now))]
+        feeds = [{"id": f.id, "url": f.url, "etag": f.etag, "last_modified": f.last_modified} for f in kept]
+        skipped = len(rows) - len(kept)
     finally:
         db.close()
     deadline = time.monotonic() + MAX_FEED_REFRESH_SECONDS
@@ -626,8 +751,9 @@ def _refresh_locked(now: datetime | None) -> dict:
         counts = {}
         for r in result:
             counts[r["status"]] = counts.get(r["status"], 0) + 1
-        log.info("Feeds: refreshed %d feed(s): %s", len(result), counts)
-        return {"status": "done", "feeds": result}
+        log.info("Feeds: refreshed %d feed(s): %s%s", len(result), counts,
+                 f", {skipped} refreshed less than {RECENT_SECONDS // 60} minutes ago" if skipped else "")
+        return {"status": "done", "feeds": result, "skipped": skipped}
     finally:
         db.close()
 

@@ -75,14 +75,28 @@ def remove_feed(feed_id: schemas.DbId, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
+ALREADY_REFRESHING = {"status": "already_refreshing", "message": "Your feeds are already being refreshed.", "feeds": []}
+
+
 @router.post("/api/feeds/refresh")
-def refresh_feeds():
-    """Page open and Refresh: every feed, within feeds.MAX_FEED_REFRESH_SECONDS.
-    A second request while one runs is told so and fetches nothing."""
-    result = feeds.refresh()
-    if result["status"] == "already_refreshing":
-        return {"status": "already_refreshing", "message": "Your feeds are already being refreshed.", "feeds": []}
-    return result
+def refresh_feeds(payload: schemas.FeedRefresh | None = None):
+    """Page open (skip_recent) and Refresh: every feed, within
+    feeds.MAX_FEED_REFRESH_SECONDS, in a thread of its own. The answer
+    waits feeds.REFRESH_WAIT_SECONDS for the result, then is
+    {"status": "running"}: the page asks GET /api/feeds/refresh. A second
+    request while one runs is told so and fetches nothing."""
+    run = feeds.start_refresh(skip_recent=bool(payload and payload.skip_recent))
+    if run is None:
+        return ALREADY_REFRESHING
+    if run.done.wait(feeds.REFRESH_WAIT_SECONDS):
+        return run.result
+    return {"status": "running"}
+
+
+@router.get("/api/feeds/refresh")
+def refresh_status():
+    """The refresh under way ("running"), else the last one's result."""
+    return feeds.refresh_status()
 
 
 # ---------------------------------------------------------------------------
@@ -97,6 +111,23 @@ def _match_out(found: dict | None) -> dict | None:
     return {"id": found["id"], "title": found["title"], "deleted": bool(found.get("deleted"))} if found else None
 
 
+def _library_match(index: duplicates.Index, links, titles) -> tuple[dict | None, dict | None]:
+    """(a recipe with one of these links, else None; one with one of these
+    titles, when no link matched). A link match is the same page: "In
+    library", nothing saved. A title alone is only a warning, as on the
+    review screen and in email imports: generic titles ("Banana Bread")
+    are common across blogs (review-0258 #1)."""
+    for link in links:
+        found = index.same_link(link)
+        if found:
+            return found, None
+    for title in titles:
+        found = index.same_title(title)
+        if found:
+            return None, found
+    return None, None
+
+
 def _recipes_by_id(db: Session, ids) -> dict:
     ids = [i for i in ids if i is not None]
     if not ids:
@@ -108,12 +139,13 @@ def _recipes_by_id(db: Session, ids) -> dict:
 
 def _item_out(item: models.FeedItem, feed_name: str, recipes: dict, index: duplicates.Index | None) -> dict:
     recipe = recipes.get(item.recipe_id) if item.state == "added" else None
-    in_library = None
+    in_library = same_title = None
     if item.state != "added" and index is not None:
-        in_library = _match_out(index.match([item.link], [item.title]))
+        in_library, same_title = map(_match_out, _library_match(index, [item.link], [item.title]))
     return {"id": item.id, "feed_id": item.feed_id, "feed_name": feed_name, "title": item.title,
             "summary": item.summary, "link": item.link, "thumbnail_url": item.thumbnail_url,
-            "date": _iso_utc(item.effective_at), "state": item.state, "recipe": recipe, "in_library": in_library}
+            "date": _iso_utc(item.effective_at), "state": item.state, "recipe": recipe, "in_library": in_library,
+            "same_title": same_title}
 
 
 @router.get("/api/feed-items")
@@ -230,12 +262,14 @@ def preview_item(item_id: schemas.DbId):
         current = db.get(models.FeedItem, item_id)
         state = current.state if current else item.state
         recipe = _recipes_by_id(db, [current.recipe_id]).get(current.recipe_id) if current and state == "added" else None
-        in_library = None if recipe else _match_out(
-            _library_index(db).match([item.link, draft.final_url], [item.title, draft.title]))
+        in_library = same_title = None
+        if not recipe:
+            in_library, same_title = map(_match_out, _library_match(
+                _library_index(db), [item.link, draft.final_url], [item.title, draft.title]))
     return {"item_id": item.id, "title": draft.title, "servings": draft.servings, "prep_time": draft.prep_time,
             "cook_time": draft.cook_time, "total_time": draft.total_time, "ingredients": list(draft.ingredients or []),
             "steps": list(draft.steps or []), "source_url": draft.final_url or item.link, "state": state,
-            "recipe": recipe, "in_library": in_library}
+            "recipe": recipe, "in_library": in_library, "same_title": same_title}
 
 
 def _in_library_message(found: dict) -> str:
@@ -248,7 +282,8 @@ def add_item(item_id: schemas.DbId):
     covers checking the item and the library, and saving, so a second Add
     from anywhere waits, then answers "Already added". In order: the draft
     (the preview's, or the page fetched again); nothing saved if the
-    library has it (Recently deleted included); saved through the email
+    library has its link (Recently deleted included; a title alone only
+    adds a note to the answer); saved through the email
     import's save, source "feed", from the page's address after redirects;
     the item set to added in the same transaction. Any failure leaves the
     item as it was."""
@@ -259,7 +294,7 @@ def add_item(item_id: schemas.DbId):
                 recipe = _recipes_by_id(db, [item.recipe_id]).get(item.recipe_id)
                 if recipe:
                     return {"result": "already_added", "recipe": recipe, "message": "Already added."}
-            found = _library_index(db).match([item.link], [item.title])
+            found, _ = _library_match(_library_index(db), [item.link], [])
         if found:
             return {"result": "in_library", "recipe": _match_out(found), "message": _in_library_message(found)}
         if not item.link:
@@ -276,7 +311,7 @@ def add_item(item_id: schemas.DbId):
         # Read again: the fetch can take a while, and another item may have
         # saved the same page meanwhile.
         with SessionLocal() as db:
-            found = _library_index(db).match([item.link, source_url], [item.title, draft.title])
+            found, same_title = _library_match(_library_index(db), [item.link, source_url], [item.title, draft.title])
         if found:
             return {"result": "in_library", "recipe": _match_out(found), "message": _in_library_message(found)}
         detail = f"from the feed {feed_name}"
@@ -300,5 +335,8 @@ def add_item(item_id: schemas.DbId):
             raise HTTPException(status_code=422, detail="This recipe couldn't be saved. Try again.")
         feeds.preview_cache.drop(item.id)
         log.info("Feeds: saved recipe %s (%r), %s", recipe_id, result["title"], detail)
+        message = f"Added to your recipes, {detail}."
+        if same_title:
+            message += " A recipe with this title was already in your library."
         return {"result": "added", "recipe": {"id": recipe_id, "title": result["title"], "deleted": False},
-                "message": f"Added to your recipes, {detail}."}
+                "message": message}

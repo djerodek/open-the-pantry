@@ -35,7 +35,8 @@ et chaque exécution utilise un dossier de données temporaire.
 L'intégration continue (`.github/workflows/ci.yml`) s'exécute à chaque
 envoi, chaque dimanche et sur demande. Elle lance les deux suites de
 tests, une vérification des noms non définis dans les scripts des pages
-(ESLint), un audit des dépendances, et une construction Docker démarrée et
+(ESLint), un audit des dépendances Python (celles de l'application et des
+tests), et une construction Docker démarrée et
 vérifiée. L'image n'est publiée qu'une fois ces étapes réussies;
 l'exécution hebdomadaire la reconstruit donc avec l'image de base, les
 racines et la version de Chrome les plus récentes (le nom de navigateur

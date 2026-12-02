@@ -324,6 +324,10 @@ class FeedItem(Base):
     effective_at = Column(DateTime, nullable=False)
     # new / seen / dismissed / added
     state = Column(String, nullable=False, default="new")
+    # The last refresh whose feed listed it (a 304 counts). An undated item
+    # stays while its feed lists it, not 30 days from first seen: purged,
+    # it would come back as new, a dismissed one undismissed (review-0258).
+    listed_at = Column(DateTime, nullable=True)
     # The recipe saved from it (state added). No foreign key: a trigger
     # (init_db.FEED_TRIGGER_SQL) sets the item back to seen when that recipe
     # is deleted for good, by whatever path.

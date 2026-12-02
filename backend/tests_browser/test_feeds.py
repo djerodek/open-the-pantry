@@ -237,20 +237,22 @@ def test_added_and_in_library_states(server, api, page, feeds):
     binned = add_recipe(api, f"Binned tart {sfx}")
     api.delete(f"/api/recipes/{binned['id']}")
     live = add_recipe(api, f"Library stew {sfx}")
-    gone = add_recipe(api, f"Gone soup {sfx}")
+    gone = add_recipe(api, f"Gone soup {sfx}", source_type="url", source_url=f"https://blog.example/gone-{sfx}")
     api.delete(f"/api/recipes/{gone['id']}")
     f = feeds.add()
     feeds.item(f, f"Kept pie {sfx}", 1, state="added", recipe_id=kept["id"])
     feeds.item(f, f"Binned tart {sfx}", 2, state="added", recipe_id=binned["id"])
     feeds.item(f, f"Library Stew! {sfx}", 3)
-    feeds.item(f, f"Gone soup {sfx}", 4)
+    feeds.item(f, f"Gone soup {sfx}", 4, link=f"https://blog.example/gone-{sfx}")
     try:
         p = page()
         pg = p.page
         _open(pg, server["url"])
         states = pg.locator("#feeds-panel-feed .feed-item-state").all_inner_texts()
-        assert states == ["Added", "Added (in Recently deleted)", "In library", "In library (in Recently deleted)"]
-        assert pg.locator("#feeds-panel-feed .feed-item-add").count() == 0
+        # A title alone is a note beside Add (review-0258 #1); a link is "In library".
+        assert states == ["Added", "Added (in Recently deleted)", "Same title in your library",
+                          "In library (in Recently deleted)"]
+        assert pg.locator("#feeds-panel-feed .feed-item-add").all_inner_texts() == ["Add"]
         assert pg.locator("#feeds-panel-feed .feed-item-dismiss").count() == 2     # not for added items
         # "Added" opens the recipe; closing it reads the list again.
         pg.click("#feeds-panel-feed button.feed-item-state >> nth=0")
@@ -441,3 +443,37 @@ def test_a_recipe_photo_still_loads_under_the_csp(server, api, page):
     finally:
         api.delete(f"/api/recipes/{r['id']}")
         api.delete(f"/api/recently-deleted/{r['id']}")
+
+
+def test_a_slow_refresh_on_its_own_and_behind_a_proxy(server, page, feeds):
+    """Review-0258 #4: the refresh answers "running", then the page asks
+    until it is done; a proxy's 504 page says new items show next visit."""
+    f = feeds.add()
+    feeds.item(f, "Seeded", 1)
+    p = page()
+    pg = p.page
+    asked = []
+
+    def start(route):
+        if route.request.method == "POST":
+            asked.append(json.loads(route.request.post_data or "{}"))
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"status": "running"}))
+        else:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(
+                {"status": "done", "skipped": 0, "feeds": [{"id": f, "name": "Test Kitchen", "status": "refreshed",
+                                                             "error": None, "new": 2, "trimmed": False}]}))
+    pg.route("**/api/feeds/refresh", start)
+    _open(pg, server["url"])
+    wait_until(pg, "document.querySelector('#status-region').textContent === 'Feeds refreshed: 2 new items.'",
+               timeout=15)
+    assert asked == [{"skip_recent": True}]                   # page open; Refresh doesn't skip
+    pg.click("#feeds-refresh")
+    wait_until(pg, "!document.querySelector('#feeds-refresh').hasAttribute('aria-busy')", timeout=15)
+    assert asked[-1] == {"skip_recent": False}
+    pg.unroute("**/api/feeds/refresh")
+    pg.route("**/api/feeds/refresh", lambda route: route.fulfill(
+        status=504, content_type="text/html", body="<html><body>504 Gateway Time-out</body></html>"))
+    pg.click("#feeds-refresh")
+    wait_until(pg, "!document.querySelector('#feeds-refresh').hasAttribute('aria-busy')", timeout=15)
+    assert pg.inner_text("#feeds-progress") == ("Refreshing is taking a while: "
+                                                 "new items will show on your next visit.")

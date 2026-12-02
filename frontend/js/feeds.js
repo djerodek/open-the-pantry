@@ -58,12 +58,14 @@ function noNetwork() {
   return tx("Couldn't reach Open the Pantry. Check your connection and try again.");
 }
 
-// A request's JSON and status; never rejects.
+// A request's JSON and status; never rejects. json: false for an answer
+// that isn't the app's (a proxy's error page).
 async function call(url, options) {
   let res;
-  try { res = await fetch(url, options); } catch { return { ok: false, status: 0, data: {} }; }
-  const data = await res.json().catch(() => ({}));
-  return { ok: res.ok, status: res.status, data };
+  try { res = await fetch(url, options); } catch { return { ok: false, status: 0, data: {}, json: false }; }
+  const data = await res.json().catch(() => null);
+  const json = data !== null && typeof data === "object";
+  return { ok: res.ok, status: res.status, data: json ? data : {}, json };
 }
 
 function failureText(r) {
@@ -155,7 +157,7 @@ async function openPage(generation, refresh = true) {
   if (view.tab !== "feed") await loadTab("feed");
   if (generation !== view.generation) return;
   render(keep);
-  if (refresh && view.feeds.length) refreshFeeds();
+  if (refresh && view.feeds.length) refreshFeeds(true);
 }
 
 async function loadFeeds() {
@@ -186,40 +188,67 @@ async function loadTab(tab, more = false) {
 // -------------------------------------------------------------------
 // The button stays focusable while it runs (aria-busy, not disabled), so a
 // keyboard user's focus isn't dropped; a second press does nothing. Busy
-// until the list has been read again and drawn.
-async function refreshFeeds() {
+// until the list has been read again and drawn. pageOpen: feeds refreshed
+// in the last 15 minutes are left out (the Refresh button does them all).
+async function refreshFeeds(pageOpen = false) {
   if (view.refreshing) return;
   view.refreshing = true;
   refreshButton.setAttribute("aria-busy", "true");
   try {
-    await runRefresh();
+    await runRefresh(pageOpen);
   } finally {
     view.refreshing = false;
     refreshButton.removeAttribute("aria-busy");
   }
 }
 
-async function runRefresh() {
+// The refresh runs in the app on its own; a request waits up to 20 s for
+// it, then the page asks every few seconds (review-0258 #4).
+const POLL_MS = 3000;
+const POLL_LIMIT_MS = 150000;   // the refresh's own 2 minutes, and room
+
+async function waitForRefresh() {
+  const until = Date.now() + POLL_LIMIT_MS;
+  while (Date.now() < until && feedsPageShown()) {
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    const r = await call(`${API}/feeds/refresh`);
+    if (!r.ok || r.data.status !== "running") return r;
+  }
+  return null;
+}
+
+function slowRefresh() {
+  const text = tx("Refreshing is taking a while: new items will show on your next visit.");
+  setProgress(text);
+  announce(text);
+}
+
+async function runRefresh(pageOpen) {
   const generation = view.generation;
   setProgress(tx("Refreshing your feeds…"));
-  const r = await call(`${API}/feeds/refresh`, { method: "POST" });
+  let r = await call(`${API}/feeds/refresh`, jsonBody("POST", { skip_recent: pageOpen }));
+  if (r.ok && r.data.status === "already_refreshing") {
+    setProgress(r.data.message || "");
+    announce(r.data.message || "");
+  }
+  if (r.ok && (r.data.status === "running" || r.data.status === "already_refreshing")) r = await waitForRefresh();
   if (generation !== view.generation) {
     // Left and opened again meanwhile: that visit's list, read again.
-    if (feedsPageShown() && r.ok && r.data.status === "done") await openPage(view.generation, false);
+    if (feedsPageShown() && r && r.ok && r.data.status === "done") await openPage(view.generation, false);
     return;
   }
+  // No answer in time, or a proxy's error page: the refresh goes on in
+  // the app, and what it finds shows on the next visit.
+  if (!r || (!r.ok && r.status && !r.json)) { slowRefresh(); return; }
   if (!r.ok) {
     setProgress("");
     announceError(failureText(r));
     return;
   }
-  if (r.data.status === "already_refreshing") {
-    setProgress(r.data.message || "");
-    announce(r.data.message || "");
-    return;
-  }
-  view.lastRefresh = r.data.feeds || [];
   setProgress("");
+  if (r.data.status !== "done") return;
+  view.lastRefresh = r.data.feeds || [];
+  if (!view.lastRefresh.length && r.data.skipped) return;   // every feed refreshed a moment ago
   await loadFeeds();
   const keep = focusedItem();
   await loadTab(view.tab);
@@ -458,6 +487,8 @@ function itemActions(item, li) {
   } else {
     out.push(el("button", { type: "button", class: "btn-secondary btn-small feed-item-add", text: tx("Add"),
       "aria-label": tx("Add {1}", { 1: item.title }), onclick: (e) => addItem(item, e.currentTarget) }));
+    // A title alone is a warning, not a block (review-0258 #1).
+    out.push(savedState(item.same_title, tx("Same title in your library"), tx("Same title in Recently deleted")));
   }
   if (li._tab === "dismissed" && item.state !== "added") {
     out.push(el("button", { type: "button", class: "btn-secondary btn-small feed-item-restore", text: tx("Restore"),
@@ -585,6 +616,7 @@ async function addItem(item, button) {
     item.state = "added";
     item.recipe = result.recipe;
     item.in_library = null;
+    item.same_title = null;
     if (result.result === "added") view.libraryChanged = true;
   } else if (result.result === "in_library") {
     item.in_library = result.recipe;
@@ -695,6 +727,8 @@ function renderPreview(item, data) {
     ]),
     errorLine,
     el("p", { class: "field-hint feed-preview-note", text: tx("A preview from {1}: nothing is saved until you add it.", { 1: item.feed_name }) }),
+    data.same_title && !data.in_library && item.state !== "added"
+      ? el("p", { class: "field-hint feed-preview-note", text: tx("A recipe with this title is already in your library.") }) : null,
     facts.length ? el("div", { class: "recipe-meta" }, facts.map((f) => el("span", { text: f }))) : null,
     el("div", { class: "recipe-body" }, [
       el("section", { class: "recipe-ingredients" }, [
@@ -799,7 +833,7 @@ export function initFeeds() {
     // A new history entry: Back returns to this page.
     location.hash = "";
   });
-  refreshButton.addEventListener("click", refreshFeeds);
+  refreshButton.addEventListener("click", () => refreshFeeds(false));
   $("#feeds-settings").addEventListener("click", () => openSettings(false));
   $("#feed-settings-close").addEventListener("click", () => closeModal(settingsOverlay));
   settingsOverlay.addEventListener("click", (e) => { if (e.target === settingsOverlay) closeModal(settingsOverlay); });

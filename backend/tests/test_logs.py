@@ -235,4 +235,7 @@ def test_the_app_logs_with_the_one_line_formatter():
     import logging
 
     from app.logging_setup import OneLineFormatter
-    assert all(isinstance(h.formatter, OneLineFormatter) for h in logging.getLogger("otp").handlers)
+    # pytest 9's caplog.set_level(logger="otp") leaves its own handler on
+    # this logger (it doesn't propagate): not the app's.
+    ours = [h for h in logging.getLogger("otp").handlers if not type(h).__module__.startswith("_pytest")]
+    assert ours and all(isinstance(h.formatter, OneLineFormatter) for h in ours)

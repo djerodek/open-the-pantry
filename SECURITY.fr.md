@@ -134,7 +134,8 @@ Son fonctionnement :
     ajouté; une actualisation prend au plus 2 minutes, 4 fils à la fois, et
     au plus 50 fils peuvent être ajoutés. L'analyseur de fils ne va jamais
     rien chercher lui-même. Un fil avec une déclaration de type de document
-    ou d'entité (DTD) est refusé, comme les anciens fils RSS 0.91 de
+    ou d'entité (DTD), quel que soit le jeu de caractères qu'il nomme, est
+    refusé, comme les anciens fils RSS 0.91 de
     Netscape, qui en ont une. Le texte des fils n'est affiché que comme
     texte.
   - **Connexions sortantes** (courriel, liens, cPanel, Let's Encrypt) : le

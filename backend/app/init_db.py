@@ -191,6 +191,11 @@ def _migrate_and_setup_schema():
             cur.execute("ALTER TABLE backup_schedule ADD COLUMN last_success_at DATETIME")
             cur.execute("UPDATE backup_schedule SET last_success_at = last_run_at WHERE last_ok = 1")
 
+        # Feeds (0256): when the feed last listed an item (review-0258).
+        feed_item_cols = {row[1] for row in cur.execute("PRAGMA table_info(feed_items)")}
+        if feed_item_cols and "listed_at" not in feed_item_cols:
+            cur.execute("ALTER TABLE feed_items ADD COLUMN listed_at DATETIME")
+
         if table_exists:
             for col, decl in NEW_RECIPE_COLUMNS.items():
                 if col not in existing_cols:

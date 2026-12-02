@@ -146,12 +146,14 @@ the next scan.
 
 **Feeds** in the top bar (in the ⋮ menu on a phone), or **Browse feeds** in
 the + menu: recipe blogs' RSS and Atom feeds, refreshed when the page opens
-and with Refresh, never in the background. A blog's address is enough: its
-feed is found from the page. Up to 50 feeds, each keeping its newest 50
-items from the last 30 days.
+(feeds refreshed in the last 15 minutes aside) and with Refresh, never on a
+schedule. A blog's address is enough: its feed is found from the page. Up to
+50 feeds, each keeping its newest 50 items from the last 30 days (an
+undated item while the feed lists it).
 - A title opens the recipe read from the post, without saving anything;
   **Add** saves it as *To review*, with the post's own address. A post
-  already in your library (Recently deleted included) shows **In library**.
+  whose address is already in your library (Recently deleted included)
+  shows **In library**; one with only the same title can still be added.
 - Thumbnails load straight from each blog, which then sees your device's
   address; with the recipe list set to Titles, none are loaded.
 

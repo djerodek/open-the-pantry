@@ -32,7 +32,8 @@ run uses a temporary data folder.
 
 CI (`.github/workflows/ci.yml`) runs on every push, every Sunday, and on
 demand. It runs both test suites, an undefined-name check of the page
-scripts (ESLint), a dependency audit, and a Docker build that is started
+scripts (ESLint), an audit of the Python dependencies (the app's and the
+tests'), and a Docker build that is started
 and checked. The image is published only once those pass,
 so the weekly run refreshes it with the newest base image, trusted roots
 and Chrome version (the browser name link imports send). GitHub pauses
