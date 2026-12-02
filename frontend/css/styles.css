@@ -1881,9 +1881,6 @@ li.is-ticked .tick-text {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
-/* Set for two frames while the library is shown again after Feeds
-   (feeds.js hidePage). */
-html.no-motion * { transition: none !important; }
 
 /* ---------------------------------------------------------------------
    Print styles: used both for browser Ctrl/Cmd+P on the recipe detail
@@ -2352,7 +2349,25 @@ input.needs-check, textarea.needs-check {
    Feeds page (#feeds; feeds.js, 0256). Shown in place of the library, top
    bar included: its own bar has the way back, Refresh and feed settings.
 --------------------------------------------------------------------- */
-.feeds-page { max-width: 50rem; margin: 0 auto; padding: 0 0 4rem; }
+/* Over the library, which stays laid out (and inert) underneath: see
+   LIBRARY_PARTS in feeds.js. Its own scroll; dialogs (z-index 100) above. */
+.feeds-page:not([hidden]) {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  /* The visible screen, as for .modal-overlay (inset:0 is the large
+     viewport on iOS). */
+  height: 100vh;
+  height: 100dvh;
+  z-index: 90;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  background: var(--color-bg);
+}
+.feeds-page > * { max-width: 50rem; margin-left: auto; margin-right: auto; }
+.feeds-page { padding: 0 0 4rem; }
 .feeds-bar {
   position: sticky;
   top: 0;

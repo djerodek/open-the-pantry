@@ -95,7 +95,10 @@ def test_empty_page_and_navigation_on_a_phone(server, page, feeds):
     pg.click("#topbar-menu-feeds")
     pg.wait_for_selector("#feeds-page:not([hidden])")
     assert pg.evaluate("location.hash") == "#feeds"
-    assert pg.is_hidden(".topbar") and pg.is_hidden("#add-recipe-fab") and pg.is_hidden(".app-shell")
+    # Covered and inert, never hidden (0263's recording: shown again after
+    # display:none, the library was laid out as if wide for a moment).
+    assert pg.evaluate("['.topbar', '.app-shell', '#add-recipe-fab'].every("
+                       "(s) => document.querySelector(s).inert && !document.querySelector(s).hidden)")
     assert pg.evaluate("document.activeElement.id") == "feeds-heading"
     for button in ("#feeds-back", "#feeds-refresh", "#feeds-settings"):
         assert pg.get_attribute(button, "aria-label")
@@ -110,6 +113,7 @@ def test_empty_page_and_navigation_on_a_phone(server, page, feeds):
     pg.click("#feeds-back")
     pg.wait_for_selector("#feeds-page", state="hidden")
     assert pg.is_visible(".topbar") and pg.is_visible("#add-recipe-fab")
+    assert not pg.evaluate("document.querySelector('.app-shell').inert")
     assert pg.evaluate("location.hash") in ("", "#")
     # ...so the browser's Back comes back to the feeds.
     pg.go_back()
@@ -528,23 +532,30 @@ def test_add_from_the_dismissed_tab_moves_the_item(server, page, feeds):
     assert saved == {direct: True, viewed: True}
 
 
-def test_the_library_comes_back_without_transitions(server, page, feeds):
-    """Back from Feeds: no transitions for two frames (html.no-motion), so
-    the closed tag drawer's slide doesn't play as the library is shown
-    again (Safari on the owner's iPhone), then they work again."""
+def test_the_library_stays_laid_out_under_the_page(server, page, api, feeds):
+    """The Feeds page covers the library, never display:none: the owner's
+    iPhone laid the library out as if wide for a moment when it was shown
+    again (the tag drawer sliding over a blank list). Underneath, its
+    scroll position stays."""
     feeds.add()
+    sfx = uuid.uuid4().hex[:6]
+    for i in range(12):
+        add_recipe(api, f"Scroll stew {i} {sfx}")
     p = page()
     pg = p.page
-    _open(pg, server["url"])
-    seen = pg.evaluate("""() => new Promise((resolve) => {
-        // After the app's own hashchange listener, which shows the library.
-        window.addEventListener('hashchange', () => {
-            const during = document.documentElement.classList.contains('no-motion')
-              && getComputedStyle(document.querySelector('#sidebar')).transitionDuration === '0s';
-            setTimeout(() => resolve([during, document.documentElement.classList.contains('no-motion')]), 300);
-        }, { once: true });
-        document.querySelector('#feeds-back').click();
-    })""")
-    assert seen == [True, False]
-    assert pg.is_visible(".app-shell")
-    assert pg.evaluate("getComputedStyle(document.querySelector('#sidebar')).transitionDuration") != "0s"
+    pg.set_viewport_size({"width": 390, "height": 600})
+    pg.goto(server["url"])
+    pg.wait_for_selector(".recipe-card")
+    pg.evaluate("window.scrollTo(0, 400)")
+    y = pg.evaluate("window.scrollY")
+    assert y > 0
+    pg.evaluate("location.hash = '#feeds'")
+    pg.wait_for_selector("#feeds-page:not([hidden])")
+    box = pg.evaluate("(() => { const r = document.querySelector('#feeds-page').getBoundingClientRect();"
+                      " return [r.top, r.left, r.width, r.height]; })()")
+    assert box == [0, 0, 390, 600]                        # the whole screen
+    assert pg.evaluate("document.querySelector('.app-shell').getBoundingClientRect().height") > 0
+    assert pg.evaluate("document.elementFromPoint(200, 300).closest('#feeds-page') !== null")
+    pg.click("#feeds-back")
+    pg.wait_for_selector("#feeds-page", state="hidden")
+    assert pg.evaluate("window.scrollY") == y

@@ -31,7 +31,11 @@ const addInput = $("#feed-add-url");
 const addStatus = $("#feed-add-status");
 const settingsList = $("#feed-settings-list");
 const FEEDS_HASH = "#feeds";
-// Hidden while the page is shown, and put back as they were.
+// Covered by the page and made inert while it is shown, never hidden: on
+// the owner's iPhone, showing them again after display:none laid the
+// library out for a moment as if the screen were wide (the tag drawer
+// sliding over a blank list, the Feeds link in the top bar). Left laid out
+// underneath, they also keep their scroll position.
 const LIBRARY_PARTS = [".topbar", ".app-shell", "#add-recipe-fab", "#batch-bar"];
 
 const view = {
@@ -46,7 +50,7 @@ const view = {
   refreshing: false,
   lastRefresh: null,     // the latest refresh's answer, when there was one this visit
   libraryChanged: false, // a recipe was added: the library is reloaded on the way back
-  hiddenBefore: new Map(),
+  inertBefore: new Map(),
   generation: 0,         // a page shown again: answers for the last visit are dropped
 };
 
@@ -110,16 +114,16 @@ function showPage() {
     if (o === detailOverlay) $("#recipe-detail-close").click();
     else closeModal(o);
   }
-  view.hiddenBefore.clear();
+  view.inertBefore.clear();
   for (const sel of LIBRARY_PARTS) {
     const node = $(sel);
     if (!node) continue;
-    view.hiddenBefore.set(sel, node.hidden);
-    node.hidden = true;
+    view.inertBefore.set(sel, node.inert);
+    node.inert = true;
   }
   page.hidden = false;
+  page.scrollTop = 0;
   document.title = `${tx("Feeds")} — Open the Pantry`;
-  window.scrollTo(0, 0);
   $("#feeds-heading").focus({ preventScroll: true });
   view.generation += 1;
   view.lastRefresh = null;
@@ -129,16 +133,10 @@ function showPage() {
 }
 
 function hidePage() {
-  // The library comes back with no transitions for two frames: Safari on
-  // the owner's iPhone ran the closed tag drawer's slide (margin-left) as
-  // the page was shown again, a dark strip across the list for a moment.
-  const root = document.documentElement;
-  root.classList.add("no-motion");
-  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("no-motion")));
   page.hidden = true;
-  for (const [sel, wasHidden] of view.hiddenBefore) {
+  for (const [sel, wasInert] of view.inertBefore) {
     const node = $(sel);
-    if (node) node.hidden = wasHidden;
+    if (node) node.inert = wasInert;
   }
   document.title = "Open the Pantry";
   view.generation += 1;
@@ -845,8 +843,11 @@ async function onAddFeed(e) {
 // -------------------------------------------------------------------
 export function initFeeds() {
   $("#feeds-back").addEventListener("click", () => {
-    // A new history entry: Back returns to this page.
-    location.hash = "";
+    // A new history entry: Back returns to this page. pushState, not
+    // location.hash = "": going to "#" scrolls to the top, and the library
+    // under the page is where it was left.
+    history.pushState(null, "", location.pathname + location.search);
+    route();
   });
   refreshButton.addEventListener("click", () => refreshFeeds(false));
   $("#feeds-settings").addEventListener("click", () => openSettings(false));
