@@ -22,7 +22,7 @@ from .. import duplicates
 from ..ml import service as learning
 from ..file_validation import safe_join
 from .ingest import MAX_BATCH_SECONDS, MAX_BATCH_URLS
-from .common import _attachment_disposition, _discard_temp_file, _iso_utc, _restoring, _run_heavy, _utc_now, save_unreviewed_recipe
+from .common import _attachment_disposition, _discard_temp_file, _iso_utc, _restoring, _run_heavy, _utc_now, save_lock, save_unreviewed_recipe
 from fastapi import APIRouter
 from ..logging_setup import get_logger
 
@@ -267,7 +267,15 @@ def _run_email_scan_inner(db: Session, force_notify: bool) -> dict:
         def handle(result, subject):
             """Saves, reports or skips one recipe found in an email."""
             nonlocal succeeded, failed
-            existing = duplicates.same_link(db, result.get("source_url")) if result["success"] else None
+            recipe_id = same_title = None
+            # Checked and saved as one step with the Feeds page's Add
+            # (common.save_lock): the same page from both, at once, is saved
+            # once (GPT review of 0260).
+            with save_lock:
+                existing = duplicates.same_link(db, result.get("source_url")) if result["success"] else None
+                if not existing and result["success"]:
+                    same_title = duplicates.find(db, title=result["title"], limit=1)
+                    recipe_id = _save_email_recipe(db, result, subject)
             if existing:
                 # Already saved from this link: reported, not saved again.
                 _discard_temp_file(result.get("image_path"))
@@ -276,8 +284,6 @@ def _run_email_scan_inner(db: Session, force_notify: bool) -> dict:
                 messages.append(f"OK: {line}")
                 _queue_notification(db, True, line)
             elif result["success"]:
-                same_title = duplicates.find(db, title=result["title"], limit=1)
-                recipe_id = _save_email_recipe(db, result, subject)
                 saved.append({"recipe_id": recipe_id, "title": result["title"]})
                 succeeded += 1
                 line = f"{result['title']} (from \"{subject}\", via {result['source_detail']})"

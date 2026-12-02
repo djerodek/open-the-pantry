@@ -2,7 +2,6 @@
 removed and refreshed; their items listed, marked seen, dismissed and
 restored, previewed through the URL import, and added as recipes to review.
 Fetching, parsing and retention are in app/feeds.py."""
-import threading
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -14,7 +13,7 @@ from ..database import get_db, SessionLocal, TMP_DIR
 from ..ingestion.email_processing import _build_result
 from ..ingestion.url_ingest import UrlValidationError, ingest_url, log_url, require_complete
 from ..logging_setup import get_logger
-from .common import _discard_temp_file, _download_and_save_showcase_image, _iso_utc, _run_heavy, save_unreviewed_recipe
+from .common import _discard_temp_file, _download_and_save_showcase_image, _iso_utc, _run_heavy, save_lock, save_unreviewed_recipe
 
 log = get_logger("feeds")
 router = APIRouter()
@@ -277,11 +276,6 @@ def _in_library_message(found: dict) -> str:
     return "Already in your library, in Recently deleted." if found.get("deleted") else "Already in your library."
 
 
-# Checking the library and saving, one Add at a time across items (a save
-# takes milliseconds; the page fetch and photo download stay outside).
-_save_lock = threading.Lock()
-
-
 @router.post("/api/feed-items/{item_id}/add")
 def add_item(item_id: schemas.DbId):
     """The item's recipe saved to review (needs_review), once: a per-item lock
@@ -325,7 +319,7 @@ def add_item(item_id: schemas.DbId):
             # The library read again and the recipe saved under one lock for
             # every item: the fetch can take a while, and another feed's item
             # for the same page may be saving it now (GPT review of 0259).
-            with _save_lock:
+            with save_lock:
                 with SessionLocal() as db:
                     found, same_title = _library_match(_library_index(db), [item.link, source_url],
                                                        [item.title, draft.title])

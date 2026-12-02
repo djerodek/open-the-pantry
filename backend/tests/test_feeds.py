@@ -1421,7 +1421,9 @@ def test_a_feed_with_too_much_markup_is_refused_before_parsing(monkeypatch):
     (GPT review of 0259)."""
     from app import feeds
     called = []
-    monkeypatch.setattr(feeds.feedparser, "parse", lambda *a, **k: called.append(1))
+    monkeypatch.setattr(feeds.feedparser, "parse", lambda *a, **k: called.append("feedparser"))
+    # Nor the strict parse's tree, built before feedparser (GPT review of 0260).
+    monkeypatch.setattr(feeds.defusedxml.ElementTree, "fromstring", lambda *a, **k: called.append("defusedxml"))
     items_ = "".join(f"<item><title>T{i}</title><link>https://b.example/{i}</link></item>" for i in range(40000))
     doc = f'<?xml version="1.0"?><rss version="2.0"><channel><title>x</title>{items_}</channel></rss>'.encode()
     with pytest.raises(feeds.FeedError, match="too large"):
@@ -1496,3 +1498,28 @@ def test_two_feeds_items_for_one_page_save_it_once(client, web, monkeypatch):
     results = sorted(r["result"] for r in out.values())
     assert results == ["added", "in_library"], out
     _forget(client, next(r["recipe"]["id"] for r in out.values() if r["result"] == "added"))
+
+
+def test_an_email_and_a_feed_for_one_page_save_it_once(client, web, monkeypatch):
+    """The Feeds page's Add and the email scan check the library and save
+    under one lock (common.save_lock): while an email import holds it, an
+    Add for the same page waits, then finds it (GPT review of 0260)."""
+    from app.routes import common
+    one_feed(web, client, [{"title": "Shared tart", "link": "https://recipes.example/shared", "date": recent()}])
+    web.page("https://recipes.example/shared", recipe_page("Shared tart"), content_type="text/html")
+    item = by_title(items(client))["Shared tart"]
+    out = {}
+    with common.save_lock:                      # an email import saving the same page
+        t = threading.Thread(target=lambda: out.update(r=client.post(
+            f"/api/feed-items/{item['id']}/add", headers=H).json()))
+        t.start()
+        time.sleep(0.5)
+        assert t.is_alive()                     # waiting for the lock
+        rec = client.post("/api/recipes", headers=H, json={
+            "title": "Shared tart", "source_type": "email", "source_url": "https://recipes.example/shared",
+            "ingredients": [{"raw_line": "1 egg"}], "steps": ["Bake."], "tags": []}).json()
+    t.join(20)
+    try:
+        assert out["r"]["result"] == "in_library" and out["r"]["recipe"]["id"] == rec["id"]
+    finally:
+        _forget(client, rec["id"])

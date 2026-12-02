@@ -152,21 +152,22 @@ def parse_feed(data: bytes, url: str, content_type: str | None = None):
     """feedparser's result for downloaded bytes, after screen_xml. Raises
     FeedError when it isn't a feed at all. url: the feed's address, the
     base for relative links."""
-    screen_xml(data)
     headers = {"content-location": url}
     if content_type:
         headers["content-type"] = content_type
-    # Searched again as feedparser will read it: decoded by the charset the
-    # server or the document names. In UTF-7 or EBCDIC, which expat doesn't
-    # read and in which "<!DOCTYPE" isn't ASCII, the first screen sees
-    # nothing (review-0258 #2).
+    # The feed as feedparser will read it: decoded by the charset the server
+    # or the document names. Its markup counted first, before any parser
+    # builds anything (defusedxml's tree in screen_xml included): the work
+    # grows with it, not with the items kept (GPT reviews of 0259, 0260).
     decoded = convert_to_utf8(dict(headers), data, feedparser.FeedParserDict())
+    if decoded.count(b"<") > MAX_FEED_MARKUP:
+        raise FeedError(TOO_LARGE)
+    # Declarations searched in that text too: in UTF-7 or EBCDIC, which
+    # expat doesn't read and in which "<!DOCTYPE" isn't ASCII, screen_xml
+    # sees nothing (review-0258 #2).
     if _DECLARATION.search(decoded):
         raise FeedError(UNREADABLE)
-    if decoded.count(b"<") > MAX_FEED_MARKUP:
-        # Before feedparser: its work grows with the markup, not the items
-        # kept (GPT review of 0259).
-        raise FeedError(TOO_LARGE)
+    screen_xml(data)
     # BytesIO, never bytes or a URL: see the module's docstring.
     parsed = feedparser.parse(io.BytesIO(data), response_headers=headers)
     if not parsed.get("version") and not parsed.get("entries"):

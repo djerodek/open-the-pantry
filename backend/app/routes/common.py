@@ -317,6 +317,13 @@ def _add_recipe(db: Session, fields: dict, ingredients: list[dict], steps: list[
     return recipe
 
 
+# The library checked for a recipe and the recipe saved as one step, for
+# the imports nobody reviews first: the Feeds page's Add and the email scan
+# (GPT reviews of 0259 and 0260). Held for a database check and a save
+# only; page fetches and photo downloads stay outside.
+save_lock = threading.Lock()
+
+
 def save_unreviewed_recipe(db: Session, result: dict, source_type: str, before_commit=None) -> int:
     """Saves a recipe nobody checked yet (needs_review), from a result dict
     as email_processing._build_result makes it: an emailed recipe, or one
