@@ -2,6 +2,7 @@
 removed and refreshed; their items listed, marked seen, dismissed and
 restored, previewed through the URL import, and added as recipes to review.
 Fetching, parsing and retention are in app/feeds.py."""
+import threading
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -276,6 +277,11 @@ def _in_library_message(found: dict) -> str:
     return "Already in your library, in Recently deleted." if found.get("deleted") else "Already in your library."
 
 
+# Checking the library and saving, one Add at a time across items (a save
+# takes milliseconds; the page fetch and photo download stay outside).
+_save_lock = threading.Lock()
+
+
 @router.post("/api/feed-items/{item_id}/add")
 def add_item(item_id: schemas.DbId):
     """The item's recipe saved to review (needs_review), once: a per-item lock
@@ -308,12 +314,6 @@ def add_item(item_id: schemas.DbId):
                          exc_info=not isinstance(e, UrlValidationError))
                 raise _failure(e)
         source_url = (draft.final_url or item.link)[:feeds.MAX_URL_CHARS]
-        # Read again: the fetch can take a while, and another item may have
-        # saved the same page meanwhile.
-        with SessionLocal() as db:
-            found, same_title = _library_match(_library_index(db), [item.link, source_url], [item.title, draft.title])
-        if found:
-            return {"result": "in_library", "recipe": _match_out(found), "message": _in_library_message(found)}
         detail = f"from the feed {feed_name}"
         image_path = None
         try:
@@ -322,17 +322,28 @@ def add_item(item_id: schemas.DbId):
             result = _build_result(draft.title, draft.ingredients, draft.steps, draft.raw_text, image_path=image_path,
                                    source_detail=detail, source_url=source_url, servings=draft.servings,
                                    times={k: getattr(draft, k, None) for k in ("prep_time", "cook_time", "total_time")})
-            with SessionLocal() as save_db:
-                recipe_id = save_unreviewed_recipe(
-                    save_db, result, "feed",
-                    before_commit=lambda recipe: save_db.execute(
-                        update(models.FeedItem).where(models.FeedItem.id == item.id)
-                        .values(state="added", recipe_id=recipe.id)))
+            # The library read again and the recipe saved under one lock for
+            # every item: the fetch can take a while, and another feed's item
+            # for the same page may be saving it now (GPT review of 0259).
+            with _save_lock:
+                with SessionLocal() as db:
+                    found, same_title = _library_match(_library_index(db), [item.link, source_url],
+                                                       [item.title, draft.title])
+                if not found:
+                    with SessionLocal() as save_db:
+                        recipe_id = save_unreviewed_recipe(
+                            save_db, result, "feed",
+                            before_commit=lambda recipe: save_db.execute(
+                                update(models.FeedItem).where(models.FeedItem.id == item.id)
+                                .values(state="added", recipe_id=recipe.id)))
         except Exception:
             # A failed save puts a promoted photo back in tmp/: gone from there too.
             _discard_temp_file(image_path)
             log.exception("Feeds: item %s (%s) not saved", item.id, log_url(item.link))
             raise HTTPException(status_code=422, detail="This recipe couldn't be saved. Try again.")
+        if found:
+            _discard_temp_file(image_path)
+            return {"result": "in_library", "recipe": _match_out(found), "message": _in_library_message(found)}
         feeds.preview_cache.drop(item.id)
         log.info("Feeds: saved recipe %s (%r), %s", recipe_id, result["title"], detail)
         message = f"Added to your recipes, {detail}."

@@ -28,8 +28,9 @@ josepy==2.2.0
 dnspython==2.9.2
 # The Feeds page (0256): feedparser reads RSS and Atom from bytes the app
 # downloaded itself (it never fetches); defusedxml refuses a DTD or entity
-# declaration first. sgmllib3k is feedparser's one dependency, pinned so a
-# release can't change it underneath.
+# declaration first. feedparser-sgmllib is feedparser's one dependency
+# (since 6.0.13; it replaced sgmllib3k), pinned so a release can't change
+# it underneath.
 feedparser==6.0.14
-sgmllib3k==1.0.0
+feedparser-sgmllib==2.1.0
 defusedxml==0.7.1

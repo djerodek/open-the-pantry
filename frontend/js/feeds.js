@@ -571,7 +571,7 @@ async function moveItem(item, action) {
 
 // Out of a tab's list; the focus moves to the next item (or the one
 // before, or the panel), not lost with the row.
-function dropItem(item, tab = view.tab) {
+function dropItem(item, tab = view.tab, moveFocus = false) {
   const list = view.items[tab];
   const index = list.findIndex((i) => i.id === item.id);
   if (index >= 0) list.splice(index, 1);
@@ -583,7 +583,7 @@ function dropItem(item, tab = view.tab) {
   li.remove();
   if (!list.length) renderPanel(tab);
   syncMarkSeen();
-  if (hadFocus) {
+  if (hadFocus || moveFocus) {
     const target = next && next.querySelector(".feed-item-open");
     (target || $(`#feeds-panel-${tab}`)).focus();
   }
@@ -591,6 +591,9 @@ function dropItem(item, tab = view.tab) {
 
 // Add, from the list or from a preview. Never opens the original site.
 async function addItem(item, button) {
+  // The row's own Add (not the preview's): disabled while it runs, it
+  // loses the focus, which still belongs on the next row if this one goes.
+  const rowButton = !!rowFor(item.id)?.contains(button);
   button.disabled = true;
   const label = button.textContent;
   button.textContent = tx("Adding…");
@@ -607,10 +610,16 @@ async function addItem(item, button) {
   const result = r.data;
   if (result.result === "added" || result.result === "already_added") {
     if (item.state === "dismissed") {
-      // Out of Dismissed and into the Feed tab; its row says Added until
-      // the tab is read again.
+      // Out of Dismissed and into the Feed tab (read again when opened).
+      // From a preview, the row goes once the dialog closes: it holds the
+      // title the focus would go back to (GPT review of 0259).
       view.dismissedCount = Math.max(0, view.dismissedCount - 1);
       view.loaded.feed = false;
+      if (detailOverlay.hidden) dropItem(item, "dismissed", rowButton);
+      else {
+        const before = detailOverlay._onClose;
+        detailOverlay._onClose = () => { if (before) before(); dropItem(item, "dismissed", true); };
+      }
       updateTabs();
     }
     item.state = "added";

@@ -88,8 +88,8 @@ def _write_mark(conn, version: int) -> None:
 
 
 def leave_out_feed_items(conn) -> None:
-    """Feeds in a backup (0256): each feed's address and name, its ETag and
-    Last-Modified cleared, so the first refresh after a restore fetches it
+    """Feeds in a backup (0256): each feed's address and name, its ETag,
+    Last-Modified and last refresh cleared, so the first refresh after a restore fetches it
     in full; dismissed items kept whole, so they stay dismissed; every
     other item left out (an added one comes back as "In library" through
     the duplicate check, the rest on the next refresh). On the backup's
@@ -97,7 +97,11 @@ def leave_out_feed_items(conn) -> None:
     and the zip is already as a restore wants it, by hand too."""
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     if "feeds" in tables:
-        conn.execute("UPDATE feeds SET etag = NULL, last_modified = NULL")
+        # Nor when it was last refreshed: opening the page skips feeds
+        # refreshed in the last 15 minutes, and a restore has none of their
+        # items (GPT review of 0259).
+        conn.execute("UPDATE feeds SET etag = NULL, last_modified = NULL, last_refreshed_at = NULL, "
+                     "last_status = NULL, last_error = NULL, last_new = 0, trimmed = 0")
     if "feed_items" in tables:
         conn.execute("DELETE FROM feed_items WHERE state != 'dismissed'")
 

@@ -1127,8 +1127,8 @@ def test_backup_keeps_feeds_and_dismissed_items_only(client, web):
             open(path, "wb").write(zf.read("recipes.db"))
         con = sqlite3.connect(path)
         try:
-            assert con.execute("SELECT url, name, etag, last_modified FROM feeds").fetchall() == \
-                [(url, "Test Kitchen", None, None)]
+            assert con.execute("SELECT url, name, etag, last_modified, last_refreshed_at, last_status FROM feeds"
+                               ).fetchall() == [(url, "Test Kitchen", None, None, None, None)]
             assert con.execute("SELECT title, state FROM feed_items").fetchall() == [("keep", "dismissed")]
         finally:
             con.close()
@@ -1151,7 +1151,9 @@ def test_backup_keeps_feeds_and_dismissed_items_only(client, web):
         assert [(i["title"], i["state"]) for i in items(client, "dismissed")["items"]] == [("keep", "dismissed")]
         assert items(client)["items"] == []
         web.requests.clear()
-        result = refresh(client)["feeds"][0]
+        # The page's own refresh (skip_recent), minutes after the backup:
+        # the feed isn't left out as "refreshed a moment ago" (GPT review of 0259).
+        result = client.post("/api/feeds/refresh", headers=H, json={"skip_recent": True}).json()["feeds"][0]
         assert result["status"] == "refreshed" and "If-None-Match" not in web.requests[-1][1]
         after = by_title(items(client))
         assert set(after) == {"seen", "new", "added"} and after["added"]["in_library"]["id"] == rid
@@ -1411,3 +1413,86 @@ def test_page_open_leaves_out_feeds_refreshed_a_moment_ago(client, web):
     r = client.post("/api/feeds/refresh", headers=H, json={"skip_recent": True}).json()
     assert len(r["feeds"]) == 1 and r["skipped"] == 0 and web.urls() == [url]
     assert len(refresh(client)["feeds"]) == 1                 # Refresh: every feed
+
+
+def test_a_feed_with_too_much_markup_is_refused_before_parsing(monkeypatch):
+    """feedparser's time grows with the markup, not the 50 items kept (10 MB
+    of tiny items: 16 s): over MAX_FEED_MARKUP "<", refused before it
+    (GPT review of 0259)."""
+    from app import feeds
+    called = []
+    monkeypatch.setattr(feeds.feedparser, "parse", lambda *a, **k: called.append(1))
+    items_ = "".join(f"<item><title>T{i}</title><link>https://b.example/{i}</link></item>" for i in range(40000))
+    doc = f'<?xml version="1.0"?><rss version="2.0"><channel><title>x</title>{items_}</channel></rss>'.encode()
+    with pytest.raises(feeds.FeedError, match="too large"):
+        feeds.parse_feed(doc, "https://b.example/feed", "application/rss+xml")
+    assert called == []
+
+
+def test_a_feed_read_past_the_deadline_is_not_stored(client, web, monkeypatch):
+    """The deadline covers parsing too: a feed whose parse ends past it is
+    "not reached", its items not stored (GPT review of 0259)."""
+    from app import feeds
+    url = "https://blog.example/feed"
+    one_feed(web, client, [{"title": "P", "link": "https://blog.example/p", "date": recent()}])
+    web.page(url, rss([{"title": "Late", "link": "https://blog.example/late", "date": recent()}]))
+    real = feeds.parse_feed
+
+    def slow_parse(*a, **k):
+        parsed = real(*a, **k)
+        time.sleep(0.3)
+        return parsed
+    monkeypatch.setattr(feeds, "parse_feed", slow_parse)
+    monkeypatch.setattr(feeds, "MAX_FEED_REFRESH_SECONDS", 0.2)
+    started = time.monotonic()
+    result = refresh(client)["feeds"][0]
+    assert result["status"] == "not_reached" and time.monotonic() - started < 5
+    assert "Late" not in by_title(items(client))
+
+
+def test_not_reached_feeds_go_first(client, web):
+    """The feeds the last refresh didn't reach are fetched first (GPT
+    review of 0259)."""
+    from app import models
+    from app.database import SessionLocal
+    for name in ("one", "two", "three"):
+        one_feed(web, client, [{"title": name, "link": f"https://{name}.example/p", "date": recent()}],
+                 url=f"https://{name}.example/feed")
+    with SessionLocal() as db:
+        db.query(models.Feed).filter(models.Feed.url == "https://three.example/feed").update({"last_status": "not_reached"})
+        db.commit()
+    web.requests.clear()
+    refresh(client)
+    assert web.urls()[0] == "https://three.example/feed"
+
+
+def test_two_feeds_items_for_one_page_save_it_once(client, web, monkeypatch):
+    """Items of two feeds pointing at one recipe, added at the same time:
+    the library check and the save are one step across items, so one is
+    saved and the other is "In library" (GPT review of 0259)."""
+    from app.routes import feeds as feed_routes
+    for name in ("a", "b"):
+        one_feed(web, client, [{"title": f"Same tart {name}", "link": "https://recipes.example/tart", "date": recent()}],
+                 url=f"https://{name}.example/feed")
+    web.page("https://recipes.example/tart", recipe_page("Same tart"), content_type="text/html")
+    got = by_title(items(client))
+    real = feed_routes.save_unreviewed_recipe
+    inside = threading.Barrier(2, timeout=1)
+
+    def slow_save(*a, **k):
+        try:
+            inside.wait()                   # both here at once only without the lock
+        except threading.BrokenBarrierError:
+            pass
+        return real(*a, **k)
+    monkeypatch.setattr(feed_routes, "save_unreviewed_recipe", slow_save)
+    out = {}
+    threads = [threading.Thread(target=lambda n=n: out.update({n: client.post(
+        f"/api/feed-items/{got[f'Same tart {n}']['id']}/add", headers=H).json()})) for n in ("a", "b")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(20)
+    results = sorted(r["result"] for r in out.values())
+    assert results == ["added", "in_library"], out
+    _forget(client, next(r["recipe"]["id"] for r in out.values() if r["result"] == "added"))

@@ -38,7 +38,7 @@ import defusedxml.ElementTree
 import feedparser
 from feedparser.encodings import convert_to_utf8   # what feedparser.parse decodes with (6.0.x)
 from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning
-from sqlalchemy import delete, exists, func, insert, literal, or_, select, update, DateTime, Integer, Text, String
+from sqlalchemy import case, delete, exists, func, insert, literal, or_, select, update, DateTime, Integer, Text, String
 
 from . import duplicates, models
 from .database import SessionLocal
@@ -73,6 +73,11 @@ SUMMARY_CHARS = 280
 TITLE_CHARS = 300
 NAME_CHARS = 200
 MAX_URL_CHARS = 2000            # as a recipe's source_url (schemas.UrlIngestRequest)
+# Markup in a feed, counted as its "<" once decoded: feedparser's time
+# grows with it, and a thread can't be stopped mid-parse. 10 MB of the
+# smallest items (about 1.3 million "<") took 16 s; this many, about 3 s.
+# A full-content feed of 50 long posts has some tens of thousands.
+MAX_FEED_MARKUP = 200_000
 PREVIEW_CACHE_SIZE = 20
 PREVIEW_CACHE_SECONDS = 10 * 60
 
@@ -85,6 +90,7 @@ ACCEPT = ("application/rss+xml, application/atom+xml, application/xml;q=0.9, tex
 UNREADABLE = "This feed can't be read."
 NO_FEED_FOUND = "No RSS or Atom feed found at this address."
 ALREADY_IN_FEEDS = "Already in your feeds."
+TOO_LARGE = "This feed is too large to read."
 TOO_MANY_FEEDS = f"You have {MAX_FEEDS} feeds, the most there can be. Remove one to add another."
 
 
@@ -154,8 +160,13 @@ def parse_feed(data: bytes, url: str, content_type: str | None = None):
     # server or the document names. In UTF-7 or EBCDIC, which expat doesn't
     # read and in which "<!DOCTYPE" isn't ASCII, the first screen sees
     # nothing (review-0258 #2).
-    if _DECLARATION.search(convert_to_utf8(dict(headers), data, feedparser.FeedParserDict())):
+    decoded = convert_to_utf8(dict(headers), data, feedparser.FeedParserDict())
+    if _DECLARATION.search(decoded):
         raise FeedError(UNREADABLE)
+    if decoded.count(b"<") > MAX_FEED_MARKUP:
+        # Before feedparser: its work grows with the markup, not the items
+        # kept (GPT review of 0259).
+        raise FeedError(TOO_LARGE)
     # BytesIO, never bytes or a URL: see the module's docstring.
     parsed = feedparser.parse(io.BytesIO(data), response_headers=headers)
     if not parsed.get("version") and not parsed.get("entries"):
@@ -586,8 +597,14 @@ def _refresh_one(feed: dict, deadline: float, now: datetime) -> Outcome:
         resp = fetch(feed["url"], fetch_deadline, feed["etag"], feed["last_modified"])
         if resp.status_code == 304:
             return Outcome(feed["id"], "not_changed")
+        if time.monotonic() >= deadline:
+            return Outcome(feed["id"], "not_reached")
         parsed = parse_feed(resp.content, resp.url or feed["url"], resp.headers.get("Content-Type"))
         found = candidates(parsed, feed["url"], now)
+        if time.monotonic() >= deadline:
+            # Read past the deadline (a parse can't be stopped; at most a
+            # few seconds, MAX_FEED_MARKUP): not stored, as if not reached.
+            return Outcome(feed["id"], "not_reached")
     except (FeedError, UrlValidationError) as e:
         if time.monotonic() >= deadline:
             return Outcome(feed["id"], "not_reached")
@@ -690,7 +707,10 @@ def _refresh_locked(now: datetime | None, skip_recent: bool = False) -> dict:
     now = now or utc_now()
     db = SessionLocal()
     try:
-        rows = db.query(models.Feed).order_by(models.Feed.id).all()
+        # Feeds the last refresh didn't reach go first, so slow feeds early
+        # in the list can't keep later ones waiting (GPT review of 0259).
+        rows = db.query(models.Feed).order_by(case((models.Feed.last_status == "not_reached", 0), else_=1),
+                                              models.Feed.id).all()
         kept = [f for f in rows if not (skip_recent and _recent(f, now))]
         feeds = [{"id": f.id, "url": f.url, "etag": f.etag, "last_modified": f.last_modified} for f in kept]
         skipped = len(rows) - len(kept)

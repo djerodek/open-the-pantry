@@ -477,3 +477,52 @@ def test_a_slow_refresh_on_its_own_and_behind_a_proxy(server, page, feeds):
     wait_until(pg, "!document.querySelector('#feeds-refresh').hasAttribute('aria-busy')", timeout=15)
     assert pg.inner_text("#feeds-progress") == ("Refreshing is taking a while: "
                                                  "new items will show on your next visit.")
+
+
+def test_add_from_the_dismissed_tab_moves_the_item(server, page, feeds):
+    """Added from Dismissed, directly or from its preview: the row leaves
+    the Dismissed tab (after the dialog closes, for a preview), the focus
+    goes to the next item, and the Feed tab shows it as Added (GPT review
+    of 0259)."""
+    f = feeds.add()
+    direct = feeds.item(f, "Direct pie", 1, state="dismissed")
+    viewed = feeds.item(f, "Viewed pie", 2, state="dismissed")
+    kept = feeds.item(f, "Kept pie", 3, state="dismissed")
+    p = page()
+    pg = p.page
+    saved = {}
+
+    def add(route):
+        item = int(route.request.url.rsplit("/", 2)[-2])
+        saved[item] = True
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "result": "added", "recipe": {"id": 999990 + item % 9, "title": "Pie", "deleted": False},
+            "message": "Added to your recipes, from the feed Test Kitchen."}))
+
+    def preview(route):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "item_id": viewed, "title": "Viewed pie", "servings": None, "prep_time": None, "cook_time": None,
+            "total_time": None, "ingredients": ["1 crust"], "steps": ["Bake."],
+            "source_url": "https://blog.example/viewed", "state": "dismissed", "recipe": None,
+            "in_library": None, "same_title": None}))
+    pg.route("**/api/feed-items/*/add", add)
+    pg.route(f"**/api/feed-items/{viewed}/preview", preview)
+    _open(pg, server["url"])
+    pg.click("#feeds-tab-dismissed")
+    pg.wait_for_selector(f"#feeds-panel-dismissed .feed-item[data-id='{direct}']")
+    pg.click(f".feed-item[data-id='{direct}'] .feed-item-add")
+    wait_until(pg, f"!document.querySelector(\".feed-item[data-id='{direct}']\")")
+    assert pg.inner_text("#feeds-tab-dismissed") == "Dismissed (2)"
+    assert pg.evaluate("document.activeElement.closest('.feed-item')?.dataset.id") == str(viewed)
+    # From the preview: the row stays while the dialog is open, then goes.
+    pg.click(f".feed-item[data-id='{viewed}'] .feed-item-open")
+    pg.wait_for_selector(".feed-preview-add")
+    pg.click(".feed-preview-add")
+    pg.wait_for_selector(".feed-preview-action .feed-item-state")
+    assert pg.locator(f".feed-item[data-id='{viewed}']").count() == 1
+    pg.keyboard.press("Escape")
+    pg.wait_for_selector("#recipe-detail-overlay", state="hidden")
+    wait_until(pg, f"!document.querySelector(\".feed-item[data-id='{viewed}']\")")
+    assert pg.inner_text("#feeds-tab-dismissed") == "Dismissed (1)"
+    assert pg.evaluate("document.activeElement.closest('.feed-item')?.dataset.id") == str(kept)
+    assert saved == {direct: True, viewed: True}

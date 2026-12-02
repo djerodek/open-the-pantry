@@ -131,8 +131,9 @@ Son fonctionnement :
     de nouveau.
   - **Fils** : ils passent par le même client et les mêmes limites, de la
     page du site au fil qu'elle nomme et à chaque article prévisualisé ou
-    ajouté; une actualisation prend au plus 2 minutes, 4 fils à la fois, et
-    au plus 50 fils peuvent être ajoutés. L'analyseur de fils ne va jamais
+    ajouté; une actualisation prend au plus 2 minutes, 4 fils à la fois (un
+    fil de plus de 200 000 « < » est refusé avant d'être analysé), et au
+    plus 50 fils peuvent être ajoutés. L'analyseur de fils ne va jamais
     rien chercher lui-même. Un fil avec une déclaration de type de document
     ou d'entité (DTD), quel que soit le jeu de caractères qu'il nomme, est
     refusé, comme les anciens fils RSS 0.91 de
