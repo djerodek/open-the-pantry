@@ -197,6 +197,10 @@ a { color: var(--color-focus); }
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
+/* Except a heading or the main area the app moves the focus to for screen
+   readers (tabindex -1: nothing to press, and not reachable with Tab):
+   Safari ringed the Feeds heading after a tap (owner's recording). */
+h1[tabindex="-1"]:focus-visible, h2[tabindex="-1"]:focus-visible, main[tabindex="-1"]:focus-visible { outline: none; }
 
 .visually-hidden {
   position: absolute;
@@ -469,6 +473,17 @@ a { color: var(--color-focus); }
 
 .sidebar[data-collapsed="true"] {
   margin-left: calc(-1 * var(--sidebar-width));
+}
+/* Before app.js has set it (the first paint at launch), the drawer is
+   closed on a phone, open beside the list on a wider screen: it was drawn
+   open over a blank list for a moment at each start on the owner's iPhone. */
+@media (max-width: 720px) {
+  .sidebar:not([data-collapsed]) { margin-left: calc(-1 * var(--sidebar-width)); }
+}
+/* On a phone, Feeds is in the ⋮ menu (reference.js layoutTopbar); kept out
+   of the bar from the first paint too. */
+@media not all and (min-width: 48rem) {
+  #feeds-link { display: none; }
 }
 
 @media (max-width: 720px) {

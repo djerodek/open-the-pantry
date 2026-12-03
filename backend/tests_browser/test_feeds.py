@@ -559,3 +559,43 @@ def test_the_library_stays_laid_out_under_the_page(server, page, api, feeds):
     pg.click("#feeds-back")
     pg.wait_for_selector("#feeds-page", state="hidden")
     assert pg.evaluate("window.scrollY") == y
+
+
+def test_the_first_paint_on_a_phone_before_the_scripts(server, page):
+    """Before app.js runs (the first paint at launch): on a phone the tag
+    drawer is closed and the Feeds link out of the bar, as the scripts set
+    them; the owner's iPhone drew the drawer open over a blank list, and
+    the Feeds link in the bar, at each start."""
+    p = page()
+    pg = p.page
+    pg.set_viewport_size({"width": 390, "height": 844})
+    pg.route("**/js/*.js", lambda route: route.abort())
+    pg.goto(server["url"])
+    pg.wait_for_selector("#sidebar", state="attached")
+    assert pg.evaluate("document.querySelector('#sidebar').getBoundingClientRect().right") <= 0
+    assert pg.evaluate("getComputedStyle(document.querySelector('#feeds-link')).display") == "none"
+    # A wider screen: the list's column beside the drawer, and the link.
+    pg.set_viewport_size({"width": 1280, "height": 900})
+    pg.wait_for_timeout(400)                       # the drawer's own slide
+    assert pg.evaluate("document.querySelector('#sidebar').getBoundingClientRect().right") > 0
+    assert pg.evaluate("getComputedStyle(document.querySelector('#feeds-link')).display") != "none"
+
+
+def test_a_heading_given_the_focus_has_no_ring(server, page, feeds):
+    """The Feeds heading takes the focus for screen readers when the page
+    opens; it has nothing to press, so no focus ring (Safari drew one after
+    a tap). Buttons keep theirs."""
+    feeds.add()
+    p = page()
+    pg = p.page
+    pg.goto(server["url"] + "/#feeds")
+    pg.wait_for_selector("#feeds-page:not([hidden])")
+    pg.keyboard.press("Shift+Tab")
+    pg.keyboard.press("Tab")                       # keyboard use: :focus-visible applies
+    pg.evaluate("document.querySelector('#feeds-heading').focus()")
+    assert pg.evaluate("document.activeElement.id") == "feeds-heading"
+    assert pg.evaluate("getComputedStyle(document.querySelector('#feeds-heading')).outlineStyle") == "none"
+    pg.focus("#feeds-refresh")
+    pg.keyboard.press("Shift+Tab")
+    pg.keyboard.press("Tab")
+    assert pg.evaluate("getComputedStyle(document.activeElement).outlineStyle") == "solid"
