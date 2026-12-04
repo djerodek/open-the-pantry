@@ -474,8 +474,13 @@ function itemRow(item, tab) {
     onclick: (e) => openPreview(item, e.currentTarget) });
   const meta = [item.feed_name, fmtDate(item.date)].filter(Boolean).join(" · ");
   li.appendChild(el("div", { class: "feed-item-main" }, [
-    el("h2", { class: "feed-item-title" }, [el("span", { class: "feed-item-marker" }), open]),
-    meta ? el("p", { class: "feed-item-meta", text: meta }) : null,
+    // Title, source and date stay beside the photo (head: its own block,
+    // as wide as what's left of the row); the summary wraps around it and
+    // under (owner, 2026-12-04).
+    el("div", { class: "feed-item-head" }, [
+      el("h2", { class: "feed-item-title" }, [el("span", { class: "feed-item-marker" }), open]),
+      meta ? el("p", { class: "feed-item-meta", text: meta }) : null,
+    ]),
     item.summary ? el("p", { class: "feed-item-summary", text: item.summary }) : null,
     el("div", { class: "feed-item-actions" }),
     el("p", { class: "feed-item-error", hidden: "" }),

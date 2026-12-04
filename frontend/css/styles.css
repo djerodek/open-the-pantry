@@ -2471,6 +2471,7 @@ html.feeds-open #batch-bar { visibility: hidden; }
 }
 @media (min-width: 48rem) { .feed-thumb { width: 6rem; height: 6rem; } }
 .feed-item-main { min-width: 0; }
+.feed-item.has-thumb .feed-item-head { display: flow-root; }
 .feed-item-title { margin: 0 0 0.2rem; font-size: 1.02rem; font-family: var(--font-display); }
 /* The title opens the preview: a button drawn as a link, at least 24px tall. */
 .feed-item-open {

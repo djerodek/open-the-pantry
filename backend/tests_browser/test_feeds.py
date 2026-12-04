@@ -644,7 +644,8 @@ def test_buttons_line_up_with_and_without_a_photo(server, page, feeds):
     the item's left edge, as in an item without a photo (owner's screenshot,
     2026-12-04)."""
     f = feeds.add()
-    shown = feeds.item(f, "With photo", 1, thumbnail_url="https://img.example/ok.png")
+    shown = feeds.item(f, "With photo and a long title, Big, Buttery Crumbs and a Tall Cranberry Coffee Cake", 1,
+                       state="seen", thumbnail_url="https://img.example/ok.png")
     feeds.item(f, "Without photo", 2)
     p = page()
     pg = p.page
@@ -656,6 +657,10 @@ def test_buttons_line_up_with_and_without_a_photo(server, page, feeds):
         li.querySelector('.feed-item-actions').getBoundingClientRect().left,
         li.getBoundingClientRect().left])""")
     assert len(lefts) == 2 and all(a == b for a, b in lefts), lefts
-    # The text beside the photo starts right of it.
-    assert pg.evaluate("document.querySelector('.feed-item.has-thumb .feed-item-open').getBoundingClientRect().left"
-                       " > document.querySelector('.feed-item.has-thumb .feed-thumb').getBoundingClientRect().right")
+    # The title, long as it is, and the source and date stay beside the
+    # photo, wrapped there (owner, 2026-12-04).
+    for part in (".feed-item-open", ".feed-item-meta"):
+        assert pg.evaluate(f"(() => {{ const li = document.querySelector('.feed-item.has-thumb');"
+                           f" const r = li.querySelector('{part}').getBoundingClientRect();"
+                           f" const t = li.querySelector('.feed-thumb').getBoundingClientRect();"
+                           f" return r.left > t.right && r.top < t.bottom; }})()"), part
