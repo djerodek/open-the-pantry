@@ -70,6 +70,19 @@
 
 <div class="app-shell">
   <nav id="sidebar" class="sidebar" aria-labelledby="sidebar-heading">
+    <!-- How the list is grouped, and the Filters panel's button: in the
+         drawer, leaving sort and Select above the list (owner, 2026-12-04). -->
+    <div class="sidebar-view">
+      <div class="grouping-toggle" role="group" aria-label="Group recipes by">
+        <button type="button" data-group="all" aria-pressed="true">All</button>
+        <button type="button" data-group="meal_type" aria-pressed="false">Meal Type</button>
+        <button type="button" data-group="cooking_style" aria-pressed="false">Cooking Style</button>
+        <button type="button" data-group="main_ingredient" aria-pressed="false">Main Ingredient</button>
+      </div>
+      <button type="button" id="filters-toggle" class="btn-secondary" aria-expanded="false" aria-controls="filter-panel" hidden>
+        Filters
+      </button>
+    </div>
     <!-- Says what the drawer is for: it's the tag browser, which ☰ alone doesn't. -->
     <div class="sidebar-intro">
       <h2 id="sidebar-heading" class="sidebar-heading">Browse by tag</h2>
@@ -80,16 +93,7 @@
 
   <main id="main-content" tabindex="-1">
     <div class="toolbar-row">
-      <div class="grouping-toggle" role="group" aria-label="Group recipes by">
-        <button type="button" data-group="all" aria-pressed="true">All</button>
-        <button type="button" data-group="meal_type" aria-pressed="false">Meal Type</button>
-        <button type="button" data-group="cooking_style" aria-pressed="false">Cooking Style</button>
-        <button type="button" data-group="main_ingredient" aria-pressed="false">Main Ingredient</button>
-      </div>
       <div class="toolbar-actions">
-        <button type="button" id="filters-toggle" class="btn-secondary" aria-expanded="false" aria-controls="filter-panel" hidden>
-          Filters
-        </button>
         <!-- Hidden until something is actually filtering; app.js keeps the
              count in the label so active filtering is visible at a glance. -->
         <button type="button" id="clear-filters-btn" class="btn-secondary btn-clear-filters" hidden>

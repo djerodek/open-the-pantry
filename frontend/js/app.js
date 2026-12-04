@@ -1202,7 +1202,9 @@ function closeFilterPanel() {
   panel.hidden = true;
   const toggle = $("#filters-toggle");
   toggle.setAttribute("aria-expanded", "false");
-  toggle.focus();
+  // In a closed drawer the button is off screen: the focus goes to ☰,
+  // which opens it.
+  (isDrawer() && !sidebarOpen() ? $("#sidebar-toggle") : toggle).focus();
 }
 
 // Escape closes the panel too, unless a dialog is open (it has its own).
@@ -1212,12 +1214,21 @@ document.addEventListener("keydown", (e) => {
   closeFilterPanel();
 });
 
+// The button is in the drawer (0268); the panel opens above the list, so on
+// a phone the drawer closes to show it.
 $("#filters-toggle").addEventListener("click", () => {
   const panel = $("#filter-panel");
   const willOpen = panel.hidden;
   panel.hidden = !willOpen;
   $("#filters-toggle").setAttribute("aria-expanded", String(willOpen));
-  if (willOpen) renderFilterPanel();
+  if (willOpen) {
+    renderFilterPanel();
+    if (isDrawer()) {
+      setSidebar(false);
+      const title = $("#filter-panel-title");
+      if (title) { title.setAttribute("tabindex", "-1"); title.focus(); }
+    }
+  }
 });
 
 // -------------------------------------------------------------------

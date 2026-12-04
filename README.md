@@ -170,8 +170,9 @@ undated item while the feed lists it).
   each scores against the rules.
 - **Search** covers every field, forgives typos, takes `-word` to leave a
   word out, and puts the best match first; the ⓘ beside it lists what it
-  understands. Filters stack, and a filter tapped twice leaves its recipes
-  out. **In season in Quebec**, off unless turned on in Settings, keeps
+  understands. Filters, and grouping by meal type, cooking style or main
+  ingredient, are in the ☰ menu; filters stack, and one tapped twice leaves
+  its recipes out. **In season in Quebec**, off unless turned on in Settings, keeps
   recipes with Quebec produce in high season this month (Mangez Québec's
   calendar; not greenhouse produce, potatoes, garlic, onions or herbs).
 - **On a recipe**: ratings, servings, logged cook time, notes; ½ / 1× / 2×

@@ -10,6 +10,16 @@ import zipfile
 from .conftest import add_recipe, wait_until
 
 
+
+def tap_filters(pg):
+    """The Filters button, in the drawer since 0268: ☰ first when the drawer
+    is closed (a phone)."""
+    if pg.evaluate("document.querySelector('#sidebar').getAttribute('data-collapsed') === 'true'"):
+        pg.click("#sidebar-toggle")
+        wait_until(pg, "document.querySelector('#sidebar').getBoundingClientRect().left >= 0")
+    pg.click("#filters-toggle")
+
+
 def _open_settings(p, url):
     p.page.goto(url)
     p.page.wait_for_selector(".recipe-card, .empty-state, #recipe-list", timeout=10000)
@@ -1124,11 +1134,11 @@ def test_in_season_filter(server, api, page):
 
     p.page.goto(server["url"])
     search()
-    p.page.click("#filters-toggle")
+    tap_filters(p.page)
     assert p.page.locator(chip).count() == 0              # off until turned on
-    p.page.click("#filters-toggle")
+    tap_filters(p.page)
     toggle_setting()
-    p.page.click("#filters-toggle")
+    tap_filters(p.page)
     assert p.page.inner_text(chip) == "In season in Quebec in October"
     p.page.click(chip)
     wait_until(p.page, f"{cards}.length === 1 && {cards}[0].textContent.includes('Squash soup')")
@@ -1141,7 +1151,7 @@ def test_in_season_filter(server, api, page):
     assert p.page.evaluate("localStorage.getItem('recipe-app-season-filter')") == "true"
     p.page.click(chip)
     wait_until(p.page, f"{cards}.length === 1")
-    p.page.click("#filters-toggle")
+    tap_filters(p.page)
     toggle_setting()
     wait_until(p.page, f"{cards}.length === 2")
     assert p.page.evaluate("localStorage.getItem('recipe-app-season-filter')") == "false"
@@ -1162,7 +1172,7 @@ def test_a_time_filter_tapped_twice_leaves_its_recipes_out(server, api, page):
     cards = "document.querySelectorAll('.recipe-card')"
     titles = f"[...{cards}].map((c) => c.querySelector('h2, h3').textContent).join('|')"
     wait_until(p.page, f"{cards}.length === 3")
-    p.page.click("#filters-toggle")
+    tap_filters(p.page)
     hour = ".time-filter-row:not(.sub) button.filter-chip:text-is('≤ 1h')"
     p.page.click(hour)
     wait_until(p.page, f"{cards}.length === 1")
@@ -1761,3 +1771,27 @@ def test_line_icons_and_a_scan_behind_a_proxy(server, api, page):
         assert pg.locator(f".source-type-picker svg.icon-{name}").count() == 1, name
     pg.click(".source-type-picker button:has-text('Check email inbox')")
     wait_until(pg, "document.querySelector('.scan-status').textContent.includes('may still be running')")
+
+
+def test_grouping_and_filters_are_in_the_drawer(server, page):
+    """Owner, 2026-12-04: above the list only sort and Select (and Clear
+    filters while filtering); grouping and Filters in the ☰ drawer. On a
+    phone, Filters closes the drawer to show the panel, and closing the
+    panel puts the focus on ☰."""
+    p = page()
+    pg = p.page
+    pg.set_viewport_size({"width": 390, "height": 844})
+    pg.goto(server["url"])
+    pg.wait_for_selector("#recipe-list-region")
+    assert pg.evaluate("!!document.querySelector('#sidebar .grouping-toggle')"
+                       " && !!document.querySelector('#sidebar #filters-toggle')")
+    shown = pg.evaluate("[...document.querySelectorAll('.toolbar-row button, .toolbar-row select')]"
+                        ".filter((e) => e.offsetParent).map((e) => e.id)")
+    assert shown == ["sort-select", "select-mode-toggle"]
+    tap_filters(pg)
+    pg.wait_for_selector("#filter-panel:not([hidden])")
+    assert pg.get_attribute("#sidebar", "data-collapsed") == "true"
+    assert pg.evaluate("document.activeElement.id") == "filter-panel-title"
+    pg.click(".filter-panel-close")
+    pg.wait_for_selector("#filter-panel", state="hidden")
+    assert pg.evaluate("document.activeElement.id") == "sidebar-toggle"

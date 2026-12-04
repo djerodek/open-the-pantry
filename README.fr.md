@@ -203,8 +203,10 @@ chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
   règles.
 - **La recherche** couvre tous les champs, pardonne les fautes de frappe,
   accepte `-mot` pour exclure un mot, et met la meilleure correspondance en
-  premier; le ⓘ à côté explique ce qu'elle comprend. Les filtres se
-  combinent, et un filtre touché deux fois exclut ses recettes. **De
+  premier; le ⓘ à côté explique ce qu'elle comprend. Les filtres, et le
+  regroupement par type de repas, style de cuisson ou ingrédient principal,
+  sont dans le menu ☰; les filtres se combinent, et un filtre touché deux
+  fois exclut ses recettes. **De
   saison au Québec**, à activer dans les Paramètres, garde les recettes avec
   des fruits et légumes du Québec en haute saison ce mois-ci (calendrier de
   Mangez Québec; ni produits de serre, ni pommes de terre, ail, oignons ou
