@@ -248,6 +248,8 @@ def _draft(link: str):
     (with the reason) when the page has no complete recipe."""
     # Asked for as the feed was, under the app's own name: the owner's blogs
     # refused the browser name with 403 for the posts too (2026-12-04).
+    # No second try as a browser when the page is refused: that is the
+    # site's choice; only the photo, a public file, is (GPT review of 0272).
     return require_complete(_run_heavy(ingest_url, link, user_agent=feeds.FEED_USER_AGENT))
 
 

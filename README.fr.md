@@ -180,7 +180,8 @@ d'un blogue suffit : son fil est trouvé à partir de la page. Jusqu'à 50 fils,
 chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
 élément sans date tant que le fil le liste).
 - Un titre ouvre la recette lue dans l'article, sans rien enregistrer;
-  **Ajouter** l'enregistre *À vérifier*, avec l'adresse de l'article. Un
+  **Ajouter** l'enregistre *À vérifier*, avec l'adresse de l'article et sa
+  photo (celle de l'article, sinon la vignette du fil). Un
   article dont l'adresse est déjà dans votre bibliothèque (Récemment
   supprimées comprises) affiche **Dans la bibliothèque**; un article qui n'a
   que le même titre peut quand même être ajouté.
@@ -326,7 +327,9 @@ courriel, la restauration d'une sauvegarde et l'horaire des sauvegardes.
   sous son propre nom, et un site derrière une vérification anti-robots
   (souvent Cloudflare) peut la refuser (HTTP 403). Le fil ou l'article le
   dit; un article peut quand même être ajouté par son adresse depuis le
-  menu +, qui demande comme un navigateur.
+  menu +, qui demande comme un navigateur. Seule la photo de la recette
+  ajoutée, un fichier public, est redemandée comme un navigateur si elle
+  est refusée.
 
 ## Journal
 

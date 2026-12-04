@@ -1656,6 +1656,9 @@ def test_a_refused_post_says_why(client, web):
     assert r.status_code == 422
     assert r.json()["detail"] == ("blog.example refused the post (HTTP 403): "
                                   "the site turns away feed readers it doesn't know.")
+    # Not asked for again as a browser: only the added recipe's photo is
+    # (GPT review of 0272).
+    assert web.urls().count("https://blog.example/p") == 1
 
 
 def test_clear_dismissed(client, web):

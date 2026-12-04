@@ -151,7 +151,8 @@ schedule. A blog's address is enough: its feed is found from the page. Up to
 50 feeds, each keeping its newest 50 items from the last 30 days (an
 undated item while the feed lists it).
 - A title opens the recipe read from the post, without saving anything;
-  **Add** saves it as *To review*, with the post's own address. A post
+  **Add** saves it as *To review*, with the post's own address and its
+  photo (the post's own, else the feed's thumbnail). A post
   whose address is already in your library (Recently deleted included)
   shows **In library**; one with only the same title can still be added.
 - **Dismiss all** empties the Feed tab; an added post can be dismissed too,
@@ -269,7 +270,8 @@ backup schedule.
   posts it previews and adds from them, under its own name, and a site
   behind a bot check (often Cloudflare) can refuse it (HTTP 403). The feed
   or the post says so; a post can still be added by its address from the
-  + menu, which asks as a browser.
+  + menu, which asks as a browser. Only the added recipe's photo, a public
+  file, is asked for again as a browser when refused.
 
 ## Logs
 
