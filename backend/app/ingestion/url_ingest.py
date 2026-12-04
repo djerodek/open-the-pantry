@@ -226,7 +226,13 @@ def require_complete(result):
 
 
 class SiteRefusedError(UrlValidationError):
-    """The site answered with an error status (often a bot check)."""
+    """The site answered with an error status (often a bot check). host,
+    status, and challenge (a Cloudflare check page) for callers with their
+    own wording (feeds.py)."""
+
+    def __init__(self, message: str, host: str = "", status: int = 0, challenge: bool = False):
+        super().__init__(message)
+        self.host, self.status, self.challenge = host, status, challenge
 
 
 class FetchTooLargeError(UrlValidationError):
@@ -294,7 +300,8 @@ def _read_limited(resp, url: str, max_bytes: int, deadline: float) -> bytes:
 
 
 def safe_get(url: str, timeout: int = 15, max_bytes: int = MAX_PAGE_BYTES,
-             deadline: float | None = None, extra_headers: dict | None = None) -> requests.Response:
+             deadline: float | None = None, extra_headers: dict | None = None,
+             user_agent: str | None = None) -> requests.Response:
     """requests.get()'s default (allow_redirects=True) follows redirects
     without re-validating them -- a page could return a 302 to
     169.254.169.254 or an internal address, completely bypassing
@@ -316,10 +323,11 @@ def safe_get(url: str, timeout: int = 15, max_bytes: int = MAX_PAGE_BYTES,
 
     extra_headers go with every hop beside the User-Agent: a feed's Accept
     and its conditional GET (feeds.py). A 304 comes back as the response,
-    like any status under 400."""
+    like any status under 400. user_agent: feeds name themselves (feeds.py
+    FEED_USER_AGENT); pages are asked for as a browser (0153)."""
     if deadline is None:
         deadline = time.monotonic() + TOTAL_FETCH_SECONDS
-    headers = {**(extra_headers or {}), "User-Agent": USER_AGENT}
+    headers = {**(extra_headers or {}), "User-Agent": user_agent or USER_AGENT}
     current_url = url
     for _ in range(MAX_REDIRECTS + 1):
         host = requests.compat.urlparse(current_url).hostname or log_url(current_url)
@@ -371,11 +379,17 @@ def safe_get(url: str, timeout: int = 15, max_bytes: int = MAX_PAGE_BYTES,
             title = _page_title(resp.text)
             log.warning("GET %s refused: HTTP %s, page title %r, server %r", log_url(current_url),
                         resp.status_code, title, resp.headers.get("Server"))
+            # Cloudflare marks its check pages (cf-mitigated: challenge);
+            # older ones only by their title.
+            challenge = (resp.headers.get("cf-mitigated", "").lower() == "challenge"
+                         or (title or "").strip().lower() in ("just a moment...", "attention required! | cloudflare"))
             if resp.status_code in (401, 403, 429, 503):
                 raise SiteRefusedError(
                     f"{host} refused the request (HTTP {resp.status_code}). Sites with a bot check do this; "
-                    "save the page as a PDF or take a screenshot, and add that instead.")
-            raise SiteRefusedError(f"{host} answered with HTTP {resp.status_code}.")
+                    "save the page as a PDF or take a screenshot, and add that instead.",
+                    host=host, status=resp.status_code, challenge=challenge)
+            raise SiteRefusedError(f"{host} answered with HTTP {resp.status_code}.",
+                                   host=host, status=resp.status_code, challenge=challenge)
         return resp
     raise UrlValidationError("Too many redirects, or a redirect with no Location header.")
 

@@ -555,7 +555,9 @@ def test_the_library_stays_laid_out_under_the_page(server, page, api, feeds):
                       " return [r.top, r.left, r.width, r.height]; })()")
     assert box == [0, 0, 390, 600]                        # the whole screen
     assert pg.evaluate("document.querySelector('.app-shell').getBoundingClientRect().height") > 0
-    assert pg.evaluate("document.elementFromPoint(200, 300).closest('#feeds-page') !== null")
+    # Its corners too, the + button's included (DeepSeek review of 0265).
+    for x, y_ in ((5, 5), (200, 300), (385, 595), (360, 560)):
+        assert pg.evaluate(f"document.elementFromPoint({x}, {y_}).closest('#feeds-page') !== null"), (x, y_)
     pg.click("#feeds-back")
     pg.wait_for_selector("#feeds-page", state="hidden")
     assert pg.evaluate("window.scrollY") == y
@@ -598,4 +600,6 @@ def test_a_heading_given_the_focus_has_no_ring(server, page, feeds):
     pg.focus("#feeds-refresh")
     pg.keyboard.press("Shift+Tab")
     pg.keyboard.press("Tab")
+    # Chromium draws the focus ring as a CSS outline; Safari's would read
+    # "auto" (the browser tests run in Chromium only).
     assert pg.evaluate("getComputedStyle(document.activeElement).outlineStyle") == "solid"

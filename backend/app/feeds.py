@@ -42,7 +42,8 @@ from sqlalchemy import case, delete, exists, func, insert, literal, or_, select,
 
 from . import duplicates, models
 from .database import SessionLocal
-from .ingestion.url_ingest import UrlValidationError, log_url, redact_urls, safe_get, TOTAL_FETCH_SECONDS
+from .ingestion.url_ingest import (SiteRefusedError, UrlValidationError, log_url, redact_urls, safe_get,
+                                   TOTAL_FETCH_SECONDS)
 from .logging_setup import get_logger
 
 log = get_logger("feeds")
@@ -83,6 +84,12 @@ PREVIEW_CACHE_SECONDS = 10 * 60
 
 STATES = ("new", "seen", "dismissed", "added")
 
+# Feeds are asked for under the app's own name, as feed readers do: a
+# browser's name from a client that isn't one (no browser headers, its
+# own TLS handshake) is what bot checks look for, and the owner saw many
+# 403s that way. Recipe pages (previews, Add) still go as a browser
+# (url_ingest.USER_AGENT, 0153).
+FEED_USER_AGENT = "OpenThePantry (feed reader; +https://github.com/djerodek/open-the-pantry)"
 ACCEPT = ("application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, "
           "text/html;q=0.8, */*;q=0.5")
 
@@ -526,7 +533,22 @@ def fetch(url: str, deadline: float, etag: str | None = None, last_modified: str
         headers["If-None-Match"] = etag
     if last_modified:
         headers["If-Modified-Since"] = last_modified
-    return safe_get(url, deadline=deadline, extra_headers=headers)
+    try:
+        return safe_get(url, deadline=deadline, extra_headers=headers, user_agent=FEED_USER_AGENT)
+    except SiteRefusedError as e:
+        raise FeedError(refused_message(e)) from e
+
+
+def refused_message(e: SiteRefusedError) -> str:
+    """Why a site turned the feed away, in the page's words (the link
+    fetcher's own advice, a PDF or screenshot, is for recipe pages)."""
+    if e.challenge:
+        return f"{e.host} asks for a browser check (Cloudflare), which a feed reader can't pass."
+    if e.status in (401, 403):
+        return f"{e.host} refused the feed (HTTP {e.status}): the site turns away feed readers it doesn't know."
+    if e.status in (429, 503):
+        return f"{e.host} is busy or limiting requests (HTTP {e.status}). Try again later."
+    return f"{e.host} answered with HTTP {e.status}."
 
 
 def _validator(resp, name: str) -> str | None:
@@ -593,6 +615,7 @@ class Outcome:
     etag: str | None = None
     last_modified: str | None = None
     full: bool = False                  # a 200: the validators are replaced (or cleared)
+    final_url: str | None = None        # where a 200 came from, after redirects
 
 
 def _refresh_one(feed: dict, deadline: float, now: datetime) -> Outcome:
@@ -625,7 +648,8 @@ def _refresh_one(feed: dict, deadline: float, now: datetime) -> Outcome:
         return Outcome(feed["id"], "failed", error=UNREADABLE)
     status = "refreshed" if found.items else ("nothing_recent" if found.usable else "empty")
     return Outcome(feed["id"], status, items=found.items, over_cap=found.over_cap,
-                   etag=_validator(resp, "ETag"), last_modified=_validator(resp, "Last-Modified"), full=True)
+                   etag=_validator(resp, "ETag"), last_modified=_validator(resp, "Last-Modified"), full=True,
+                   final_url=(resp.url or feed["url"])[:MAX_URL_CHARS])
 
 
 def _save_outcome(db, outcome: Outcome, now: datetime) -> int:
@@ -633,7 +657,7 @@ def _save_outcome(db, outcome: Outcome, now: datetime) -> int:
     values = {"last_refreshed_at": now, "last_status": outcome.status, "last_error": outcome.error,
               "last_new": added, "trimmed": outcome.over_cap}
     if outcome.full:
-        values.update(etag=outcome.etag, last_modified=outcome.last_modified)
+        values.update(etag=outcome.etag, last_modified=outcome.last_modified, final_url=outcome.final_url)
     if outcome.status in ("not_changed", "not_reached", "failed"):
         values.pop("trimmed")           # unknown this time: as it was
     if outcome.status == "not_changed":
@@ -816,12 +840,15 @@ def add_feed(url: str, name: str | None = None, now: datetime | None = None) -> 
         try:
             if db.query(models.Feed).count() >= MAX_FEEDS:
                 raise FeedError(TOO_MANY_FEEDS)
+            # Compared with each feed's address and where it last led: two
+            # addresses redirecting to one feed are the same feed (GPT
+            # review of 0265).
             wanted = {duplicates.normalize_url(found.url), duplicates.normalize_url(found.final_url)} - {None}
-            for (existing,) in db.query(models.Feed.url):
-                if duplicates.normalize_url(existing) in wanted:
+            for row in db.query(models.Feed.url, models.Feed.final_url):
+                if {duplicates.normalize_url(u) for u in row if u} & wanted:
                     raise FeedError(ALREADY_IN_FEEDS)
             label = clean_text(name, NAME_CHARS) if name and name.strip() else ""
-            feed = models.Feed(url=found.url[:MAX_URL_CHARS],
+            feed = models.Feed(url=found.url[:MAX_URL_CHARS], final_url=found.final_url[:MAX_URL_CHARS],
                                name=label or found.title or (urlsplit(found.url).hostname or found.url)[:NAME_CHARS],
                                etag=found.etag, last_modified=found.last_modified, created_at=now)
             db.add(feed)

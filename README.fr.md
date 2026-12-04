@@ -315,6 +315,11 @@ courriel, la restauration d'une sauvegarde et l'horaire des sauvegardes.
 - **Les fils ne sont lus qu'à l'ouverture de la page** : un article publié
   puis retiré entre deux visites n'est jamais vu. Un fil sans guid qui
   change la forme de ses liens fait revenir ces articles comme nouveaux.
+- **Certains blogues refusent les lecteurs de fils** : l'application
+  demande les fils sous son propre nom, et un site derrière une
+  vérification anti-robots (souvent Cloudflare) peut la refuser (HTTP 403).
+  L'état du fil le dit; les articles du blogue peuvent quand même être
+  ajoutés par leur adresse.
 
 ## Journal
 

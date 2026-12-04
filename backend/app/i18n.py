@@ -67,6 +67,12 @@ _FR_PATTERNS = [
     # failed (translated below) pass through.
     _p(r"This feed can't be read\.", "Ce fil ne peut pas être lu."),
     _p(r"This feed is too large to read\.", "Ce fil est trop gros pour être lu."),
+    _p(r"^(.+) asks for a browser check \(Cloudflare\), which a feed reader can't pass\.$",
+       r"\1 demande une vérification de navigateur (Cloudflare), qu'un lecteur de fils ne peut pas passer."),
+    _p(r"^(.+) refused the feed \(HTTP (\d+)\): the site turns away feed readers it doesn't know\.$",
+       r"\1 a refusé le fil (HTTP \2) : le site renvoie les lecteurs de fils qu'il ne connaît pas."),
+    _p(r"^(.+) is busy or limiting requests \(HTTP (\d+)\)\. Try again later\.$",
+       r"\1 est occupé ou limite les requêtes (HTTP \2). Réessayez plus tard."),
     _p(r"No RSS or Atom feed found at this address\.", "Aucun fil RSS ou Atom trouvé à cette adresse."),
     _p(r"Already in your feeds\.", "Déjà dans vos fils."),
     _p(r"You have (\d+) feeds, the most there can be\. Remove one to add another\.",

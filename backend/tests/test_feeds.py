@@ -1552,3 +1552,60 @@ def test_a_refresh_that_cant_start_isnt_left_running(monkeypatch):
     assert feeds.refresh_status() == before and feeds.refresh_status() != {"status": "running"}
     assert feeds._refresh_lock.acquire(blocking=False)
     feeds._refresh_lock.release()
+
+
+def test_two_addresses_redirecting_to_one_feed_are_one_feed(client, web):
+    """The second address, or the feed's own, after a first that redirects
+    to it: "Already in your feeds" (GPT review of 0265)."""
+    final = "https://cdn.example/recipes.xml"
+    web.page(final, rss([{"title": "P", "link": "https://cdn.example/p", "date": recent()}]))
+    web.page("https://feeds.example/a.xml", status=301, headers={"Location": final})
+    web.page("https://mirror.example/rss", status=302, headers={"Location": final})
+    assert client.post("/api/feeds", headers=H, json={"url": "https://feeds.example/a.xml"}).status_code == 200
+    for again in ("https://mirror.example/rss", final):
+        r = client.post("/api/feeds", headers=H, json={"url": again})
+        assert r.status_code == 400 and r.json()["detail"] == "Already in your feeds.", again
+
+
+def test_a_redirect_learned_on_refresh_counts_too(client, web):
+    """A feed that starts redirecting later: its new home is learned on the
+    next refresh, and adding that address is refused."""
+    url, new_home = "https://blog.example/feed", "https://new.example/feed.xml"
+    one_feed(web, client, [{"title": "P", "link": "https://blog.example/p", "date": recent()}])
+    web.page(new_home, rss([{"title": "P", "link": "https://blog.example/p", "date": recent()}]))
+    web.page(url, status=301, headers={"Location": new_home})
+    refresh(client)
+    r = client.post("/api/feeds", headers=H, json={"url": new_home})
+    assert r.status_code == 400 and r.json()["detail"] == "Already in your feeds."
+
+
+def test_feeds_are_asked_for_as_a_feed_reader(client, web):
+    """Feeds go under the app's own name (a browser's name from a client
+    that isn't one is what bot checks catch); recipe pages still go as a
+    browser."""
+    from app import feeds
+    from app.ingestion.url_ingest import USER_AGENT
+    one_feed(web, client, [{"title": "P", "link": "https://blog.example/p", "date": recent()}])
+    assert {h["User-Agent"] for _, h in web.requests} == {feeds.FEED_USER_AGENT}
+    assert "OpenThePantry" in feeds.FEED_USER_AGENT and "Chrome" not in feeds.FEED_USER_AGENT
+    web.requests.clear()
+    item = by_title(items(client))["P"]
+    web.page("https://blog.example/p", recipe_page("P"), content_type="text/html")
+    client.post(f"/api/feed-items/{item['id']}/preview", headers=H)
+    assert web.requests and {h["User-Agent"] for _, h in web.requests} == {USER_AGENT}
+
+
+@pytest.mark.parametrize("status,headers,expected", [
+    (403, {}, "blog.example refused the feed (HTTP 403): the site turns away feed readers it doesn't know."),
+    (403, {"cf-mitigated": "challenge"},
+     "blog.example asks for a browser check (Cloudflare), which a feed reader can't pass."),
+    (429, {}, "blog.example is busy or limiting requests (HTTP 429). Try again later."),
+])
+def test_a_refused_feed_says_why(client, web, status, headers, expected):
+    """A refusal is worded for a feed (the PDF-or-screenshot advice is for
+    recipe pages), in both languages."""
+    from app.i18n import translate
+    web.page("https://blog.example/feed", status=status, headers=headers, content_type="text/html")
+    r = client.post("/api/feeds", headers=H, json={"url": "https://blog.example/feed"})
+    assert r.status_code == 400 and r.json()["detail"] == expected
+    assert translate(expected, "fr") != expected

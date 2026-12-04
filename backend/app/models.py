@@ -278,6 +278,9 @@ class Feed(Base):
 
     id = Column(Integer, primary_key=True)
     url = Column(String, nullable=False, unique=True)
+    # Where the address last led, after redirects (add, each full refresh):
+    # another address for the same feed is "already in your feeds".
+    final_url = Column(String, nullable=True)
     name = Column(String, nullable=False)
     # Conditional GET. Cleared in a backup, so the first refresh after a
     # restore fetches every feed in full (backup.leave_out_feed_items).
