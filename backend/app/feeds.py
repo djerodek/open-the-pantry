@@ -539,13 +539,14 @@ def fetch(url: str, deadline: float, etag: str | None = None, last_modified: str
         raise FeedError(refused_message(e)) from e
 
 
-def refused_message(e: SiteRefusedError) -> str:
-    """Why a site turned the feed away, in the page's words (the link
-    fetcher's own advice, a PDF or screenshot, is for recipe pages)."""
+def refused_message(e: SiteRefusedError, what: str = "feed") -> str:
+    """Why a site turned the feed (or one of its posts) away, in the page's
+    words (the link fetcher's own advice, a PDF or screenshot, is for the
+    Add dialog)."""
     if e.challenge:
         return f"{e.host} asks for a browser check (Cloudflare), which a feed reader can't pass."
     if e.status in (401, 403):
-        return f"{e.host} refused the feed (HTTP {e.status}): the site turns away feed readers it doesn't know."
+        return f"{e.host} refused the {what} (HTTP {e.status}): the site turns away feed readers it doesn't know."
     if e.status in (429, 503):
         return f"{e.host} is busy or limiting requests (HTTP {e.status}). Try again later."
     return f"{e.host} answered with HTTP {e.status}."

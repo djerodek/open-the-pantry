@@ -690,18 +690,20 @@ def _collect_after_heading(soup, pattern):
     return [r for r in results if r]
 
 
-def ingest_url(url: str) -> UrlIngestResult:
+def ingest_url(url: str, user_agent: str | None = None) -> UrlIngestResult:
     """
     Fetches the page through the guarded client, then parse_html().
     Raises NoRecipeFoundError if no tier finds a recipe. Doesn't check
-    completeness: see require_complete().
+    completeness: see require_complete(). user_agent: a feed item's page
+    is asked for as the feed was (feeds.FEED_USER_AGENT); otherwise as a
+    browser.
     """
     # One budget for the check's lookup and the whole fetch.
     deadline = time.monotonic() + TOTAL_FETCH_SECONDS
     validate_public_url(url, deadline)  # SSRF guard -- must run before any fetch, see above
 
     # One fetch, through the guarded client, shared by all three tiers.
-    resp = safe_get(url, deadline=deadline)
+    resp = safe_get(url, deadline=deadline, user_agent=user_agent)
     result = parse_html(resp.text, url, status=resp.status_code)
     result.final_url = resp.url or url
     # A page's photo given as "/img/x.jpg" is relative to the page: it

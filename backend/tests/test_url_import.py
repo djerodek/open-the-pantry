@@ -202,7 +202,7 @@ def test_a_relative_photo_is_resolved_against_the_page(monkeypatch):
         "recipeInstructions": "Boil."}) + "</script>")
     resp = type("R", (), {"text": page, "status_code": 200, "url": "https://example.com/recipes/soup"})()
     monkeypatch.setattr(url_ingest, "validate_public_url", lambda url, deadline=None: "93.184.216.34")
-    monkeypatch.setattr(url_ingest, "safe_get", lambda url, deadline=None: resp)
+    monkeypatch.setattr(url_ingest, "safe_get", lambda url, deadline=None, user_agent=None: resp)
     assert url_ingest.ingest_url("https://example.com/recipes/soup").image_url == "https://example.com/img/soup.jpg"
 
 

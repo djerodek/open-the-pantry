@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import duplicates, feeds, models, schemas
 from ..database import get_db, SessionLocal, TMP_DIR
 from ..ingestion.email_processing import _build_result
-from ..ingestion.url_ingest import UrlValidationError, ingest_url, log_url, require_complete
+from ..ingestion.url_ingest import SiteRefusedError, UrlValidationError, ingest_url, log_url, require_complete
 from ..logging_setup import get_logger
 from .common import _discard_temp_file, _download_and_save_showcase_image, _iso_utc, _run_heavy, save_lock, save_unreviewed_recipe
 
@@ -234,7 +234,9 @@ def _draft(link: str):
     """The recipe on an item's page, through the URL import, waiting for a
     heavy-job slot like an import from an email. Raises UrlValidationError
     (with the reason) when the page has no complete recipe."""
-    return require_complete(_run_heavy(ingest_url, link))
+    # Asked for as the feed was, under the app's own name: the owner's blogs
+    # refused the browser name with 403 for the posts too (2026-12-04).
+    return require_complete(_run_heavy(ingest_url, link, user_agent=feeds.FEED_USER_AGENT))
 
 
 def _load_item(item_id: int):
@@ -256,6 +258,9 @@ def _load_item(item_id: int):
 def _failure(e: Exception) -> HTTPException:
     """The reason a page gave no recipe (no recipe, a refusal, the network),
     or a plain sentence for anything unexpected; logged where it's caught."""
+    if isinstance(e, SiteRefusedError):
+        # Worded for a feed reader, not the link import's PDF advice.
+        return HTTPException(status_code=422, detail=feeds.refused_message(e, "post"))
     if isinstance(e, UrlValidationError):
         return HTTPException(status_code=422, detail=str(e))
     return HTTPException(status_code=422, detail="This recipe couldn't be read. Open the original to see it.")
@@ -336,7 +341,8 @@ def add_item(item_id: schemas.DbId):
         image_path = None
         try:
             if draft.image_url:
-                image_path = _download_and_save_showcase_image(draft.image_url, TMP_DIR, f"url-img-{uuid.uuid4().hex}")
+                image_path = _download_and_save_showcase_image(draft.image_url, TMP_DIR, f"url-img-{uuid.uuid4().hex}",
+                                                               user_agent=feeds.FEED_USER_AGENT)
             result = _build_result(draft.title, draft.ingredients, draft.steps, draft.raw_text, image_path=image_path,
                                    source_detail=detail, source_url=source_url, servings=draft.servings,
                                    times={k: getattr(draft, k, None) for k in ("prep_time", "cook_time", "total_time")})

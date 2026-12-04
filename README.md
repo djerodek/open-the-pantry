@@ -263,10 +263,11 @@ backup schedule.
 - **Feeds are read only when you open the page**: a post published and
   dropped between two visits is never seen. A feed without guids that
   changes the form of its links brings those posts back as new.
-- **Some blogs turn feed readers away**: the app asks for feeds under its
-  own name, and a site behind a bot check (often Cloudflare) can refuse it
-  (HTTP 403). The feed's status says so; the blog's posts can still be
-  added by their address.
+- **Some blogs turn feed readers away**: the app asks for feeds, and the
+  posts it previews and adds from them, under its own name, and a site
+  behind a bot check (often Cloudflare) can refuse it (HTTP 403). The feed
+  or the post says so; a post can still be added by its address from the
+  + menu, which asks as a browser.
 
 ## Logs
 

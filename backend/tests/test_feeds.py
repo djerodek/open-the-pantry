@@ -1603,11 +1603,17 @@ def test_feeds_are_asked_for_as_a_feed_reader(client, web):
     one_feed(web, client, [{"title": "P", "link": "https://blog.example/p", "date": recent()}])
     assert {h["User-Agent"] for _, h in web.requests} == {feeds.FEED_USER_AGENT}
     assert "OpenThePantry" in feeds.FEED_USER_AGENT and "Chrome" not in feeds.FEED_USER_AGENT
+    # The posts too, previewed or added (owner, 2026-12-04: refused with 403
+    # under the browser name). The Add dialog's links still go as a browser.
     web.requests.clear()
     item = by_title(items(client))["P"]
     web.page("https://blog.example/p", recipe_page("P"), content_type="text/html")
     client.post(f"/api/feed-items/{item['id']}/preview", headers=H)
-    assert web.requests and {h["User-Agent"] for _, h in web.requests} == {USER_AGENT}
+    assert web.requests and {h["User-Agent"] for _, h in web.requests} == {feeds.FEED_USER_AGENT}
+    from app.ingestion.url_ingest import ingest_url
+    web.requests.clear()
+    ingest_url("https://blog.example/p")
+    assert {h["User-Agent"] for _, h in web.requests} == {USER_AGENT}
 
 
 @pytest.mark.parametrize("status,headers,expected", [
@@ -1638,3 +1644,15 @@ def test_dismiss_all(client, web):
     left = items(client)
     assert [i["id"] for i in left["items"]] == [max(a, b, g)] and left["dismissed"] == 2
     assert client.post("/api/feed-items/dismiss-all", headers=H, json={"up_to_id": up_to}).json() == {"count": 0}
+
+
+def test_a_refused_post_says_why(client, web):
+    """A post's page refusing the app: worded for a feed reader, not the
+    Add dialog's "save it as a PDF"."""
+    one_feed(web, client, [{"title": "P", "link": "https://blog.example/p", "date": recent()}])
+    item = by_title(items(client))["P"]
+    web.page("https://blog.example/p", status=403, content_type="text/html")
+    r = client.post(f"/api/feed-items/{item['id']}/preview", headers=H)
+    assert r.status_code == 422
+    assert r.json()["detail"] == ("blog.example refused the post (HTTP 403): "
+                                  "the site turns away feed readers it doesn't know.")

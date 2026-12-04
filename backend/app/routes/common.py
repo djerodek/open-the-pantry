@@ -221,14 +221,15 @@ def _save_upload_streaming(file: UploadFile, dest_dir: str, name_prefix: str, ex
 
 
 def _download_and_save_showcase_image(url: str, dest_dir: str, name_prefix: str,
-                                       max_bytes: int = MAX_UPLOAD_BYTES) -> str | None:
+                                       max_bytes: int = MAX_UPLOAD_BYTES, user_agent: str | None = None) -> str | None:
     """Download a recipe page's showcase image (e.g. og:image / JSON-LD
     image) through the same safety pipeline as a direct upload: SSRF-guarded
     fetch with redirect re-validation (safe_get), a size cap, then the
     shared magic-byte/re-encode validation. Never raises -- a failed
-    thumbnail fetch shouldn't fail the whole recipe ingestion."""
+    thumbnail fetch shouldn't fail the whole recipe ingestion. user_agent:
+    as for the page (a feed item's: feeds.FEED_USER_AGENT)."""
     try:
-        resp = safe_get(url, timeout=10, max_bytes=MAX_UPLOAD_BYTES)
+        resp = safe_get(url, timeout=10, max_bytes=MAX_UPLOAD_BYTES, user_agent=user_agent)
     except Exception:
         log.debug("_download_and_save_showcase_image: caught error, continuing", exc_info=True)
         return None
