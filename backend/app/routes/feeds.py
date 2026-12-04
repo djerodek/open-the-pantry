@@ -5,7 +5,7 @@ Fetching, parsing and retention are in app/feeds.py."""
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, update
+from sqlalchemy import case, func, update
 from sqlalchemy.orm import Session
 
 from .. import duplicates, feeds, models, schemas
@@ -138,9 +138,10 @@ def _recipes_by_id(db: Session, ids) -> dict:
 
 
 def _item_out(item: models.FeedItem, feed_name: str, recipes: dict, index: duplicates.Index | None) -> dict:
-    recipe = recipes.get(item.recipe_id) if item.state == "added" else None
+    # An added item keeps its recipe when dismissed (owner, 2026-12-04).
+    recipe = recipes.get(item.recipe_id) if item.recipe_id is not None else None
     in_library = same_title = None
-    if item.state != "added" and index is not None:
+    if item.state != "added" and item.recipe_id is None and index is not None:
         in_library, same_title = map(_match_out, _library_match(index, [item.link], [item.title]))
     return {"id": item.id, "feed_id": item.feed_id, "feed_name": feed_name, "title": item.title,
             "summary": item.summary, "link": item.link, "thumbnail_url": item.thumbnail_url,
@@ -159,7 +160,7 @@ def list_items(tab: str = Query("feed", pattern="^(feed|dismissed)$"), offset: i
     total = base.count()
     rows = base.order_by(models.FeedItem.effective_at.desc(), models.FeedItem.id.desc()) \
         .offset(offset).limit(feeds.PAGE_SIZE).all()
-    recipes = _recipes_by_id(db, [i.recipe_id for i, _ in rows if i.state == "added"])
+    recipes = _recipes_by_id(db, [i.recipe_id for i, _ in rows if i.recipe_id is not None])
     index = _library_index(db) if any(i.state != "added" for i, _ in rows) else None
     counts = dict(db.query(models.FeedItem.state, func.count()).group_by(models.FeedItem.state).all())
     # The newest item stored now, for Mark all seen: what a later refresh
@@ -196,14 +197,37 @@ def _move(db: Session, item_id: int, from_states: tuple, to_state: str, refusal:
     return {"id": item_id, "state": to_state}
 
 
+@router.post("/api/feed-items/dismiss-all")
+def dismiss_all(payload: schemas.FeedMarkSeen, db: Session = Depends(get_db)):
+    """Every item in the Feed tab (new, seen, added) up to the newest stored
+    when the page read the list, as Mark all seen counts them; none a
+    refresh added since (owner, 2026-12-04)."""
+    result = db.execute(update(models.FeedItem)
+                        .where(models.FeedItem.state.in_(FEED_TAB), models.FeedItem.id <= payload.up_to_id)
+                        .values(state="dismissed"))
+    db.commit()
+    return {"count": result.rowcount or 0}
+
+
 @router.post("/api/feed-items/{item_id}/dismiss")
 def dismiss_item(item_id: schemas.DbId, db: Session = Depends(get_db)):
-    return _move(db, item_id, ("new", "seen"), "dismissed", "An added item stays in the Feed tab.")
+    # Added ones too: the recipe stays, and the item keeps it (owner, 2026-12-04).
+    return _move(db, item_id, FEED_TAB, "dismissed", "This item is already dismissed.")
 
 
 @router.post("/api/feed-items/{item_id}/restore")
 def restore_item(item_id: schemas.DbId, db: Session = Depends(get_db)):
-    return _move(db, item_id, ("dismissed",), "seen", "Only a dismissed item can be restored.")
+    """Back to the Feed tab: "added" again if it was saved, else seen."""
+    result = db.execute(update(models.FeedItem)
+                        .where(models.FeedItem.id == item_id, models.FeedItem.state == "dismissed")
+                        .values(state=case((models.FeedItem.recipe_id.isnot(None), "added"), else_="seen")))
+    db.commit()
+    item = db.get(models.FeedItem, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)
+    if not result.rowcount and item.state not in ("seen", "added"):     # restored already: fine
+        raise HTTPException(status_code=409, detail="Only a dismissed item can be restored.")
+    return {"id": item_id, "state": item.state}
 
 
 def _draft(link: str):
@@ -290,7 +314,7 @@ def add_item(item_id: schemas.DbId):
     with feeds.item_lock(item_id):
         item, feed_name = _load_item(item_id)
         with SessionLocal() as db:
-            if item.state == "added" and item.recipe_id is not None:
+            if item.recipe_id is not None:          # added (and maybe dismissed since)
                 recipe = _recipes_by_id(db, [item.recipe_id]).get(item.recipe_id)
                 if recipe:
                     return {"result": "already_added", "recipe": recipe, "message": "Already added."}

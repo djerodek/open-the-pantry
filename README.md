@@ -154,6 +154,8 @@ undated item while the feed lists it).
   **Add** saves it as *To review*, with the post's own address. A post
   whose address is already in your library (Recently deleted included)
   shows **In library**; one with only the same title can still be added.
+- **Dismiss all** empties the Feed tab; an added post can be dismissed too,
+  keeping its recipe.
 - Thumbnails load straight from each blog, which then sees your device's
   address; with the recipe list set to Titles, none are loaded.
 

@@ -257,7 +257,8 @@ def test_added_and_in_library_states(server, api, page, feeds):
         assert states == ["Added", "Added (in Recently deleted)", "Same title in your library",
                           "In library (in Recently deleted)"]
         assert pg.locator("#feeds-panel-feed .feed-item-add").all_inner_texts() == ["Add"]
-        assert pg.locator("#feeds-panel-feed .feed-item-dismiss").count() == 2     # not for added items
+        # Added items too (owner, 2026-12-04).
+        assert pg.locator("#feeds-panel-feed .feed-item-dismiss").count() == 4
         # "Added" opens the recipe; closing it reads the list again.
         pg.click("#feeds-panel-feed button.feed-item-state >> nth=0")
         pg.wait_for_selector("#recipe-detail-heading")
@@ -553,7 +554,11 @@ def test_the_library_stays_laid_out_under_the_page(server, page, api, feeds):
     pg.wait_for_selector("#feeds-page:not([hidden])")
     box = pg.evaluate("(() => { const r = document.querySelector('#feeds-page').getBoundingClientRect();"
                       " return [r.top, r.left, r.width, r.height]; })()")
-    assert box == [0, 0, 390, 600]                        # the whole screen
+    assert box[:3] == [0, 0, 390] and box[3] >= 600       # the whole screen, at least
+    # The document scrolls the page (iOS's status-bar tap scrolls only the
+    # document), and the library is out of sight, not display:none.
+    assert pg.evaluate("window.scrollY") == 0
+    assert pg.evaluate("getComputedStyle(document.querySelector('.app-shell')).visibility") == "hidden"
     assert pg.evaluate("document.querySelector('.app-shell').getBoundingClientRect().height") > 0
     # Its corners too, the + button's included (DeepSeek review of 0265).
     for x, y_ in ((5, 5), (200, 300), (385, 595), (360, 560)):
@@ -603,3 +608,54 @@ def test_a_heading_given_the_focus_has_no_ring(server, page, feeds):
     # Chromium draws the focus ring as a CSS outline; Safari's would read
     # "auto" (the browser tests run in Chromium only).
     assert pg.evaluate("getComputedStyle(document.activeElement).outlineStyle") == "solid"
+
+
+def test_dismiss_all_and_an_added_item_dismissed(server, page, api, feeds):
+    """Dismiss all empties the Feed tab (after a confirm), Added items with
+    it; an added item's row in Dismissed keeps "Added" beside Restore
+    (owner, 2026-12-04)."""
+    sfx = uuid.uuid4().hex[:6]
+    kept = add_recipe(api, f"Kept pie {sfx}")
+    f = feeds.add()
+    feeds.item(f, f"Kept pie {sfx}", 1, state="added", recipe_id=kept["id"])
+    feeds.item(f, f"Fresh soup {sfx}", 2)
+    feeds.item(f, f"Old stew {sfx}", 3, state="seen")
+    p = page()
+    pg = p.page
+    try:
+        _open(pg, server["url"])
+        pg.wait_for_selector("#feeds-panel-feed .feed-item")
+        pg.once("dialog", lambda d: d.accept())
+        pg.click("#feeds-dismiss-all")
+        wait_until(pg, "document.querySelector('#status-region').textContent === 'Dismissed 3 items'")
+        assert pg.locator("#feeds-panel-feed .feed-item").count() == 0
+        assert pg.inner_text("#feeds-tab-dismissed") == "Dismissed (3)"
+        pg.click("#feeds-tab-dismissed")
+        pg.wait_for_selector("#feeds-panel-dismissed .feed-item")
+        row = pg.locator("#feeds-panel-dismissed .feed-item", has_text=f"Kept pie {sfx}")
+        assert row.locator(".feed-item-state").inner_text() == "Added"
+        assert row.locator(".feed-item-restore").count() == 1 and row.locator(".feed-item-add").count() == 0
+    finally:
+        api.delete(f"/api/recipes/{kept['id']}")
+
+
+def test_buttons_line_up_with_and_without_a_photo(server, page, feeds):
+    """The photo floats: the text wraps around it and the buttons start at
+    the item's left edge, as in an item without a photo (owner's screenshot,
+    2026-12-04)."""
+    f = feeds.add()
+    shown = feeds.item(f, "With photo", 1, thumbnail_url="https://img.example/ok.png")
+    feeds.item(f, "Without photo", 2)
+    p = page()
+    pg = p.page
+    pg.set_viewport_size({"width": 390, "height": 844})
+    pg.route("https://img.example/**", lambda route: route.fulfill(status=200, content_type="image/png", body=PNG))
+    _open(pg, server["url"])
+    pg.wait_for_selector(f".feed-item[data-id='{shown}'] img.feed-thumb")
+    lefts = pg.evaluate("""[...document.querySelectorAll('#feeds-panel-feed .feed-item')].map((li) => [
+        li.querySelector('.feed-item-actions').getBoundingClientRect().left,
+        li.getBoundingClientRect().left])""")
+    assert len(lefts) == 2 and all(a == b for a, b in lefts), lefts
+    # The text beside the photo starts right of it.
+    assert pg.evaluate("document.querySelector('.feed-item.has-thumb .feed-item-open').getBoundingClientRect().left"
+                       " > document.querySelector('.feed-item.has-thumb .feed-thumb').getBoundingClientRect().right")

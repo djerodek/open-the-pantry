@@ -31,11 +31,11 @@ const addInput = $("#feed-add-url");
 const addStatus = $("#feed-add-status");
 const settingsList = $("#feed-settings-list");
 const FEEDS_HASH = "#feeds";
-// Covered by the page and made inert while it is shown, never hidden: on
-// the owner's iPhone, showing them again after display:none laid the
-// library out for a moment as if the screen were wide (the tag drawer
-// sliding over a blank list, the Feeds link in the top bar). Left laid out
-// underneath, they also keep their scroll position.
+// Pinned out of sight and made inert while the page is shown, never
+// hidden: on the owner's iPhone, showing them again after display:none laid
+// the library out for a moment as if the screen were wide (the tag drawer
+// sliding over a blank list, the Feeds link in the top bar). Left laid out,
+// they keep their scroll position (pinLibrary).
 const LIBRARY_PARTS = [".topbar", ".app-shell", "#add-recipe-fab", "#batch-bar"];
 
 const view = {
@@ -51,6 +51,7 @@ const view = {
   lastRefresh: null,     // the latest refresh's answer, when there was one this visit
   libraryChanged: false, // a recipe was added: the library is reloaded on the way back
   inertBefore: new Map(),
+  libraryY: 0,
   generation: 0,         // a page shown again: answers for the last visit are dropped
 };
 
@@ -121,8 +122,9 @@ function showPage() {
     view.inertBefore.set(sel, node.inert);
     node.inert = true;
   }
+  pinLibrary();
   page.hidden = false;
-  page.scrollTop = 0;
+  window.scrollTo(0, 0);
   document.title = `${tx("Feeds")} — Open the Pantry`;
   $("#feeds-heading").focus({ preventScroll: true });
   view.generation += 1;
@@ -132,8 +134,30 @@ function showPage() {
   openPage(view.generation);
 }
 
+// The library fixed where it is on the screen (html.feeds-open: position
+// fixed, out of sight), so the document scrolls only the page and iOS's
+// status-bar tap reaches it; put back, then scrolled to where it was.
+function pinLibrary() {
+  view.libraryY = window.scrollY;
+  for (const sel of [".topbar", ".app-shell"]) {
+    const node = $(sel);
+    if (node) node.style.top = `${node.getBoundingClientRect().top}px`;
+  }
+  document.documentElement.classList.add("feeds-open");
+}
+
+function unpinLibrary() {
+  document.documentElement.classList.remove("feeds-open");
+  for (const sel of [".topbar", ".app-shell"]) {
+    const node = $(sel);
+    if (node) node.style.top = "";
+  }
+  window.scrollTo(0, view.libraryY || 0);
+}
+
 function hidePage() {
   page.hidden = true;
+  unpinLibrary();
   for (const [sel, wasInert] of view.inertBefore) {
     const node = $(sel);
     if (node) node.inert = wasInert;
@@ -406,6 +430,8 @@ function renderPanel(tab) {
     tab === "feed" && view.items.feed.length ? el("div", { class: "feeds-tools" }, [
       el("button", { type: "button", class: "btn-secondary btn-small", id: "feeds-mark-seen", text: tx("Mark all seen"),
         disabled: newCount ? null : "", onclick: markAllSeen }),
+      el("button", { type: "button", class: "btn-secondary btn-small", id: "feeds-dismiss-all", text: tx("Dismiss all"),
+        onclick: dismissAll }),
     ]) : null,
     view.items[tab].length ? list : el("p", { class: "empty-state feeds-none", text: tab === "feed"
       ? tx("Nothing from your feeds in the last 30 days.") : tx("Nothing dismissed.") }),
@@ -484,7 +510,8 @@ function savedState(recipe, label, deletedLabel) {
 
 function itemActions(item, li) {
   const out = [];
-  if (item.state === "added") {
+  if (item.recipe) {
+    // Added (dismissed or not): the recipe it was saved as.
     out.push(savedState(item.recipe, tx("Added"), tx("Added (in Recently deleted)")));
   } else if (item.in_library) {
     out.push(savedState(item.in_library, tx("In library"), tx("In library (in Recently deleted)")));
@@ -494,10 +521,11 @@ function itemActions(item, li) {
     // A title alone is a warning, not a block (review-0258 #1).
     out.push(savedState(item.same_title, tx("Same title in your library"), tx("Same title in Recently deleted")));
   }
-  if (li._tab === "dismissed" && item.state !== "added") {
+  // Added items can be dismissed too, keeping their recipe (owner, 2026-12-04).
+  if (li._tab === "dismissed") {
     out.push(el("button", { type: "button", class: "btn-secondary btn-small feed-item-restore", text: tx("Restore"),
       "aria-label": tx("Restore {1}", { 1: item.title }), onclick: () => moveItem(item, "restore") }));
-  } else if (item.state !== "added") {
+  } else {
     out.push(el("button", { type: "button", class: "btn-secondary btn-small feed-item-dismiss", text: tx("Dismiss"),
       "aria-label": tx("Dismiss {1}", { 1: item.title }), onclick: () => moveItem(item, "dismiss") }));
   }
@@ -553,6 +581,26 @@ async function markAllSeen() {
   }
   syncMarkSeen();
   announce(txn(r.data.count, "Marked {n} item as seen", "Marked {n} items as seen"));
+}
+
+// Every item in the Feed tab (Show more's too, added ones included), up to
+// the newest stored when the list was read, as Mark all seen counts them.
+async function dismissAll() {
+  const shown = view.items.feed;
+  if (!shown.length) return;
+  if (!confirm(tx("Dismiss every item in the Feed tab? Each can be restored from Dismissed."))) return;
+  const upTo = view.maxId || Math.max(...shown.map((i) => i.id));
+  const r = await call(`${API}/feed-items/dismiss-all`, jsonBody("POST", { up_to_id: upTo }));
+  if (!r.ok) { announceError(failureText(r)); return; }
+  view.loaded.dismissed = false;
+  const generation = view.generation;
+  await loadTab("feed");
+  if (generation !== view.generation) return;
+  renderPanel("feed");
+  updateTabs();
+  const panel = $("#feeds-panel-feed");
+  if (panel) panel.focus({ preventScroll: true });
+  announce(txn(r.data.count, "Dismissed {n} item", "Dismissed {n} items"));
 }
 
 async function moveItem(item, action) {

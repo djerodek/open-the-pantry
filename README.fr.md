@@ -184,6 +184,8 @@ chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
   article dont l'adresse est déjà dans votre bibliothèque (Récemment
   supprimées comprises) affiche **Dans la bibliothèque**; un article qui n'a
   que le même titre peut quand même être ajouté.
+- **Tout écarter** vide l'onglet Fil; un article ajouté peut aussi être
+  écarté, et garde sa recette.
 - Les vignettes viennent directement de chaque blogue, qui voit alors
   l'adresse de votre appareil; avec la liste des recettes en titres,
   aucune n'est chargée.

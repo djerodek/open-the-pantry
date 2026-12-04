@@ -467,7 +467,6 @@ h1[tabindex="-1"]:focus-visible, h2[tabindex="-1"]:focus-visible, main[tabindex=
   max-height: calc(100vh - var(--topbar-height));
   overflow-y: auto;
   overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
   transition: margin-left 0.15s ease;
 }
 
@@ -1373,7 +1372,6 @@ html.modal-open body {
   max-height: 90dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
   padding: 1.25rem;
   /* Clear the home indicator so the last element isn't sitting under it.
      env() is 0 where there is no inset, so this costs nothing elsewhere. */
@@ -2364,23 +2362,26 @@ input.needs-check, textarea.needs-check {
    Feeds page (#feeds; feeds.js, 0256). Shown in place of the library, top
    bar included: its own bar has the way back, Refresh and feed settings.
 --------------------------------------------------------------------- */
-/* Over the library, which stays laid out (and inert) underneath: see
-   LIBRARY_PARTS in feeds.js. Its own scroll; dialogs (z-index 100) above. */
+/* The page scrolls the document, so iOS's tap on the status bar takes it
+   to the top (an element's own scroll doesn't get that tap). The library
+   is pinned out of sight underneath (html.feeds-open, positions set by
+   feeds.js pinLibrary): laid out, never display:none (0264), inert.
+   Dialogs (z-index 100) above. */
 .feeds-page:not([hidden]) {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  /* The visible screen, as for .modal-overlay (inset:0 is the large
-     viewport on iOS). */
-  height: 100vh;
-  height: 100dvh;
+  position: relative;
   z-index: 90;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
+  min-height: 100vh;
   background: var(--color-bg);
 }
+html.feeds-open .topbar,
+html.feeds-open .app-shell {
+  position: fixed;
+  left: 0;
+  right: 0;
+  visibility: hidden;
+}
+html.feeds-open #add-recipe-fab,
+html.feeds-open #batch-bar { visibility: hidden; }
 .feeds-page > * { max-width: 50rem; margin-left: auto; margin-right: auto; }
 .feeds-page { padding: 0 0 4rem; }
 .feeds-bar {
@@ -2437,16 +2438,20 @@ input.needs-check, textarea.needs-check {
 }
 .feeds-tab[aria-selected="true"] { color: var(--color-ink); border-bottom-color: var(--color-accent); font-weight: 600; }
 .feeds-panel:focus-visible { outline-offset: 4px; }
-.feeds-tools { display: flex; justify-content: flex-end; margin-bottom: 0.25rem; }
+.feeds-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-bottom: 0.25rem; }
 .feeds-none { padding: 2rem 1rem; }
 .feeds-more { display: block; margin: 1rem auto 0; }
 
 .feed-items { list-style: none; padding: 0; margin: 0; }
-.feed-item { display: flex; gap: 0.85rem; padding: 0.9rem 0; border-bottom: 1px solid var(--color-border); }
+/* The photo floats: the title, source and summary wrap around it, and the
+   buttons start below both at the left edge, where they are in an item
+   without a photo (owner, 2026-12-04). flow-root keeps the float inside. */
+.feed-item { display: flow-root; padding: 0.9rem 0; border-bottom: 1px solid var(--color-border); }
 /* Loaded from the blog itself (CSP img-src https:), lazily, no referrer;
    removed if it doesn't load. */
 .feed-thumb {
-  flex: none;
+  float: left;
+  margin: 0.15rem 0.85rem 0.35rem 0;
   width: 4.5rem;
   height: 4.5rem;
   object-fit: cover;
@@ -2454,7 +2459,7 @@ input.needs-check, textarea.needs-check {
   background: var(--color-border);
 }
 @media (min-width: 48rem) { .feed-thumb { width: 6rem; height: 6rem; } }
-.feed-item-main { flex: 1; min-width: 0; }
+.feed-item-main { min-width: 0; }
 .feed-item-title { margin: 0 0 0.2rem; font-size: 1.02rem; font-family: var(--font-display); }
 /* The title opens the preview: a button drawn as a link, at least 24px tall. */
 .feed-item-open {
@@ -2477,7 +2482,7 @@ input.needs-check, textarea.needs-check {
 .badge-new { background: var(--color-accent); color: var(--color-accent-ink); vertical-align: 0.15em; }
 .feed-item-meta { margin: 0; font-size: 0.8rem; color: var(--color-ink-muted); overflow-wrap: anywhere; }
 .feed-item-summary { margin: 0.3rem 0 0; font-size: 0.88rem; overflow-wrap: anywhere; }
-.feed-item-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.55rem; }
+.feed-item-actions { clear: left; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.55rem; }
 .feed-item-state { font-size: 0.85rem; color: var(--color-ink-muted); }
 button.feed-item-state {
   min-height: 2rem;
@@ -2489,7 +2494,7 @@ button.feed-item-state {
   text-decoration: underline;
   cursor: pointer;
 }
-.feed-item-error { margin: 0.45rem 0 0; font-size: 0.85rem; color: var(--color-alert); overflow-wrap: anywhere; }
+.feed-item-error { clear: left; margin: 0.45rem 0 0; font-size: 0.85rem; color: var(--color-alert); overflow-wrap: anywhere; }
 .feed-item-error a, .feed-original { color: var(--color-focus); white-space: nowrap; }
 
 /* The preview, in the recipe dialog: Add recipe in the top-right corner,

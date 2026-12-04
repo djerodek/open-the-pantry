@@ -109,3 +109,11 @@ def test_app_reads_storage_only_through_guarded_calls():
         line_start = js.rfind("\n", 0, m.start()) + 1
         context = js[max(0, line_start - 200):js.find("\n", m.end())]
         assert "try" in context, js[line_start:js.find("\n", m.end())]
+
+
+def test_no_webkit_overflow_scrolling():
+    """-webkit-overflow-scrolling: touch on any element (it was on the tag
+    drawer) turns off iOS's tap on the status bar to go to the top; iOS 13
+    and later scroll with momentum without it (owner, 2026-12-04)."""
+    css = (Path(__file__).resolve().parents[2] / "frontend" / "css" / "styles.css").read_text(encoding="utf-8")
+    assert "-webkit-overflow-scrolling" not in css

@@ -730,8 +730,23 @@ def test_mark_all_seen_leaves_newer_and_added_items(client, web):
     now = by_title(items(client))
     assert now["Alpha"]["state"] == "added" and now["Beta"]["state"] == "seen"
     assert now["Gamma"]["state"] == ("new" if got["Gamma"]["id"] > up_to else "seen")
-    assert client.post(f"/api/feed-items/{got['Alpha']['id']}/dismiss", headers=H).status_code == 409
-    _forget(client, now["Alpha"]["recipe"]["id"])
+    # An added item can be dismissed (owner, 2026-12-04): it keeps its
+    # recipe, in Dismissed and when restored (to "added").
+    rid = now["Alpha"]["recipe"]["id"]
+    try:
+        alpha = got["Alpha"]["id"]
+        assert client.post(f"/api/feed-items/{alpha}/dismiss", headers=H).json()["state"] == "dismissed"
+        dismissed = by_title(items(client, "dismissed"))["Alpha"]
+        assert dismissed["recipe"]["id"] == rid and dismissed["in_library"] is None
+        assert client.post(f"/api/feed-items/{alpha}/add", headers=H).json()["result"] == "already_added"
+        assert client.post(f"/api/feed-items/{alpha}/restore", headers=H).json()["state"] == "added"
+        assert by_title(items(client))["Alpha"]["recipe"]["id"] == rid
+        # Dismissed again, its recipe deleted for good: it stays dismissed.
+        client.post(f"/api/feed-items/{alpha}/dismiss", headers=H)
+    finally:
+        _forget(client, rid)
+    gone = by_title(items(client, "dismissed"))["Alpha"]
+    assert gone["state"] == "dismissed" and gone["recipe"] is None
 
 
 def _forget(client, recipe_id):
@@ -1609,3 +1624,17 @@ def test_a_refused_feed_says_why(client, web, status, headers, expected):
     r = client.post("/api/feeds", headers=H, json={"url": "https://blog.example/feed"})
     assert r.status_code == 400 and r.json()["detail"] == expected
     assert translate(expected, "fr") != expected
+
+
+def test_dismiss_all(client, web):
+    """Dismiss all: every item in the Feed tab (new, seen, added) up to the
+    newest the page read; none stored after (owner, 2026-12-04)."""
+    got = _three(web, client)
+    a, b, g = got["Alpha"]["id"], got["Beta"]["id"], got["Gamma"]["id"]
+    client.post("/api/feed-items/mark-seen", headers=H, json={"up_to_id": a})
+    up_to = sorted([a, b, g])[1]                       # the newest one came "after" the page read the list
+    r = client.post("/api/feed-items/dismiss-all", headers=H, json={"up_to_id": up_to})
+    assert r.json() == {"count": 2}
+    left = items(client)
+    assert [i["id"] for i in left["items"]] == [max(a, b, g)] and left["dismissed"] == 2
+    assert client.post("/api/feed-items/dismiss-all", headers=H, json={"up_to_id": up_to}).json() == {"count": 0}

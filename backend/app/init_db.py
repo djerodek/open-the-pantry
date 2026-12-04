@@ -138,12 +138,20 @@ INDEX_SQL = [
 # recipe is deleted for good (Recently deleted emptied or purged, or any
 # other delete), in one place rather than in each path that deletes. While
 # the recipe waits in Recently deleted its row is still there, so the item
-# stays "added". After create_all(), which makes feed_items.
-FEED_TRIGGER_SQL = """
-    CREATE TRIGGER IF NOT EXISTS recipes_feed_item_release AFTER DELETE ON recipes BEGIN
-        UPDATE feed_items SET state = 'seen', recipe_id = NULL WHERE recipe_id = old.id;
+# stays "added". A dismissed one stays dismissed, only losing its recipe
+# (added items can be dismissed: owner, 2026-12-04). After create_all(),
+# which makes feed_items; made again at each start (DROP first), so a
+# changed body replaces the old one.
+FEED_TRIGGER_SQL = [
+    "DROP TRIGGER IF EXISTS recipes_feed_item_release",
+    """
+    CREATE TRIGGER recipes_feed_item_release AFTER DELETE ON recipes BEGIN
+        UPDATE feed_items SET state = CASE WHEN state = 'dismissed' THEN 'dismissed' ELSE 'seen' END,
+                              recipe_id = NULL
+        WHERE recipe_id = old.id;
     END;
-"""
+    """,
+]
 
 
 def _migrate_and_setup_schema():
@@ -286,7 +294,8 @@ def init_db():
             conn.execute(text(stmt))
         for stmt in INDEX_SQL:
             conn.execute(text(stmt))
-        conn.execute(text(FEED_TRIGGER_SQL))
+        for stmt in FEED_TRIGGER_SQL:
+            conn.execute(text(stmt))
         # A restored backup's "settings blanked" mark: it describes that
         # file, not this library (backup.REDACTED_MARK_TABLE).
         conn.execute(text("DROP TABLE IF EXISTS backup_settings_blanked"))
