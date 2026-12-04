@@ -1799,7 +1799,9 @@ def test_grouping_and_filters_are_in_the_drawer(server, page):
 
 TIME_CASES = {"5": "5 min", "25": "25 min", "60": "1 h", "85": "1 h 25 min", "PT20M": "20 min",
               "pt1h15m": "1 h 15 min", "PT2H": "2 h", "P1DT2H": "26 h", "PT90S": "2 min",
-              "1 hr 20 min": "1 hr 20 min", "overnight": "overnight", "PT": "PT", "0": "0", " 30 ": "30 min"}
+              "1 hr 20 min": "1 hr 20 min", "overnight": "overnight", "PT": "PT", "0": "0", " 30 ": "30 min",
+              # Half minutes up, in both (GPT review of 0271: Python's round() went to even).
+              "PT30S": "1 min", "PT150S": "3 min", "PT1M30S": "2 min"}
 
 
 def test_times_are_shown_with_their_unit(server, page, api):

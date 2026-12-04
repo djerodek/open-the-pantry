@@ -215,7 +215,7 @@ Settings → Backup, restore and import:
   settings ([full list](SECURITY.md)), since anyone on your network can
   download one. They aren't
   encrypted: keep them where only you can read them.
-- **Feeds** are in a backup with the feed items you dismissed; the other
+- **Feeds** are in a backup with the feed items you dismissed (cleared ones too); the other
   feed items come back on the first refresh after a restore.
 - **Restore or import**: a full backup replaces the library (settings
   password; a safety copy is written first; this server keeps its own

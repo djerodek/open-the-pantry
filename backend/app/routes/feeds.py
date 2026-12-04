@@ -5,7 +5,7 @@ Fetching, parsing and retention are in app/feeds.py."""
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import case, func, update
+from sqlalchemy import and_, case, func, update
 from sqlalchemy.orm import Session
 
 from .. import duplicates, feeds, models, schemas
@@ -302,7 +302,10 @@ def preview_item(item_id: schemas.DbId):
     with SessionLocal() as db:
         current = db.get(models.FeedItem, item_id)
         state = current.state if current else item.state
-        recipe = _recipes_by_id(db, [current.recipe_id]).get(current.recipe_id) if current and state == "added" else None
+        # Its recipe whatever its state: an added item can be dismissed (GPT
+        # review of 0271).
+        recipe = (_recipes_by_id(db, [current.recipe_id]).get(current.recipe_id)
+                  if current and current.recipe_id is not None else None)
         in_library = same_title = None
         if not recipe:
             in_library, same_title = map(_match_out, _library_match(
@@ -315,6 +318,20 @@ def preview_item(item_id: schemas.DbId):
 
 def _in_library_message(found: dict) -> str:
     return "Already in your library, in Recently deleted." if found.get("deleted") else "Already in your library."
+
+
+def _showcase_photo(page_image: str | None, thumbnail: str | None) -> str | None:
+    """The added recipe's photo (owner, 2026-12-04: the feed shows one, the
+    recipe should have it): the page's own photo, else the thumbnail the
+    feed listed; each asked for as the feed was, then (a photo is a public
+    file; the + menu asks for everything so) as a browser. The usual checks
+    either way (_download_and_save_showcase_image); None if none loads."""
+    for url in dict.fromkeys(u for u in (page_image, thumbnail) if u):
+        for agent in (feeds.FEED_USER_AGENT, None):
+            path = _download_and_save_showcase_image(url, TMP_DIR, f"url-img-{uuid.uuid4().hex}", user_agent=agent)
+            if path:
+                return path
+    return None
 
 
 @router.post("/api/feed-items/{item_id}/add")
@@ -352,9 +369,7 @@ def add_item(item_id: schemas.DbId):
         detail = f"from the feed {feed_name}"
         image_path = None
         try:
-            if draft.image_url:
-                image_path = _download_and_save_showcase_image(draft.image_url, TMP_DIR, f"url-img-{uuid.uuid4().hex}",
-                                                               user_agent=feeds.FEED_USER_AGENT)
+            image_path = _showcase_photo(draft.image_url, item.thumbnail_url)
             result = _build_result(draft.title, draft.ingredients, draft.steps, draft.raw_text, image_path=image_path,
                                    source_detail=detail, source_url=source_url, servings=draft.servings,
                                    times={k: getattr(draft, k, None) for k in ("prep_time", "cook_time", "total_time")})
@@ -369,9 +384,17 @@ def add_item(item_id: schemas.DbId):
                     with SessionLocal() as save_db:
                         recipe_id = save_unreviewed_recipe(
                             save_db, result, "feed",
+                            # A Dismiss (or Clear dismissed) that came while the
+                            # page was fetched stands: the item keeps it, with
+                            # the recipe (GPT review of 0271). One already
+                            # dismissed when Add was pressed (from the Dismissed
+                            # tab) is added as before.
                             before_commit=lambda recipe: save_db.execute(
                                 update(models.FeedItem).where(models.FeedItem.id == item.id)
-                                .values(state="added", recipe_id=recipe.id)))
+                                .values(recipe_id=recipe.id, state=case(
+                                    (and_(models.FeedItem.state.in_(("dismissed", "cleared")),
+                                          models.FeedItem.state != item.state), models.FeedItem.state),
+                                    else_="added"))))
         except Exception:
             # A failed save puts a promoted photo back in tmp/: gone from there too.
             _discard_temp_file(image_path)

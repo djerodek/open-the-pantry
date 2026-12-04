@@ -1685,3 +1685,150 @@ def test_clear_dismissed(client, web):
     finally:
         con.close()
         os.remove(path)
+
+
+# ---------------------------------------------------------------------------
+# 0272: GPT review of 0271, DeepSeek review of 0271, the added recipe's photo
+# ---------------------------------------------------------------------------
+def test_a_redirect_learned_through_a_304_counts_too(client, web):
+    """The feed moved, and its new home answers the conditional request
+    with 304: the new home is learned all the same (GPT review of 0271)."""
+    url, new_home = "https://blog.example/feed", "https://new.example/feed.xml"
+    body = rss([{"title": "P", "link": "https://blog.example/p", "date": recent()}]).encode()
+
+    def serve(headers):
+        if headers.get("If-None-Match") == '"v1"':
+            return 304, {}, b""
+        return 200, {"Content-Type": "application/rss+xml", "ETag": '"v1"'}, body
+    web.dns["blog.example"] = web.dns["new.example"] = PUBLIC
+    web.pages[url] = serve
+    assert add(client, url).status_code == 200
+    web.page(url, status=301, headers={"Location": new_home})
+    web.pages[new_home] = serve
+    assert refresh(client)["feeds"][0]["status"] == "not_changed"
+    assert web.urls()[-1] == new_home
+    r = client.post("/api/feeds", headers=H, json={"url": new_home})
+    assert r.status_code == 400 and r.json()["detail"] == "Already in your feeds."
+
+
+def test_the_preview_of_a_dismissed_added_item_shows_its_recipe(client, web):
+    """Dismissed after it was added: the preview still offers its recipe
+    (GPT review of 0271)."""
+    got = _three(web, client)
+    web.page("https://blog.example/alpha", recipe_page("Alpha cake"), content_type="text/html")
+    rid = client.post(f"/api/feed-items/{got['Alpha']['id']}/add", headers=H).json()["recipe"]["id"]
+    client.post(f"/api/feed-items/{got['Alpha']['id']}/dismiss", headers=H)
+    body = client.post(f"/api/feed-items/{got['Alpha']['id']}/preview", headers=H).json()
+    assert body["state"] == "dismissed" and body["recipe"]["id"] == rid
+    _forget(client, rid)
+
+
+@pytest.mark.parametrize("how", ["dismiss", "dismiss-all", "clear-dismissed"])
+def test_a_dismiss_during_an_add_stands(client, web, how):
+    """Dismiss, Dismiss all or Clear dismissed pressed while Add fetches the
+    page: the recipe is saved, the item keeps the user's choice (GPT review
+    of 0271)."""
+    one_feed(web, client, [{"title": "Slow", "link": "https://slow.example/r", "date": recent()}])
+    item = items(client)["items"][0]
+    if how == "clear-dismissed":                       # dismissed first, added from the Dismissed tab
+        client.post(f"/api/feed-items/{item['id']}/dismiss", headers=H)
+    gate, fetching = threading.Event(), threading.Event()
+    page = recipe_page("Slow cake").encode()
+
+    def slow(headers):
+        fetching.set()
+        gate.wait(5)
+        return 200, {"Content-Type": "text/html"}, page
+    web.dns["slow.example"] = PUBLIC
+    web.pages["https://slow.example/r"] = slow
+    result = []
+    t = threading.Thread(target=lambda: result.append(
+        client.post(f"/api/feed-items/{item['id']}/add", headers=H).json()))
+    t.start()
+    assert fetching.wait(5)
+    if how == "dismiss":
+        client.post(f"/api/feed-items/{item['id']}/dismiss", headers=H)
+    elif how == "dismiss-all":
+        client.post("/api/feed-items/dismiss-all", headers=H, json={"up_to_id": item["id"]})
+    else:
+        assert client.post("/api/feed-items/clear-dismissed", headers=H).json() == {"count": 1}
+    gate.set()
+    t.join(15)
+    assert result[0]["result"] == "added"
+    from app import models
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        row = db.get(models.FeedItem, item["id"])
+        assert row.recipe_id == result[0]["recipe"]["id"]
+        assert row.state == ("cleared" if how == "clear-dismissed" else "dismissed")
+    _forget(client, result[0]["recipe"]["id"])
+
+
+def _photo_of(client, rid):
+    return client.get(f"/api/recipes/{rid}").json()["image_path"]
+
+
+def test_the_added_recipe_has_the_feeds_photo(client, web):
+    """No photo on the page: the thumbnail the feed listed is the recipe's
+    (owner, 2026-12-04)."""
+    from .conftest import TINY_PNG
+    one_feed(web, client, [{"title": "Pic", "link": "https://blog.example/pic", "date": recent(),
+                            "more": '<media:thumbnail url="https://img.example/thumb.png"/>'}])
+    web.page("https://blog.example/pic", recipe_page("Pic cake"), content_type="text/html")
+    web.page("https://img.example/thumb.png", TINY_PNG, content_type="image/png")
+    item = items(client)["items"][0]
+    rid = client.post(f"/api/feed-items/{item['id']}/add", headers=H).json()["recipe"]["id"]
+    assert _photo_of(client, rid)
+    sent = dict(web.requests)["https://img.example/thumb.png"]
+    assert sent["User-Agent"].startswith("OpenThePantry (feed reader")
+    _forget(client, rid)
+
+
+def test_the_pages_photo_first_then_the_feeds(client, web):
+    """The page's own photo when it loads; when it doesn't, the feed's
+    thumbnail; a photo refused to the feed reader is asked for again as a
+    browser."""
+    from .conftest import TINY_PNG
+    one_feed(web, client, [
+        {"title": "Own", "link": "https://blog.example/own", "date": recent(),
+         "more": '<media:thumbnail url="https://img.example/t1.png"/>'},
+        {"title": "Broken", "link": "https://blog.example/broken", "date": recent(),
+         "more": '<media:thumbnail url="https://img.example/t2.png"/>'},
+    ])
+    web.page("https://blog.example/own", recipe_page("Own cake", image="https://img.example/own.png"),
+             content_type="text/html")
+    web.page("https://blog.example/broken", recipe_page("Broken cake", image="https://img.example/gone.png"),
+             content_type="text/html")
+    web.dns["img.example"] = PUBLIC
+    web.pages["https://img.example/own.png"] = lambda h: (
+        (403, {"Content-Type": "text/html"}, b"no bots") if h.get("User-Agent", "").startswith("OpenThePantry")
+        else (200, {"Content-Type": "image/png"}, TINY_PNG))
+    web.page("https://img.example/t1.png", TINY_PNG, content_type="image/png")
+    web.page("https://img.example/t2.png", TINY_PNG, content_type="image/png")
+    got = by_title(items(client))
+    own = client.post(f"/api/feed-items/{got['Own']['id']}/add", headers=H).json()["recipe"]["id"]
+    assert _photo_of(client, own)
+    assert web.urls().count("https://img.example/own.png") == 2       # feed reader refused, browser served
+    assert "https://img.example/t1.png" not in web.urls()
+    broken = client.post(f"/api/feed-items/{got['Broken']['id']}/add", headers=H).json()["recipe"]["id"]
+    assert _photo_of(client, broken)
+    assert web.urls().count("https://img.example/gone.png") == 2 and "https://img.example/t2.png" in web.urls()
+    _forget(client, own)
+    _forget(client, broken)
+
+
+def test_feedparsers_sanitizer_isnt_run(client, web, monkeypatch):
+    """CVE-2026-142694 (feedparser <= 6.0.14's HTML sanitizer, no fixed
+    release yet): the app keeps text only, so the sanitizer isn't asked
+    for (DeepSeek review of 0271); markup still comes out as plain text."""
+    import feedparser
+    calls = []
+    real = feedparser.parse
+    monkeypatch.setattr(feedparser, "parse", lambda src, **kw: calls.append(kw) or real(src, **kw))
+    svg = ("&lt;svg&gt;&lt;a xlink:href=&quot;javascript:alert(1)&quot;&gt;&lt;text&gt;Click&lt;/text&gt;"
+           "&lt;/a&gt;&lt;/svg&gt; Soft rolls")
+    one_feed(web, client, [{"title": "Rolls", "link": "https://blog.example/rolls", "date": recent(),
+                            "description": svg}])
+    assert calls and all(kw.get("sanitize_html") is False for kw in calls)
+    summary = items(client)["items"][0]["summary"]
+    assert "<" not in summary and "javascript" not in summary and "Soft rolls" in summary

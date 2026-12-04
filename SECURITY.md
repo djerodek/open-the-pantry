@@ -134,7 +134,7 @@ How it works:
   notification address and recent recipients, the HTTPS name and
   addresses, and `encryption.key`, `admin-password.json` and `data/https/`
   (the certificate and cPanel login). A backup still holds every recipe,
-  note and photo, unencrypted. Feed items other than dismissed ones are
+  note and photo, unencrypted. Feed items other than dismissed (and cleared) ones are
   left out too (they come back on the next refresh), and the feeds' cache
   validators are cleared.
 - **The cPanel token** can only manage the one saved name through the app,

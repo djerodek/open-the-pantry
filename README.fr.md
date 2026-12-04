@@ -262,7 +262,7 @@ Paramètres → Sauvegarde, restauration et importation :
   votre réseau peut en télécharger une. Elles ne sont pas chiffrées :
   gardez-les là où vous seul pouvez les lire.
 - **Les fils** sont dans une sauvegarde avec les éléments que vous avez
-  écartés; les autres éléments reviennent à la première actualisation après
+  écartés (vidés compris); les autres éléments reviennent à la première actualisation après
   une restauration.
 - **Restaurer ou importer** : une sauvegarde complète remplace la
   bibliothèque (mot de passe des paramètres; une copie de sécurité est

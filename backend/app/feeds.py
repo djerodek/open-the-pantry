@@ -186,7 +186,12 @@ def parse_feed(data: bytes, url: str, content_type: str | None = None):
         raise FeedError(UNREADABLE)
     screen_xml(data)
     # BytesIO, never bytes or a URL: see the module's docstring.
-    parsed = feedparser.parse(io.BytesIO(data), response_headers=headers)
+    # sanitize_html=False: feedparser's own HTML sanitizer (CVE-2026-142694,
+    # javascript: URIs kept in some attributes; no fixed release yet) isn't
+    # run. Nothing of a feed is ever shown as HTML here: every text goes
+    # through clean_text (an HTML parser, scripts and styles dropped, then
+    # text only), links and thumbnails through http_url/safe_thumbnail.
+    parsed = feedparser.parse(io.BytesIO(data), response_headers=headers, sanitize_html=False)
     if not parsed.get("version") and not parsed.get("entries"):
         raise NotAFeed(UNREADABLE)
     _drop_guid_links(parsed, data, headers)
@@ -203,8 +208,8 @@ def _drop_guid_links(parsed, data: bytes, headers: dict) -> None:
     entries = parsed.get("entries") or []
     if not any(e.get("guidislink") and not e.get("links") for e in entries):
         return
-    plain = feedparser.parse(io.BytesIO(data), response_headers={k: v for k, v in headers.items()
-                                                                   if k != "content-location"})
+    plain = feedparser.parse(io.BytesIO(data), sanitize_html=False,
+                             response_headers={k: v for k, v in headers.items() if k != "content-location"})
     raw = plain.get("entries") or []
     if len(raw) != len(entries):
         return
@@ -631,7 +636,9 @@ def _refresh_one(feed: dict, deadline: float, now: datetime) -> Outcome:
     try:
         resp = fetch(feed["url"], fetch_deadline, feed["etag"], feed["last_modified"])
         if resp.status_code == 304:
-            return Outcome(feed["id"], "not_changed")
+            # Where it led, kept as for a 200: a redirect learned on a 304
+            # counts against adding the feed again (GPT review of 0271).
+            return Outcome(feed["id"], "not_changed", final_url=(resp.url or feed["url"])[:MAX_URL_CHARS])
         if time.monotonic() >= deadline:
             return Outcome(feed["id"], "not_reached")
         parsed = parse_feed(resp.content, resp.url or feed["url"], resp.headers.get("Content-Type"))
@@ -661,7 +668,9 @@ def _save_outcome(db, outcome: Outcome, now: datetime) -> int:
     values = {"last_refreshed_at": now, "last_status": outcome.status, "last_error": outcome.error,
               "last_new": added, "trimmed": outcome.over_cap}
     if outcome.full:
-        values.update(etag=outcome.etag, last_modified=outcome.last_modified, final_url=outcome.final_url)
+        values.update(etag=outcome.etag, last_modified=outcome.last_modified)
+    if outcome.final_url:
+        values["final_url"] = outcome.final_url
     if outcome.status in ("not_changed", "not_reached", "failed"):
         values.pop("trimmed")           # unknown this time: as it was
     if outcome.status == "not_changed":

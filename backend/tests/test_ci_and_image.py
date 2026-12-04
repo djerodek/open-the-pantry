@@ -68,7 +68,7 @@ def test_the_audit_covers_every_requirements_file():
     which includes the app's: splitting one off would narrow the audit
     without a word (DeepSeek review of 0260)."""
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert re.search(r"pip-audit -r backend/requirements-browser\.txt$", ci, re.M)
+    assert re.search(r"pip-audit -r backend/requirements-browser\.txt( --ignore-vuln \S+)*$", ci, re.M)
     reached, todo = set(), ["requirements-browser.txt"]
     while todo:
         name = todo.pop()
@@ -240,3 +240,16 @@ def test_ci_jobs_name_their_ubuntu_release():
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     runners = re.findall(r"^\s+runs-on:\s*(\S+)", ci, re.M)
     assert len(runners) == 4 and set(runners) == {"ubuntu-24.04"}, runners
+
+
+def test_each_ignored_advisory_is_explained():
+    """An advisory left out of CI's audit has a comment saying why, and the
+    feedparser one (CVE-2026-142694) holds only while the app doesn't run
+    feedparser's sanitizer."""
+    ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    commands = [line for line in ci.splitlines() if line.strip().startswith("pip-audit ")]
+    for vuln in re.findall(r"--ignore-vuln (\S+)", "\n".join(commands)):
+        assert ci.count(vuln) >= 2, vuln                 # the flag and its comment
+    if "CVE-2026-142694" in ci:
+        feeds_py = (ROOT / "backend/app/feeds.py").read_text(encoding="utf-8")
+        assert feeds_py.count("sanitize_html=False") >= 2

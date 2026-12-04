@@ -164,7 +164,7 @@ Son fonctionnement :
   ainsi que `encryption.key`, `admin-password.json` et `data/https/` (le
   certificat et l'identifiant cPanel). Une sauvegarde contient quand même
   chaque recette, note et photo, sans chiffrement. Les éléments des fils
-  autres que les écartés sont aussi laissés de côté (ils reviennent à la
+  autres que les écartés (vidés compris) sont aussi laissés de côté (ils reviennent à la
   prochaine actualisation), et les validateurs de cache des fils sont
   effacés.
 - **Le jeton cPanel** ne peut gérer que le nom enregistré par

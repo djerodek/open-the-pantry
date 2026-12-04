@@ -75,10 +75,14 @@ jobs:
       - name: Dependency audit
         run: |
           pip install pip-audit==2.10.1
-          pip-audit -r backend/requirements-browser.txt
+          pip-audit -r backend/requirements-browser.txt --ignore-vuln CVE-2026-142694
         # The app's, the tests' and the browser tests' requirements (each
         # file includes the one before; only the first is in the image).
         # npm's (ESLint, never in the image) are checked by hand.
+        # CVE-2026-142694 (feedparser <= 6.0.14, its HTML sanitizer; no fixed
+        # release on 2026-12-04): the app doesn't run that sanitizer
+        # (feeds.parse_feed: sanitize_html=False) and shows feed text only as
+        # text. Drop the ignore when a fixed feedparser is pinned.
         # Fails the build. It used to end in `|| true`, so 167 advisories
         # accumulated unseen across the libraries that parse uploads, email
         # and downloaded pages. If an advisory can't be fixed yet, ignore it

@@ -772,7 +772,8 @@ async function openPreview(item, opener) {
 }
 
 function previewAction(item, data, errorLine) {
-  if (item.state === "added" && item.recipe) {
+  // Saved, whatever its state (an added item can be dismissed).
+  if (item.recipe) {
     return savedState(item.recipe, tx("Added"), tx("Added (in Recently deleted)"));
   }
   if (data.in_library) return savedState(data.in_library, tx("In library"), tx("In library (in Recently deleted)"));

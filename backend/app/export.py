@@ -44,7 +44,9 @@ def readable_time(value) -> str:
         m = _ISO_TIME.match(t)
         if m and len(t) > 2 and t.upper() != "PT":
             d, h, mm, s = (int(x or 0) for x in m.groups())
-            minutes = d * 1440 + h * 60 + mm + round(s / 60)
+            # Half a minute up, as amounts.js's Math.round (round() would go
+            # to even: PT150S read 2 min here, 3 in the app; GPT review of 0271).
+            minutes = d * 1440 + h * 60 + mm + (s + 30) // 60
     if not minutes or minutes < 0:
         return t
     h, mm = divmod(minutes, 60)
