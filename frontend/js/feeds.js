@@ -433,6 +433,13 @@ function renderPanel(tab) {
       el("button", { type: "button", class: "btn-secondary btn-small", id: "feeds-dismiss-all", text: tx("Dismiss all"),
         onclick: dismissAll }),
     ]) : null,
+    // How long dismissed items stay, and clearing them now (owner, 2026-12-04).
+    tab === "dismissed" ? el("p", { class: "field-hint feeds-retention",
+      text: tx("Dismissed items are kept, so they don't come back, until 30 days after they were posted (one without a date, while its feed still lists it).") }) : null,
+    tab === "dismissed" && view.items.dismissed.length ? el("div", { class: "feeds-tools" }, [
+      el("button", { type: "button", class: "btn-secondary btn-small", id: "feeds-clear-dismissed",
+        text: tx("Clear dismissed"), onclick: clearDismissed }),
+    ]) : null,
     view.items[tab].length ? list : el("p", { class: "empty-state feeds-none", text: tab === "feed"
       ? tx("Nothing from your feeds in the last 30 days.") : tx("Nothing dismissed.") }),
     view.hasMore[tab] ? el("button", { type: "button", class: "btn-secondary feeds-more", text: tx("Show more"),
@@ -608,6 +615,23 @@ async function dismissAll() {
   announce(txn(r.data.count, "Dismissed {n} item", "Dismissed {n} items"));
 }
 
+// Out of the Dismissed tab for good, not deleted: kept out of sight until
+// the usual purge, so a feed still listing them doesn't bring them back.
+async function clearDismissed() {
+  if (!confirm(tx("Clear every dismissed item? They won't come back, and can't be restored."))) return;
+  const r = await call(`${API}/feed-items/clear-dismissed`, { method: "POST" });
+  if (!r.ok) { announceError(failureText(r)); return; }
+  view.items.dismissed = [];
+  view.total.dismissed = 0;
+  view.hasMore.dismissed = false;
+  view.dismissedCount = 0;
+  renderPanel("dismissed");
+  updateTabs();
+  const panel = $("#feeds-panel-dismissed");
+  if (panel) panel.focus({ preventScroll: true });
+  announce(txn(r.data.count, "Cleared {n} dismissed item", "Cleared {n} dismissed items"));
+}
+
 async function moveItem(item, action) {
   const r = await call(`${API}/feed-items/${item.id}/${action}`, { method: "POST" });
   if (!r.ok) {
@@ -773,9 +797,9 @@ function renderPreview(item, data) {
   const errorLine = el("p", { class: "feed-preview-error", role: "status" });
   const facts = [
     data.servings ? tx("Servings: {1}", { 1: data.servings }) : null,
-    data.prep_time ? tx("Prep: {1}", { 1: data.prep_time }) : null,
-    data.cook_time ? tx("Cook: {1}", { 1: data.cook_time }) : null,
-    data.total_time ? tx("Total: {1}", { 1: data.total_time }) : null,
+    data.prep_time ? tx("Prep: {1}", { 1: window.OTP_AMOUNTS.readableTime(data.prep_time) }) : null,
+    data.cook_time ? tx("Cook: {1}", { 1: window.OTP_AMOUNTS.readableTime(data.cook_time) }) : null,
+    data.total_time ? tx("Total: {1}", { 1: window.OTP_AMOUNTS.readableTime(data.total_time) }) : null,
   ].filter(Boolean);
   if (data.state) item.state = data.state;
   if (data.recipe) item.recipe = data.recipe;

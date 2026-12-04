@@ -82,7 +82,10 @@ MAX_FEED_MARKUP = 200_000
 PREVIEW_CACHE_SIZE = 20
 PREVIEW_CACHE_SECONDS = 10 * 60
 
-STATES = ("new", "seen", "dismissed", "added")
+# cleared: dismissed, then cleared from the Dismissed tab (owner,
+# 2026-12-04). In neither tab, but kept until the usual purge, so a feed
+# still listing it doesn't bring it back as new.
+STATES = ("new", "seen", "dismissed", "added", "cleared")
 
 # Feeds are asked for under the app's own name, as feed readers do: a
 # browser's name from a client that isn't one (no browser headers, its

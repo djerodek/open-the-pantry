@@ -155,7 +155,9 @@ undated item while the feed lists it).
   whose address is already in your library (Recently deleted included)
   shows **In library**; one with only the same title can still be added.
 - **Dismiss all** empties the Feed tab; an added post can be dismissed too,
-  keeping its recipe.
+  keeping its recipe. Dismissed posts stay until 30 days after they were
+  posted, so they don't come back; **Clear dismissed** empties that tab
+  sooner (they still don't come back).
 - Thumbnails load straight from each blog, which then sees your device's
   address; with the recipe list set to Titles, none are loaded.
 

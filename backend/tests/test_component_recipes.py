@@ -120,7 +120,7 @@ def test_the_page_shows_part_names_as_headings():
     import pathlib
     js = app_source()
     amounts = (pathlib.Path(__file__).resolve().parents[2] / "frontend" / "js" / "amounts.js").read_text(encoding="utf-8")
-    assert "function isPartName(text)" in amounts and "const { isPartName } = window.OTP_AMOUNTS;" in js
+    assert "function isPartName(text)" in amounts and "const { isPartName, readableTime } = window.OTP_AMOUNTS;" in js
     assert 'el("li", { value: String(++n), text: s.text })' in js
 
 

@@ -103,7 +103,7 @@ def leave_out_feed_items(conn) -> None:
         conn.execute("UPDATE feeds SET etag = NULL, last_modified = NULL, last_refreshed_at = NULL, "
                      "last_status = NULL, last_error = NULL, last_new = 0, trimmed = 0")
     if "feed_items" in tables:
-        conn.execute("DELETE FROM feed_items WHERE state != 'dismissed'")
+        conn.execute("DELETE FROM feed_items WHERE state NOT IN ('dismissed', 'cleared')")
 
 
 def blank_settings(db_path: str) -> None:

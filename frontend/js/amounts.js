@@ -528,5 +528,27 @@
     return { scale: scaleControl.element, units: unitsControl, note: scaleControl.note, list: ingredientsList };
   }
 
-  self.OTP_AMOUNTS = { isPartName, scaleLine, scaleLineInfo, scaleServings, weightLineInfo, volumeLineInfo, ingredientControls, tickRow };
+  // A stored prep, cook or total time as people write it: a bare number of
+  // minutes ("25", from recipe-scrapers) or ISO 8601 ("PT1H15M", kept from a
+  // page's recipe data) as "25 min", "1 h 15 min"; anything else as typed
+  // (owner, 2026-12-04: "Prep: 5" had no unit). Same rule as export.py's
+  // readable_time.
+  function readableTime(value) {
+    if (value === null || value === undefined) return "";
+    const t = String(value).trim();
+    let minutes = null;
+    if (/^\d+$/.test(t)) minutes = Number(t);
+    else {
+      const m = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i.exec(t);
+      if (m && t.length > 2 && t.toUpperCase() !== "PT") {
+        minutes = Number(m[1] || 0) * 1440 + Number(m[2] || 0) * 60 + Number(m[3] || 0) + Math.round(Number(m[4] || 0) / 60);
+      }
+    }
+    if (!minutes || minutes < 0) return t;
+    const h = Math.floor(minutes / 60);
+    const mm = minutes % 60;
+    return h ? (mm ? `${h} h ${mm} min` : `${h} h`) : `${mm} min`;
+  }
+
+  self.OTP_AMOUNTS = { readableTime, isPartName, scaleLine, scaleLineInfo, scaleServings, weightLineInfo, volumeLineInfo, ingredientControls, tickRow };
 })();

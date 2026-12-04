@@ -146,7 +146,7 @@ FEED_TRIGGER_SQL = [
     "DROP TRIGGER IF EXISTS recipes_feed_item_release",
     """
     CREATE TRIGGER recipes_feed_item_release AFTER DELETE ON recipes BEGIN
-        UPDATE feed_items SET state = CASE WHEN state = 'dismissed' THEN 'dismissed' ELSE 'seen' END,
+        UPDATE feed_items SET state = CASE WHEN state IN ('dismissed', 'cleared') THEN state ELSE 'seen' END,
                               recipe_id = NULL
         WHERE recipe_id = old.id;
     END;

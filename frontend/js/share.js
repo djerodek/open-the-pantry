@@ -7,7 +7,7 @@
   "use strict";
 
   const { tx } = window.OTP_I18N;
-  const { isPartName } = window.OTP_AMOUNTS;
+  const { isPartName, readableTime } = window.OTP_AMOUNTS;
 
   // A web app opened from an iPhone's or iPad's Home Screen. window.print()
   // does nothing there (iOS), so neither app offers Print in it (owner,
@@ -170,9 +170,9 @@
     };
     block(recipe.title, `bold 64px ${display}`, C.ink, 64, { lead: 1.18, after: 18 });
     const facts = [recipe.servings ? tx("Servings: {1}", { 1: recipe.servings }) : null,
-      recipe.prep_time ? `${tx("Prep time")}: ${recipe.prep_time}` : null,
-      recipe.cook_time ? `${tx("Cook time")}: ${recipe.cook_time}` : null,
-      recipe.total_time ? `${tx("Total time")}: ${recipe.total_time}` : null].filter(Boolean);
+      recipe.prep_time ? `${tx("Prep time")}: ${readableTime(recipe.prep_time)}` : null,
+      recipe.cook_time ? `${tx("Cook time")}: ${readableTime(recipe.cook_time)}` : null,
+      recipe.total_time ? `${tx("Total time")}: ${readableTime(recipe.total_time)}` : null].filter(Boolean);
     if (facts.length) block(facts.join("  ·  "), `30px ${body}`, C.muted, 30, { after: 10 });
 
     const heading = (text) => { y += 34; block(text, `bold 42px ${display}`, C.accent, 42, { after: 8 }); };

@@ -1640,6 +1640,13 @@ input[type="file"]::file-selector-button:hover { border-color: var(--color-accen
    two touch targets end up edge-to-edge (measured 0px apart), and a missed
    tap on Share discards the recipe view instead. */
 .recipe-detail-header .share-menu-wrap { margin-right: 0.85rem; }
+/* On a phone the title has the dialog's width to itself, below Share (or
+   Add recipe) and ×, instead of a narrow column beside them (a five-line
+   title in the owner's screenshot, 2026-12-04; review-0258 N2). */
+@media (max-width: 47.99rem) {
+  .recipe-detail-header-main { flex-basis: 100%; order: 2; }
+  .recipe-detail-header > :not(.recipe-detail-header-main) { order: 1; margin-left: auto; }
+}
 /* Wide screens (laptops, desktops): the recipe uses more of the window,
    with ingredients beside the steps and slightly larger text. The text
    still follows Settings -> Text size (everything is in rem). */
@@ -1687,6 +1694,8 @@ input[type="file"]::file-selector-button:hover { border-color: var(--color-accen
 }
 .recipe-meta { color: var(--color-ink-muted); font-size: 0.85rem; margin-bottom: 0.5rem; }
 .recipe-meta span { margin-right: 1rem; }
+/* "Cook: 20 min" wraps as a whole, never between the number and its unit. */
+.recipe-meta > span { display: inline-block; }
 /* The Edit for servings and cook time: text-sized and quiet, so the line
    reads as information, not a form. */
 .recipe-meta .meta-edit {
@@ -2451,6 +2460,7 @@ html.feeds-open #batch-bar { visibility: hidden; }
 .feeds-panel:focus-visible { outline-offset: 4px; }
 .feeds-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-bottom: 0.25rem; }
 .feeds-none { padding: 2rem 1rem; }
+.feeds-retention { margin: 0 0 0.5rem; }
 .feeds-more { display: block; margin: 1rem auto 0; }
 
 .feed-items { list-style: none; padding: 0; margin: 0; }

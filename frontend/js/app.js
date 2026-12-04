@@ -13,7 +13,7 @@ const API = "/api";
 // Interface language helpers (js/i18n.js). Static page text is
 // translated first, before anything is rendered from script.
 const { lang: LANG, setLang, tx, txn, tagLabel, groupLabel, valueLabel, fmtDateTime, durationLabel, monthName, translateStatic } = window.OTP_I18N;
-const { isPartName } = window.OTP_AMOUNTS;   // amounts.js
+const { isPartName, readableTime } = window.OTP_AMOUNTS;   // amounts.js
 translateStatic(document.body);
 
 // Every state-changing request to the API must carry X-Requested-With;
@@ -1751,8 +1751,8 @@ function mergeSummaries(r) {
     r.cook_time_rating ? valueLabel(r.cook_time_rating) : null, r.difficulty_rating ? valueLabel(r.difficulty_rating) : null,
     r.actual_cook_time ? tx("Real-world cook time: {1}", { 1: cookTimeLabel(r.actual_cook_time) }) : null].filter(Boolean);
   const details = [r.servings ? tx("Servings: {1}", { 1: r.servings }) : null,
-    r.prep_time ? `${tx("Prep time")}: ${r.prep_time}` : null, r.cook_time ? `${tx("Cook time")}: ${r.cook_time}` : null,
-    r.total_time ? `${tx("Total time")}: ${r.total_time}` : null].filter(Boolean);
+    r.prep_time ? `${tx("Prep time")}: ${readableTime(r.prep_time)}` : null, r.cook_time ? `${tx("Cook time")}: ${readableTime(r.cook_time)}` : null,
+    r.total_time ? `${tx("Total time")}: ${readableTime(r.total_time)}` : null].filter(Boolean);
   let host = null;
   try { host = r.source_url ? new URL(r.source_url).host.replace(/^www\./, "") : null; } catch { host = r.source_url; }
   const first = r.ingredients.length ? ingredientText(r.ingredients[0]) : "";
@@ -3291,9 +3291,9 @@ function renderRecipeDetail(recipe) {
     const editing = !factsEditor.hidden;
     meta.replaceChildren(...[
       recipe.servings ? el("span", { text: tx("Servings: {1}", { 1: recipe.servings }) }) : null,
-      recipe.prep_time ? el("span", { text: tx("Prep: {1}", { 1: recipe.prep_time }) }) : null,
-      recipe.cook_time ? el("span", { text: tx("Cook: {1}", { 1: recipe.cook_time }) }) : null,
-      recipe.total_time ? el("span", { text: tx("Total: {1}", { 1: recipe.total_time }) }) : null,
+      recipe.prep_time ? el("span", { text: tx("Prep: {1}", { 1: readableTime(recipe.prep_time) }) }) : null,
+      recipe.cook_time ? el("span", { text: tx("Cook: {1}", { 1: readableTime(recipe.cook_time) }) }) : null,
+      recipe.total_time ? el("span", { text: tx("Total: {1}", { 1: readableTime(recipe.total_time) }) }) : null,
       recipe.actual_cook_time
         ? el("span", { text: tx("Real-world cook time: {1}", { 1: cookTimeLabel(recipe.actual_cook_time) }) }) : null,
       editing ? null : el("button", {

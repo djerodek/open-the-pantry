@@ -1,6 +1,7 @@
 import base64
 import mimetypes
 import os
+import re
 
 from jinja2 import Environment, FileSystemLoader
 from weasyprint import HTML, URLFetcher
@@ -26,9 +27,34 @@ def cook_time_label(total_minutes: int | None, lang: str) -> str | None:
         parts.append(f"{minutes}{nbsp}min")
     return " ".join(parts)
 
+_ISO_TIME = re.compile(r"^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$", re.I)
+
+
+def readable_time(value) -> str:
+    """A stored prep, cook or total time as people write it: a bare number
+    of minutes ("25") or ISO 8601 ("PT1H15M") as "25 min", "1 h 15 min";
+    anything else as typed. Same rule as amounts.js readableTime."""
+    if value is None:
+        return ""
+    t = str(value).strip()
+    minutes = None
+    if re.fullmatch(r"\d+", t):
+        minutes = int(t)
+    else:
+        m = _ISO_TIME.match(t)
+        if m and len(t) > 2 and t.upper() != "PT":
+            d, h, mm, s = (int(x or 0) for x in m.groups())
+            minutes = d * 1440 + h * 60 + mm + round(s / 60)
+    if not minutes or minutes < 0:
+        return t
+    h, mm = divmod(minutes, 60)
+    return (f"{h} h {mm} min" if mm else f"{h} h") if h else f"{mm} min"
+
+
 TEMPLATE_DIR = os.path.join(os.path.dirname(__file__), "templates")
 _env = Environment(loader=FileSystemLoader(TEMPLATE_DIR), autoescape=True)
 _env.globals["is_part_name"] = is_part_name
+_env.filters["readable_time"] = readable_time
 
 
 def _image_to_data_uri(image_path: str) -> str | None:

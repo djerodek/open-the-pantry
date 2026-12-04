@@ -664,3 +664,23 @@ def test_buttons_line_up_with_and_without_a_photo(server, page, feeds):
                            f" const r = li.querySelector('{part}').getBoundingClientRect();"
                            f" const t = li.querySelector('.feed-thumb').getBoundingClientRect();"
                            f" return r.left > t.right && r.top < t.bottom; }})()"), part
+
+
+def test_clear_dismissed_and_the_retention_note(server, page, feeds):
+    """The Dismissed tab says how long its items stay, and Clear dismissed
+    empties it after a confirm (owner, 2026-12-04)."""
+    f = feeds.add()
+    feeds.item(f, "Gone pie", 1, state="dismissed")
+    feeds.item(f, "Gone soup", 2, state="dismissed")
+    p = page()
+    pg = p.page
+    _open(pg, server["url"])
+    pg.click("#feeds-tab-dismissed")
+    pg.wait_for_selector("#feeds-panel-dismissed .feed-item")
+    assert "30 days" in pg.inner_text("#feeds-panel-dismissed .feeds-retention")
+    pg.once("dialog", lambda d: d.accept())
+    pg.click("#feeds-clear-dismissed")
+    wait_until(pg, "document.querySelector('#status-region').textContent === 'Cleared 2 dismissed items'")
+    assert pg.locator("#feeds-panel-dismissed .feed-item").count() == 0
+    assert pg.inner_text("#feeds-tab-dismissed") == "Dismissed (0)"
+    assert pg.locator("#feeds-clear-dismissed").count() == 0

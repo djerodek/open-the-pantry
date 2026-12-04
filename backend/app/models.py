@@ -325,7 +325,7 @@ class FeedItem(Base):
     # The published date if usable, else first seen; set once, at insert.
     # Shown, sorted on and purged by.
     effective_at = Column(DateTime, nullable=False)
-    # new / seen / dismissed / added
+    # new / seen / dismissed / added / cleared (feeds.STATES)
     state = Column(String, nullable=False, default="new")
     # The last refresh whose feed listed it (a 304 counts). An undated item
     # stays while its feed lists it, not 30 days from first seen: purged,

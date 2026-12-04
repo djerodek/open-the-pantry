@@ -1656,3 +1656,32 @@ def test_a_refused_post_says_why(client, web):
     assert r.status_code == 422
     assert r.json()["detail"] == ("blog.example refused the post (HTTP 403): "
                                   "the site turns away feed readers it doesn't know.")
+
+
+def test_clear_dismissed(client, web):
+    """Clear dismissed empties the Dismissed tab; the items aren't deleted
+    but kept out of both tabs ("cleared"), so a refresh of a feed still
+    listing them doesn't bring them back; they can't be restored (owner,
+    2026-12-04)."""
+    got = _three(web, client)
+    a, b = got["Alpha"]["id"], got["Beta"]["id"]
+    client.post(f"/api/feed-items/{a}/dismiss", headers=H)
+    client.post(f"/api/feed-items/{b}/dismiss", headers=H)
+    assert client.post("/api/feed-items/clear-dismissed", headers=H).json() == {"count": 2}
+    assert items(client, "dismissed")["items"] == [] and items(client)["dismissed"] == 0
+    refresh(client)                                   # the feed still lists them
+    assert set(by_title(items(client))) == {"Gamma"}
+    assert client.post(f"/api/feed-items/{a}/restore", headers=H).status_code == 409
+    assert client.post("/api/feed-items/clear-dismissed", headers=H).json() == {"count": 0}
+    # A backup keeps them, as it keeps dismissed ones.
+    backup = client.get("/api/backup/database.zip").content
+    path = f"/tmp/feeds-backup-{uuid.uuid4().hex}.db"
+    with zipfile.ZipFile(io.BytesIO(backup)) as zf:
+        open(path, "wb").write(zf.read("recipes.db"))
+    con = sqlite3.connect(path)
+    try:
+        assert sorted(con.execute("SELECT title, state FROM feed_items").fetchall()) == [
+            ("Alpha", "cleared"), ("Beta", "cleared")]
+    finally:
+        con.close()
+        os.remove(path)

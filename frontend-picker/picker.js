@@ -540,9 +540,9 @@
   function renderReader(recipe) {
     const facts = [
       recipe.servings ? tx("Servings: {1}", { 1: recipe.servings }) : null,
-      recipe.prep_time ? tx("Prep: {1}", { 1: recipe.prep_time }) : null,
-      recipe.cook_time ? tx("Cook: {1}", { 1: recipe.cook_time }) : null,
-      recipe.total_time ? tx("Total: {1}", { 1: recipe.total_time }) : null,
+      recipe.prep_time ? tx("Prep: {1}", { 1: window.OTP_AMOUNTS.readableTime(recipe.prep_time) }) : null,
+      recipe.cook_time ? tx("Cook: {1}", { 1: window.OTP_AMOUNTS.readableTime(recipe.cook_time) }) : null,
+      recipe.total_time ? tx("Total: {1}", { 1: window.OTP_AMOUNTS.readableTime(recipe.total_time) }) : null,
       recipe.actual_cook_time ? tx("Real-world cook time: {1}", { 1: ddhhmmLabel(recipe.actual_cook_time) }) : null,
     ].filter(Boolean);
     const line = tagLine({ tags: recipe.tags });

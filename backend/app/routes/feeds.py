@@ -209,6 +209,18 @@ def dismiss_all(payload: schemas.FeedMarkSeen, db: Session = Depends(get_db)):
     return {"count": result.rowcount or 0}
 
 
+@router.post("/api/feed-items/clear-dismissed")
+def clear_dismissed(db: Session = Depends(get_db)):
+    """Empties the Dismissed tab (owner, 2026-12-04). The items are kept,
+    out of both tabs ("cleared"), until the usual purge (30 days after their
+    date; an undated one while its feed lists it): deleted now, a feed still
+    listing them would bring them back as new."""
+    result = db.execute(update(models.FeedItem).where(models.FeedItem.state == "dismissed")
+                        .values(state="cleared"))
+    db.commit()
+    return {"count": result.rowcount or 0}
+
+
 @router.post("/api/feed-items/{item_id}/dismiss")
 def dismiss_item(item_id: schemas.DbId, db: Session = Depends(get_db)):
     # Added ones too: the recipe stays, and the item keeps it (owner, 2026-12-04).

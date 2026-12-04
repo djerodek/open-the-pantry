@@ -1795,3 +1795,52 @@ def test_grouping_and_filters_are_in_the_drawer(server, page):
     pg.click(".filter-panel-close")
     pg.wait_for_selector("#filter-panel", state="hidden")
     assert pg.evaluate("document.activeElement.id") == "sidebar-toggle"
+
+
+TIME_CASES = {"5": "5 min", "25": "25 min", "60": "1 h", "85": "1 h 25 min", "PT20M": "20 min",
+              "pt1h15m": "1 h 15 min", "PT2H": "2 h", "P1DT2H": "26 h", "PT90S": "2 min",
+              "1 hr 20 min": "1 hr 20 min", "overnight": "overnight", "PT": "PT", "0": "0", " 30 ": "30 min"}
+
+
+def test_times_are_shown_with_their_unit(server, page, api):
+    """Owner, 2026-12-04: "Prep: 5" had no unit. A bare number of minutes
+    or an ISO 8601 time reads "5 min", "1 h 15 min", in the recipe view (and
+    the feed preview, share image, export: the same rule, amounts.js and
+    export.py); text typed by hand stays as typed."""
+    from app.export import readable_time
+    assert {k: readable_time(k) for k in TIME_CASES} == TIME_CASES
+    p = page()
+    pg = p.page
+    pg.goto(server["url"])
+    pg.wait_for_selector("#recipe-list-region")
+    got = pg.evaluate("(cases) => Object.fromEntries(cases.map((c) => [c, window.OTP_AMOUNTS.readableTime(c)]))",
+                      list(TIME_CASES))
+    assert got == TIME_CASES
+    r = add_recipe(api, f"Timed stew {uuid.uuid4().hex[:6]}", prep_time="5", cook_time="PT1H15M", total_time="about 2 hours")
+    try:
+        pg.goto(server["url"] + f"/#recipe-{r['id']}")
+        pg.wait_for_selector("#recipe-detail-heading")
+        meta = pg.inner_text("#recipe-detail-body .recipe-meta")
+        assert "Prep: 5 min" in meta and "Cook: 1 h 15 min" in meta and "Total: about 2 hours" in meta
+    finally:
+        api.delete(f"/api/recipes/{r['id']}")
+
+
+def test_the_title_has_the_width_on_a_phone(server, page, api):
+    """On a phone the recipe's title is below Share and ×, as wide as the
+    dialog, not a narrow column beside them (owner, 2026-12-04)."""
+    r = add_recipe(api, f"French Onion Eggs (Egg and Onion Skillet) {uuid.uuid4().hex[:6]}")
+    try:
+        p = page()
+        pg = p.page
+        pg.set_viewport_size({"width": 390, "height": 844})
+        pg.goto(server["url"] + f"/#recipe-{r['id']}")
+        pg.wait_for_selector("#recipe-detail-heading")
+        title = pg.evaluate("(() => { const b = document.querySelector('#recipe-detail-heading').getBoundingClientRect();"
+                            " return [b.top, b.width]; })()")
+        share = pg.evaluate("document.querySelector('#recipe-detail-body .share-menu-wrap').getBoundingClientRect().bottom")
+        body = pg.evaluate("document.querySelector('#recipe-detail-body .recipe-detail').getBoundingClientRect().width")
+        # All the width but the × column (the header sits beside its float).
+        assert title[0] >= share and title[1] >= body - 40
+    finally:
+        api.delete(f"/api/recipes/{r['id']}")
