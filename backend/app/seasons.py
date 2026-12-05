@@ -224,7 +224,7 @@ def text_months(text: str) -> int:
         return 0
     folded = _fold(text)
     found = []
-    for pattern, length, mask in _INDEX:
+    for pattern, _length, mask in _INDEX:
         for m in pattern.finditer(folded):
             found.append((m.start(1), -(m.end() - m.start(1)), m.end(), mask))
     found.sort()

@@ -34,7 +34,9 @@ et chaque exécution utilise un dossier de données temporaire.
 
 L'intégration continue (`.github/workflows/ci.yml`) s'exécute à chaque
 envoi, chaque dimanche et sur demande. Elle lance les deux suites de
-tests, une vérification des noms non définis dans les scripts des pages
+tests, une vérification du code Python (ruff : noms non définis,
+importations inutilisées, fonctions qui lisent une variable de boucle),
+une vérification des noms non définis dans les scripts des pages
 (ESLint), un audit des dépendances Python (celles de l'application et des
 tests), et une construction Docker démarrée et
 vérifiée. L'image n'est publiée qu'une fois ces étapes réussies;

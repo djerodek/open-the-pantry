@@ -253,3 +253,22 @@ def test_each_ignored_advisory_is_explained():
     if "CVE-2026-142694" in ci:
         feeds_py = (ROOT / "backend/app/feeds.py").read_text(encoding="utf-8")
         assert feeds_py.count("sanitize_html=False") >= 2
+
+
+def test_ci_runs_ruff_pinned_and_the_app_passes_it():
+    """Python lint in CI (Perplexity review, owner 2026-12-05): ruff runs
+    from backend/ with backend/ruff.toml, its version pinned in the test
+    requirements (so pip-audit sees it). And the tree passes it, when ruff
+    is installed here."""
+    import shutil
+    import subprocess
+    ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "run: cd backend && ruff check ." in ci
+    reqs = (ROOT / "backend/requirements-test.txt").read_text(encoding="utf-8")
+    assert re.search(r"^ruff==\d+\.\d+\.\d+$", reqs, re.M)
+    config = (ROOT / "backend/ruff.toml").read_text(encoding="utf-8")
+    assert 'select = ["F", "B023", "B007", "B018"]' in config
+    ruff = shutil.which("ruff")
+    if ruff:
+        done = subprocess.run([ruff, "check", "."], cwd=ROOT / "backend", capture_output=True, text=True)
+        assert done.returncode == 0, done.stdout

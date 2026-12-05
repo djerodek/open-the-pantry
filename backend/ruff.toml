@@ -1,0 +1,19 @@
+# Python lint, run in CI (`ruff check` from backend/). Only rules that catch
+# real mistakes: names used but never defined, imports and variables left
+# unused, and a function in a loop that reads the loop's variable later.
+# Formatting and style aren't checked.
+target-version = "py313"
+line-length = 120
+
+[lint]
+# F: pyflakes. B023: a closure reading a loop variable. B007: an unused
+# loop variable. B018: an expression that does nothing.
+select = ["F", "B023", "B007", "B018"]
+
+[lint.per-file-ignores]
+# Tests: undefined names only. Their imports are often there for a side
+# effect (importing app.main sets the app up), and a test that uses a name
+# it doesn't define fails when it runs anyway, except on a branch no run
+# takes.
+"tests/**" = ["F401", "F541", "F811", "F841", "B007", "B023", "B018"]
+"tests_browser/**" = ["F401", "F541", "F811", "F841", "B007", "B023", "B018"]

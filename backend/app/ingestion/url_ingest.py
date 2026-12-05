@@ -156,7 +156,7 @@ def validate_public_url(url: str, deadline: float | None = None) -> str:
         raise UrlValidationError("Could not resolve host.")
 
     addresses = []
-    for family, _, _, _, sockaddr in addrinfo:
+    for _family, _, _, _, sockaddr in addrinfo:
         ip = ipaddress.ip_address(sockaddr[0].split("%")[0])
         if getattr(ip, "ipv4_mapped", None):
             ip = ip.ipv4_mapped
@@ -610,7 +610,7 @@ def _try_json_ld(html: str):
             if isinstance(servings, list):
                 servings = servings[0] if servings else None
 
-            def _time(key):
+            def _time(key, item=item):      # this item's, bound now (ruff B023)
                 return _ld_text(item.get(key))
 
             return UrlIngestResult(

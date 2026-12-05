@@ -97,7 +97,7 @@ def _lbfgs(fun, x0, max_iter=150, m=10, tol=1e-5):
     x = x0.copy()
     f, g = fun(x)
     s_hist, y_hist = [], []
-    for it in range(max_iter):
+    for _ in range(max_iter):
         gnorm = np.linalg.norm(g)
         if gnorm < tol:
             break

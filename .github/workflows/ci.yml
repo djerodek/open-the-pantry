@@ -62,6 +62,12 @@ jobs:
       - name: Run tests
         run: cd backend && python -m pytest tests/ -v
 
+      - name: Python lint (ruff)
+        # Rules in backend/ruff.toml: undefined names, unused imports and
+        # variables in the app, and closures reading a loop variable; the
+        # tests' undefined names. Version from requirements-test.txt.
+        run: cd backend && ruff check .
+
       - name: Undefined names in the page scripts (ESLint)
         # A name used but never defined or imported fails the build
         # (eslint.config.mjs): a move between modules that forgot an import

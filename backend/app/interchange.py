@@ -548,7 +548,7 @@ def _read_json_file(path: str, filename: str):
         raise ImportFileError("There is no schema.org Recipe in this file.")
     recipes, problems = [], []
     for it in items[:MAX_RECIPES]:
-        _convert(lambda: from_jsonld(it, filename), filename, recipes, problems)
+        _convert(lambda it=it: from_jsonld(it, filename), filename, recipes, problems)
     if len(items) > MAX_RECIPES:
         problems.append({"origin": filename, "error": f"More than {MAX_RECIPES} recipes in one file; the rest were left out."})
     return recipes, problems
@@ -621,7 +621,8 @@ def _read_zip(zf: zipfile.ZipFile) -> tuple[list[ImportedRecipe], list[dict]]:
             if not isinstance(obj, dict):
                 problems.append({"origin": base, "error": "Couldn't read this Paprika recipe."})
                 continue
-            _convert(lambda: from_paprika(obj, base, paprika_photo(name)), base, recipes, problems)
+            _convert(lambda obj=obj, base=base, name=name: from_paprika(obj, base, paprika_photo(name)),
+                     base, recipes, problems)
             del obj      # the photo is read again when the recipe is saved
         elif low.endswith(".json"):
             try:
@@ -641,7 +642,8 @@ def _read_zip(zf: zipfile.ZipFile) -> tuple[list[ImportedRecipe], list[dict]]:
                 problems.append({"origin": base, "error": "No schema.org Recipe in this file."})
                 continue
             for it in items[:room]:
-                _convert(lambda: from_jsonld(it, base, reader_for(name)), base, recipes, problems)
+                _convert(lambda it=it, base=base, name=name: from_jsonld(it, base, reader_for(name)),
+                         base, recipes, problems)
             if len(items) > room:
                 problems.append({"origin": base, "error": f"More than {MAX_RECIPES} recipes in one file; the rest were left out."})
                 break

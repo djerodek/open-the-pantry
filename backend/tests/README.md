@@ -123,3 +123,9 @@ CI also runs ESLint's undefined-name check over every page script
 (`eslint.config.mjs` at the top of the repository; a new script goes in
 its file lists too), with the versions in `package-lock.json`. Locally:
 `npm ci --ignore-scripts && npx eslint` from the repository's top folder.
+
+It runs ruff over the Python too, with the rules in `backend/ruff.toml`:
+in the app, names used but never defined, unused imports and variables,
+and a function in a loop that reads the loop's variable; in the tests,
+undefined names only. Locally: `cd backend && ruff check .` (the version
+in `requirements-test.txt`).

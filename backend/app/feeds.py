@@ -293,7 +293,7 @@ def http_url(value) -> str | None:
         return None
     try:
         parts = urlsplit(url)
-        parts.port                      # ValueError for a bad port
+        _ = parts.port                  # ValueError for a bad port
     except ValueError:
         return None
     if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
