@@ -196,16 +196,18 @@ jours.
   mots-clés en anglais et en français. Une étiquette tapée sur une recette
   disparaît quand plus aucune recette ne l'a. Poisson et Fruits de mer sont
   distincts, et Végétarien n'est jamais gardé à côté d'une étiquette de
-  viande, de poisson ou de fruits de mer (la viande reste; les anciennes
-  recettes sont corrigées une fois au démarrage, et le journal dit
-  combien).
+  viande, de poisson ou de fruits de mer (la viande reste). Une fois au
+  démarrage, les recettes Poisson qui ne nomment que des fruits de mer
+  passent à Fruits de mer, une étiquette Fruits de mer à vous y est
+  fusionnée, et Végétarien quitte les recettes qui ont une étiquette de
+  viande; le journal dit combien.
 - **L'apprentissage** (Paramètres → Apprentissage) entraîne deux petits
   modèles sur vos recettes corrigées, pour lire les importations et pour
   les étiquettes; les Paramètres montrent le score de chacun face aux
   règles.
 - **Ce que je peux faire avec…** (menu ☰) : quelques ingrédients à
   utiliser; les recettes qui en utilisent le plus viennent d'abord. Les
-  produits de base (sel, huile, farine…; Paramètres → Recettes) comptent
+  produits de base (sel, huile, farine…; Paramètres → Recettes → Produits de base) comptent
   comme disponibles, sauf si c'est désactivé. « Poulet » ne trouve pas le
   bouillon de poulet; ni synonymes ni traduction (« échalote » n'est pas
   « oignon vert », « chicken » n'est pas « poulet »).
@@ -244,7 +246,8 @@ au hasard parmi vos choix : une puce touchée deux fois exclut ses recettes
 mois, et **Pas celle-ci** masque une recette sur cet appareil. Activez-la
 dans Paramètres → On mange quoi?. **Elle n'a pas de connexion** : quiconque
 peut joindre le port peut lire toutes les recettes qu'elle peut choisir,
-notes comprises, et les télécharger depuis Partager. Si le 8091 est pris,
+notes comprises, et les télécharger depuis Partager (sauf l'envoi du PDF
+par courriel). Si le 8091 est pris,
 publiez un autre port (p. ex. `"9000:8091"`) et réglez
 `RECIPE_APP_PICKER_PUBLIC_PORT: "9000"`; derrière un mandataire, réglez
 `RECIPE_APP_PICKER_PUBLIC_URL` et `RECIPE_APP_PUBLIC_URL`.

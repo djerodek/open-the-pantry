@@ -162,14 +162,16 @@ posts from the last 30 days.
   ingredient) plus your own, suggested from keywords in English and French.
   A tag typed on a recipe goes when no recipe has it any more. Fish and
   Seafood are separate, and Vegetarian is never kept beside a meat, fish
-  or seafood tag (the meat stays; older recipes are corrected once at
-  start-up, and the log says how many).
+  or seafood tag (the meat stays). Once at start-up, Fish recipes that
+  only name seafood move to Seafood, a Seafood tag of your own is merged
+  into it, and Vegetarian leaves recipes with a meat tag; the log says how
+  many.
 - **Learning** (Settings → Learning) trains two small models on your
   corrected recipes, for reading imports and for tags; Settings shows how
   each scores against the rules.
 - **What can I make with…** (☰ menu): a few ingredients you want to use;
   recipes using the most of them come first. Staples (salt, oil, flour…;
-  Settings → Recipes) count as on hand unless switched off. "Chicken"
+  Settings → Recipes → Staples) count as on hand unless switched off. "Chicken"
   doesn't find chicken broth; no synonyms or translation ("scallion" isn't
   "green onion", "poulet" isn't "chicken").
 - **Search** covers every field, forgives typos, takes `-word` to leave a
@@ -200,7 +202,7 @@ choices: a chip tapped twice leaves its recipes out ("dinner, no fish"),
 In season keeps this month's Quebec produce, and **Not this one** hides a
 recipe on that device. Turn it on in Settings → What to eat?. **It has no
 login**: anyone who can reach the port can read every recipe it can pick,
-notes included, and download it from Share. If 8091 is taken, publish another port (e.g. `"9000:8091"`) and set
+notes included, and download it from Share (all but Email PDF). If 8091 is taken, publish another port (e.g. `"9000:8091"`) and set
 `RECIPE_APP_PICKER_PUBLIC_PORT: "9000"`; behind a proxy, set
 `RECIPE_APP_PICKER_PUBLIC_URL` and `RECIPE_APP_PUBLIC_URL`.
 
