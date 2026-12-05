@@ -16,9 +16,7 @@ service.
 >
 > **Don't expose it to the internet.** Use it on your LAN, or from outside
 > through a VPN (WireGuard, Tailscale…) or a reverse proxy that does its own
-> authentication. A serious file-access bug was found and fixed late in
-> development, after several reviews had called the code clean. Others may
-> exist. The network boundary is the real protection.
+> authentication. The network boundary is the real protection.
 > [SECURITY.md](SECURITY.md) lists what the app guards against.
 
 > **Unmaintained.** Built with AI coding tools for personal use and

@@ -18,11 +18,9 @@ sans service d'IA.
 >
 > **Ne l'exposez pas à Internet.** Utilisez-la sur votre réseau local, ou de
 > l'extérieur par un RPV (WireGuard, Tailscale…) ou un mandataire inverse qui
-> fait sa propre authentification. Une faille grave d'accès aux fichiers a
-> été trouvée et corrigée tard dans le développement, après plusieurs revues
-> qui jugeaient le code sain. D'autres peuvent exister. La frontière du
-> réseau est la vraie protection. [SECURITY.fr.md](SECURITY.fr.md) détaille
-> ce contre quoi l'application se protège.
+> fait sa propre authentification. La frontière du réseau est la vraie
+> protection. [SECURITY.fr.md](SECURITY.fr.md) détaille ce contre quoi
+> l'application se protège.
 
 > **Non maintenue.** Construite avec des outils de programmation par IA pour
 > un usage personnel, et publiée telle quelle : aucun soutien, aucun

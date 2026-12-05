@@ -14,10 +14,8 @@ restoring a backup and the backup schedule need a settings password,
 created in the app.
 
 **Don't expose it to the internet.** Use it on your LAN, or from outside
-through a VPN or a reverse proxy that does its own authentication. A
-serious file-access bug was found and fixed late in development, after
-several reviews had called the code clean; others may exist. The network
-boundary is the real protection.
+through a VPN or a reverse proxy that does its own authentication. The
+network boundary is the real protection.
 
 ## 📋 Unmaintained
 
