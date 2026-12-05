@@ -60,6 +60,7 @@ const view = {
   query: "",             // the search box (0274): both tabs, cleared on leaving the page
   seasonOnly: false,     // In season only (0276), while Settings' season filter is on; cleared likewise
   searchTicket: 0,
+  requests: { feed: 0, dismissed: 0 },   // each tab's latest list request (GPT review of 0283)
 };
 
 function feedsPageShown() {
@@ -212,18 +213,22 @@ async function loadFeeds() {
 // the page's opening. An answer read under other ones is dropped unwritten
 // (GPT review of 0280: a slow "soup" answer landing after "salad" left its
 // items, total and Show more offset behind); the newer request writes.
+// Each tab's requests are numbered too, and only the latest one writes:
+// "soup", "salad", "soup" again gives the first and third the same key,
+// and the first can be older than an item changed in between.
 function listKey() {
   return JSON.stringify([view.query, view.seasonOnly, !!state.seasonFilter, view.generation]);
 }
 
 async function loadTab(tab, more = false) {
   const key = listKey();
+  const request = ++view.requests[tab];
   const offset = more ? view.items[tab].length : 0;
   let q = view.query ? `&q=${encodeURIComponent(view.query)}` : "";
   // In season (0276): the device's month, only while its season setting is on.
   if (state.seasonFilter) q += `&month=${new Date().getMonth() + 1}${view.seasonOnly ? "&in_season=true" : ""}`;
   const r = await call(`${API}/feed-items?tab=${tab}&offset=${offset}${q}`);
-  if (key !== listKey()) return false;
+  if (key !== listKey() || request !== view.requests[tab]) return false;
   if (more && offset !== view.items[tab].length) return false;   // the list was read again meanwhile
   if (!r.ok) {
     if (!more) view.items[tab] = [];

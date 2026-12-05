@@ -765,6 +765,47 @@ def test_a_late_search_answer_changes_nothing(server, page, feeds):
     assert pg.inner_text("#feeds-panel-feed .feeds-matches") == "1 item matches"
 
 
+def test_a_late_answer_to_the_same_search_changes_nothing(server, page, feeds):
+    """GPT review of 0283: "soup", "salad", "soup" again: the first answer
+    has the same search as the third but was read before an item changed;
+    landing last, it's dropped (only a tab's latest request writes)."""
+    f = feeds.add()
+    feeds.item(f, "Pea soup", 1)
+    feeds.item(f, "Bean salad", 2)
+    lentil = feeds.item(f, "Lentil soup", 3)
+    p = page()
+    pg = p.page
+    _open(pg, server["url"])
+    pg.wait_for_selector("#feeds-panel-feed .feed-item")
+    # The first "soup" request is read at once, its answer held back 2 s.
+    pg.evaluate("""() => {
+      const real = window.fetch;
+      let held = false;
+      window.fetch = (url, options) => {
+        const answer = real(url, options);
+        if (held || !String(url).includes('q=soup')) return answer;
+        held = true;
+        return answer.then((r) => new Promise((resolve) => setTimeout(() => resolve(r), 2000)));
+      };
+    }""")
+    pg.fill("#feeds-search-input", "soup")
+    pg.press("#feeds-search-input", "Enter")
+    pg.wait_for_timeout(300)                       # read before the change below
+    feeds.con.execute("UPDATE feed_items SET state = 'dismissed' WHERE id = ?", (lentil,))
+    feeds.con.commit()
+    pg.fill("#feeds-search-input", "salad")
+    pg.press("#feeds-search-input", "Enter")
+    wait_until(pg, "document.querySelector('#feeds-panel-feed .feed-item')?.textContent.includes('Bean salad')")
+    pg.fill("#feeds-search-input", "soup")
+    pg.press("#feeds-search-input", "Enter")
+    wait_until(pg, "document.querySelector('#feeds-panel-feed .feed-item')?.textContent.includes('Pea soup')")
+    pg.wait_for_timeout(2200)                      # the held-back answer has landed
+    pg.click("#feeds-tab-dismissed")
+    pg.click("#feeds-tab-feed")
+    assert pg.locator("#feeds-panel-feed .feed-item").count() == 1
+    assert "Pea soup" in pg.inner_text("#feeds-panel-feed .feed-item")
+
+
 def test_keyword_rules(server, page, feeds):
     """Keyword rules (0275): saved in the feed settings, new items with one
     in their title go to Dismissed, which names the rule; a feed's own

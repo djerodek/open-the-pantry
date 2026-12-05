@@ -26,6 +26,12 @@
   const HIDDEN_KEY = "otp-picker-hidden";   // "Not this one" (0282): [{id, title}], on this device
   const MAX_SHOWN = 500;            // the server ignores more exclusions than this
   const MAX_HIDDEN = 300;           // kept short: they travel in the address
+  // The pick's address stays under 7,000 characters, below the 8 KB request
+  // line of nginx's and Apache's defaults (Qwen review of 0282: shown and
+  // hidden ids together could pass it behind a proxy). Hidden ids go first;
+  // the oldest shown ones are left out past that, so in a long round an
+  // early recipe can come back early, as past 500.
+  const MAX_URL = 7000;
   const MONTH = new Date().getMonth() + 1;
   // The reel slows down as it stops: about 0.8 s in all.
   const REEL_STEPS_MS = [45, 50, 55, 60, 70, 80, 95, 115, 140];
@@ -309,9 +315,16 @@
       p.set("in_season", String(state.chosen.season.size > 0));
       p.set("month", String(MONTH));
     }
-    for (const id of exclude) p.append("exclude", id);
     for (const h of state.hidden) p.append("hidden", h.id);
-    return `/api/picker/random?${p}`;
+    let url = `/api/picker/random?${p}`;
+    const kept = [];
+    for (let i = exclude.length - 1, room = MAX_URL - url.length; i >= 0; i--) {
+      room -= `&exclude=${exclude[i]}`.length;
+      if (room < 0) break;
+      kept.push(exclude[i]);
+    }
+    for (const id of kept.reverse()) url += `&exclude=${id}`;
+    return url;
   }
 
   function matchText(n) {

@@ -1996,3 +1996,37 @@ def test_picker_leave_out_season_and_not_this_one(server, api, page):
         p.check_clean()
     finally:
         api.put("/api/picker/settings", json={"enabled": False})
+
+
+def test_picker_address_stays_under_the_proxy_limit(server, api, page):
+    """Qwen review of 0282: with many recipes hidden on this device, a pick's
+    address stays under 7,000 characters (nginx and Apache refuse request
+    lines over 8 KB by default); every hidden id is sent, and the oldest
+    shown ones are left out first."""
+    for i in range(3):
+        add_recipe(api, f"Long address {uuid.uuid4().hex[:6]} {i}")
+    assert api.put("/api/picker/settings", json={"enabled": True}).status_code == 200
+    try:
+        p = page()
+        pg = p.page
+        pg.goto(server["picker_url"])
+        hidden = [{"id": 10**15 + i, "title": f"Hidden {i}"} for i in range(290)]
+        pg.evaluate("(h) => localStorage.setItem('otp-picker-hidden', JSON.stringify(h))", hidden)
+        pg.reload()
+        pg.wait_for_selector("#hidden-list:not([hidden])")
+        urls = []
+        pg.on("request", lambda r: urls.append(r.url) if "/api/picker/random" in r.url else None)
+        for _ in range(4):
+            before = len(urls)
+            pg.click("#pick-button")
+            wait_until(pg, "!document.querySelector('#pick-button').hasAttribute('aria-busy')")
+            assert len(urls) > before
+        from urllib.parse import urlsplit, parse_qs
+        for url in urls:
+            path = url[len(url.split("/api/")[0]):]
+            assert len(path) <= 7000, len(path)
+            assert len(parse_qs(urlsplit(url).query)["hidden"]) == 290
+        assert len(parse_qs(urlsplit(urls[-1]).query).get("exclude", [])) < 3     # 3 shown, the oldest left out
+        p.check_clean()
+    finally:
+        api.put("/api/picker/settings", json={"enabled": False})
