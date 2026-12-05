@@ -50,6 +50,18 @@ def uses(item, line):
     ("rice vinegar", "2 tbsp rice vinegar"),
     ("lemon", "2 tbsp lemon juice"),
     ("vinegar", "2 tbsp rice vinegar"),
+    # Review-0280: only a name's head word is a product word.
+    ("pepper", "Salt and pepper"),
+    ("black pepper", "Kosher salt and freshly ground black pepper"),
+    ("vinegar", "2 tbsp red wine vinegar"),
+    ("tomato", "1 can no-salt-added diced tomatoes"),
+    ("pork", "1 lb salt pork, diced"),
+    ("chicken stock", "1 cup salt-free chicken stock"),
+    ("chicken stock", "3 cups low-sodium chicken or vegetable stock or broth"),
+    ("pâtes", "500 g de pâtes"),                       # pasta, not "pâte"
+    ("bay leaf", "2 bay leaves"),                      # f/fe → ves
+    ("chicken", "1 lb bone-in, skin-on chicken thighs"),
+    ("cream", "1 cup milk (or heavy cream)"),
 ])
 def test_an_ingredient_used(item, line):
     assert uses(item, line)
@@ -82,6 +94,14 @@ def test_an_ingredient_used(item, line):
     ("spice", "1 tsp spicy mustard"),
     ("salt", "2 tbsp salted butter"),
     ("cheese", "1 cup cheesy sauce"),
+    # Review-0280.
+    ("wine", "2 tbsp red wine vinegar"),
+    ("chicken", "3 cups low-sodium chicken or vegetable stock or broth"),
+    ("tomate", "2 c. à soupe de pâte de tomate"),
+    ("poulet", "1 consommé de poulet"),
+    ("pepper", "1 tsp white pepper powder"),
+    ("diced", "1 yellow onion (peeled and diced)"),     # a note in brackets isn't a name
+    ("optional", "1 tsp sugar (optional)"),
 ])
 def test_an_ingredient_not_used(item, line):
     assert not uses(item, line)
@@ -210,7 +230,8 @@ def test_suggestions(client):
     saved recipe's names offered at once. Made-up names, so other tests'
     recipes don't count."""
     sfx = uuid.uuid4().hex[:6]
-    ids = [_recipe(client, f"A {sfx}", ["2 cups qwanzo beans", "1 tbsp qwanzo flour", "2or 3qwanzo onions",
+    ids = [_recipe(client, f"A {sfx}", ["2 cups qwanzo beans (peeled and qwanzo-diced)", "1 tbsp qwanzo flour",
+                                        "2or 3qwanzo onions",
                                         "qwanzo yeast splash vanilla extract branches fresh rosemary"]),
            _recipe(client, f"B {sfx}", ["1 cup qwanzo bean", "Qwanzo beans, to serve"]),
            _recipe(client, f"C {sfx}", ["1 tsp smoked qwanzo"])]

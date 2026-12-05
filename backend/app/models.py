@@ -399,7 +399,7 @@ def _vegetarian_rule(session, flush_context, instances):
             meat = meat_tag_names()
         tags = list(obj.tags)
         veg = [t for t in tags if t.name == "Vegetarian" and t.category == "main_ingredient"]
-        if veg and any(t.rules_out_vegetarian or (t.category == "main_ingredient" and t.name in meat)
+        if veg and any(t not in veg and (t.rules_out_vegetarian or (t.category == "main_ingredient" and t.name in meat))
                        for t in tags):
             obj.tags = [t for t in tags if t not in veg]
             obj.tags_text = " ".join(t.name for t in obj.tags)

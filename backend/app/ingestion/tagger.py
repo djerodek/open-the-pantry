@@ -88,14 +88,17 @@ NOT_VEGETARIAN = ["lamb", "mutton", "veal", "goat", "turkey", "quail", "goose", 
 # "chicken-style broth" and "chicken-flavoured stock", and condensed "cream
 # of chicken soup" (plain "chicken soup" is a dish: in a title it is one).
 _FLAVOURING = re.compile(
-    r"\b(chicken|beef|pork|veal|turkey|ham|bone|fish|oyster|clam|shrimp|prawn|anchovy|crab|lobster)"
+    r"\b(chicken|beef|pork|veal|turkey|ham|bone|fish|oyster|clam|shrimp|prawn|anchovy|crab|lobster"
+    # Seafood words too (review-0280 #7: "seafood stock" tagged Seafood).
+    r"|seafood|shellfish|mussel|scallop|squid)"
     r"(?:\s+|-)(?:(?:style|flavou?red)\s+)?"
     r"(stock|broth|bouillon|base|sauce|paste|cubes?|consomme|fat|drippings|juice|gravy|seasoning|powder|salt)\b"
     r"|\bcream\s+of\s+(chicken|beef)(?:\s+soup)?\b"
     # French, in its own word order: "bouillon de poulet", "fond de veau",
     # "sauce aux huitres", "graisse de canard" (text is accent-folded first).
     r"|\b(bouillon|fond|fumet|consomme|sauce|graisse|gras|jus|cube|cubes)\s+(?:de\s+|d'|aux\s+|au\s+|a\s+la\s+)?"
-    r"(poulet|volaille|boeuf|veau|porc|jambon|poisson|huitres?|crevettes?|homard|palourdes?|canard|bacon|os)\b"
+    r"(poulet|volaille|boeuf|veau|porc|jambon|poisson|huitres?|crevettes?|homard|palourdes?|canard|bacon|os"
+    r"|fruits de mer|moules)\b"
 )
 
 # "un moule a gateau", "deux moules a muffins": in French a moule is also a
@@ -143,7 +146,10 @@ def set_user_keywords(entries):
 def meat_tag_names() -> set[str]:
     """Main-ingredient tags that rule out Vegetarian: the built-in meats
     and fish plus any tag marked that way in Settings."""
-    return set(MEAT_FISH_TAGS) | {n for n, c, _, _, rov in _user_keywords if rov and c == "main_ingredient"}
+    # Never Vegetarian itself (review-0280 #6: the flag set on it by hand
+    # stripped Vegetarian from every recipe).
+    return (set(MEAT_FISH_TAGS) | {n for n, c, _, _, rov in _user_keywords if rov and c == "main_ingredient"}) \
+        - {"Vegetarian"}
 
 
 # Settings -> Learning: tags learned from the user's own tagged recipes

@@ -500,7 +500,9 @@ def clean_rules(values: list) -> list[str]:
             continue
         if len(rule) > RULE_CHARS:
             raise FeedError(RULE_TOO_LONG)
-        key = tuple(_rule_words(rule))
+        # "meal plan" and "meal plans" are one rule (DeepSeek review of 0280).
+        from .have import word_key
+        key = tuple(word_key(w) for w in _rule_words(rule))
         if key in seen:
             continue
         seen.add(key)
@@ -524,15 +526,19 @@ def global_rules(db) -> list[str]:
 
 
 def rule_match(rules: list[str], title: str) -> str | None:
-    """The first rule the title has, as whole words; the last word may be
-    plural (s, es, x, as seasons.py reads produce)."""
+    """The first rule the title has, as whole words; the last word in
+    either number (s, es, x, ies): "roundup" finds "roundups", and
+    "giveaways" finds "giveaway" (DeepSeek review of 0280)."""
+    from .have import word_forms
     words = _rule_words(title)
     for rule in rules:
         want = _rule_words(rule)
         if not want:
             continue
         *head, last = want
-        ends = {last, last + "s", last + "es", last + "x"}
+        singular = word_forms(last)
+        ends = singular | {f + end for f in singular for end in ("s", "es", "x")} \
+            | {f[:-1] + "ies" for f in singular if f.endswith("y")}
         for i in range(len(words) - len(want) + 1):
             if words[i:i + len(head)] == head and words[i + len(head)] in ends:
                 return rule

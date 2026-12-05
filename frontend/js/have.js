@@ -16,6 +16,7 @@ import {
 import { icon } from "./icons.js";
 
 const STORE = "recipe-app-have";
+const COLON = window.OTP_I18N.lang === "fr" ? "\u00a0: " : ": ";
 const MAX_ITEMS = 12;
 const ITEM_CHARS = 60;
 const SUGGEST_DELAY_MS = 150;
@@ -63,7 +64,8 @@ function haveCardLine(recipe) {
   const share = tx("{1}% of the recipe", { 1: Math.round((h.share || 0) * 100) });
   return el("p", { class: "card-have" }, [
     el("span", { class: "card-have-count", text: tx("Uses {1} of your {2}", { 1: h.uses.length, 2: h.of }) }),
-    el("span", { class: "card-have-detail", text: `: ${h.uses.join(", ")} · ${share} · ${others}` }),
+    // French puts a no-break space before the colon (review-0280 N1).
+    el("span", { class: "card-have-detail", text: `${COLON}${h.uses.join(", ")} · ${share} · ${others}` }),
   ]);
 }
 

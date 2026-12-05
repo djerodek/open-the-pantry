@@ -693,18 +693,31 @@ def batch_tag_recipes(payload: schemas.BatchTagRequest, db: Session = Depends(ge
     tag = db.get(models.Tag, payload.tag_id)
     if tag is None:
         raise HTTPException(status_code=404, detail="Tag not found")
-    changed, unchanged, full, missing = [], [], [], []
+    changed, unchanged, full, missing, meat = [], [], [], [], []
+    meat_names = meat_tag_names()
+    adding_veg = payload.action == "add" and tag.name == "Vegetarian" and tag.category == "main_ingredient"
+    adding_meat = payload.action == "add" and (tag.rules_out_vegetarian or (tag.category == "main_ingredient"
+                                                                            and tag.name in meat_names))
+    veg_dropped = 0
     for recipe_id in dict.fromkeys(payload.ids):
         recipe = db.get(models.Recipe, recipe_id)
         if recipe is None:
             missing.append(recipe_id)
             continue
         has = any(t.id == tag.id for t in recipe.tags)
+        if adding_veg and not has and any(t.rules_out_vegetarian or (t.category == "main_ingredient"
+                                                                      and t.name in meat_names) for t in recipe.tags):
+            # Not kept beside a meat or fish tag (models._vegetarian_rule):
+            # said so, not reported as added (review-0280 #4).
+            meat.append(recipe_id)
+            continue
         if payload.action == "add" and not has:
             if len(recipe.tags) >= MAX_TAGS_PER_RECIPE:
                 full.append(recipe_id)
                 continue
             recipe.tags.append(tag)
+            if adding_meat and any(t.name == "Vegetarian" and t.category == "main_ingredient" for t in recipe.tags):
+                veg_dropped += 1             # taken off by models._vegetarian_rule
         elif payload.action == "remove" and has:
             recipe.tags = [t for t in recipe.tags if t.id != tag.id]
         else:
@@ -716,7 +729,8 @@ def batch_tag_recipes(payload: schemas.BatchTagRequest, db: Session = Depends(ge
         drop_unused_tags(db, [tag])          # a typed tag taken off its last recipes (tag_cleanup)
     db.commit()
     log.info("Batch tags: %s %r on %d recipe(s)", payload.action, tag.name, len(changed))
-    return {"changed": changed, "unchanged": unchanged, "full": full, "missing": missing}
+    return {"changed": changed, "unchanged": unchanged, "full": full, "missing": missing, "meat": meat,
+            "vegetarian_removed": veg_dropped}
 
 
 @router.put("/api/recipes/{recipe_id}", response_model=schemas.RecipeOut)
@@ -1040,6 +1054,30 @@ def _remove_tags(db: Session, tags: list) -> int:
     return len(touched)
 
 
+def _rules_out(wanted: bool, name: str, category: str) -> bool:
+    """"Rules out Vegetarian": main ingredients only, and never Vegetarian
+    itself (review-0280 #6: the page hides the box, the API took it, and
+    every recipe then lost Vegetarian)."""
+    if wanted and name.strip().lower() == "vegetarian":
+        raise HTTPException(status_code=400, detail="Vegetarian can't rule out Vegetarian.")
+    return wanted and category == "main_ingredient"
+
+
+def _saved_tag(db: Session, tag: models.Tag):
+    """Committed, the keyword cache refreshed, and recipes that now have
+    Vegetarian beside a tag ruling it out lose it at once rather than at
+    the next start (review-0280 #5); the answer says how many."""
+    from ..init_db import drop_vegetarian_beside_meat
+    db.flush()
+    removed = drop_vegetarian_beside_meat(db, models) if tag.rules_out_vegetarian else 0
+    db.commit()
+    db.refresh(tag)
+    refresh_user_keywords(db)
+    out = schemas.TagOut.model_validate(tag)
+    out.vegetarian_removed = removed
+    return out
+
+
 @router.post("/api/tags", response_model=schemas.TagOut)
 def create_tag(payload: schemas.TagDefIn, db: Session = Depends(get_db)):
     """Add a tag to a group, with the words the tagger should look for.
@@ -1058,11 +1096,8 @@ def create_tag(payload: schemas.TagDefIn, db: Session = Depends(get_db)):
         # 0252). A built-in one stays built-in.
         tag.user_defined = True
     tag.keywords = ", ".join(_split_keywords(payload.keywords))
-    tag.rules_out_vegetarian = payload.rules_out_vegetarian and payload.category == "main_ingredient"
-    db.commit()
-    db.refresh(tag)
-    refresh_user_keywords(db)
-    return tag
+    tag.rules_out_vegetarian = _rules_out(payload.rules_out_vegetarian, tag.name, payload.category)
+    return _saved_tag(db, tag)
 
 
 @router.put("/api/tags/{tag_id}", response_model=schemas.TagOut)
@@ -1072,11 +1107,8 @@ def update_tag(tag_id: schemas.DbId, payload: schemas.TagDefUpdate, db: Session 
     if not tag:
         raise HTTPException(status_code=404, detail="Tag not found")
     tag.keywords = ", ".join(_split_keywords(payload.keywords))
-    tag.rules_out_vegetarian = payload.rules_out_vegetarian and tag.category == "main_ingredient"
-    db.commit()
-    db.refresh(tag)
-    refresh_user_keywords(db)
-    return tag
+    tag.rules_out_vegetarian = _rules_out(payload.rules_out_vegetarian, tag.name, tag.category)
+    return _saved_tag(db, tag)
 
 
 @router.delete("/api/tags/{tag_id}")

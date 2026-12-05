@@ -324,6 +324,7 @@ def init_db():
             if not existing:
                 db.add(models.Tag(name=name, category=category, subgroup=subgroup))
         db.flush()
+        _merge_other_seafood(db, models)
         if new_seafood:
             # Once, when Seafood first exists (a database from before 0280,
             # or a backup of one restored): Fish recipes the tagger now calls
@@ -386,6 +387,12 @@ def _split_fish_from_seafood(db, models):
                                       "%d given Seafood beside Fish", moved, added)
 
 
+def drop_vegetarian_beside_meat(db, models) -> int:
+    """Also run when a tag is marked "rules out Vegetarian" (review-0280
+    #5). Returns how many recipes lost Vegetarian; the caller commits."""
+    return _drop_vegetarian_beside_meat(db, models)
+
+
 def _drop_vegetarian_beside_meat(db, models):
     from .ingestion.tagger import MEAT_FISH_TAGS
     veg = db.query(models.Tag).filter_by(name="Vegetarian", category="main_ingredient").first()
@@ -393,7 +400,7 @@ def _drop_vegetarian_beside_meat(db, models):
         return
     meat = {t.id for t in db.query(models.Tag).filter(
         (models.Tag.category == "main_ingredient") & models.Tag.name.in_(MEAT_FISH_TAGS)
-        | models.Tag.rules_out_vegetarian.is_(True))}
+        | models.Tag.rules_out_vegetarian.is_(True))} - {veg.id}
     dropped = 0
     for r in list(veg.recipes):
         if any(t.id in meat for t in r.tags):
@@ -404,3 +411,23 @@ def _drop_vegetarian_beside_meat(db, models):
         from .logging_setup import get_logger
         get_logger("tags").info("Tags: Vegetarian removed from %d recipe(s) that also have a meat or fish tag",
                                       dropped)
+    return dropped
+
+def _merge_other_seafood(db, models):
+    """A Seafood tag of the owner's own in another group (review-0280 #3:
+    the owner's library had one in Custom, and the tag tree then listed two):
+    its recipes take the built-in one, and it goes. At each start, so a
+    database where 0280 already made the second one is mended too."""
+    from sqlalchemy import func
+    seafood = db.query(models.Tag).filter_by(name="Seafood", category="main_ingredient").first()
+    if seafood is None:
+        return
+    for other in db.query(models.Tag).filter(func.lower(models.Tag.name) == "seafood", models.Tag.id != seafood.id).all():
+        for r in list(other.recipes):
+            if seafood not in r.tags:
+                r.tags.append(seafood)
+            r.tags.remove(other)
+            r.tags_text = " ".join(t.name for t in r.tags)
+        db.delete(other)
+        from .logging_setup import get_logger
+        get_logger("tags").info("Tags: your own Seafood tag (%s) merged into the built-in one", other.category)

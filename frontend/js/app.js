@@ -1601,8 +1601,14 @@ function renderTagGroupsPanel() {
       if (rov) rov.checked = !!t.rules_out_vegetarian;
       const save = el("button", { type: "button", class: "btn-secondary btn-small", text: tx("Save"), hidden: "",
         onclick: async () => {
-          if (await tgRequest(`${API}/tags/${t.id}`, "PUT", { keywords: kw.value, rules_out_vegetarian: rov ? rov.checked : false })) {
-            announce(tx("Saved keywords for {1}.", { 1: tagLabel(t) })); await tgReload();
+          const r = await tgRequest(`${API}/tags/${t.id}`, "PUT", { keywords: kw.value, rules_out_vegetarian: rov ? rov.checked : false });
+          if (r) {
+            // Recipes with Vegetarian beside it lose Vegetarian now (0281).
+            announce([tx("Saved keywords for {1}.", { 1: tagLabel(t) }),
+              r.vegetarian_removed ? txn(r.vegetarian_removed, "Vegetarian removed from {n} recipe.", "Vegetarian removed from {n} recipes.") : ""]
+              .filter(Boolean).join(" "));
+            await tgReload();
+            if (r.vegetarian_removed) loadRecipes({ quiet: true });
           }
         } });
       const dirty = () => { save.hidden = false; };
@@ -1734,6 +1740,9 @@ async function batchTags(action) {
       : txn(body.unchanged.length, "{n} recipe didn't have it.", "{n} recipes didn't have it."));
   }
   if (body.full.length) parts.push(txn(body.full.length, "{n} recipe already has 50 tags.", "{n} recipes already have 50 tags."));
+  // Vegetarian isn't kept beside a meat or fish tag (0280).
+  if (body.meat && body.meat.length) parts.push(txn(body.meat.length, "Not added to {n} recipe with a meat or fish tag.", "Not added to {n} recipes with a meat or fish tag."));
+  if (body.vegetarian_removed) parts.push(txn(body.vegetarian_removed, "Vegetarian taken off {n} recipe.", "Vegetarian taken off {n} recipes."));
   if (body.missing.length) parts.push(txn(body.missing.length, "{n} recipe no longer exists.", "{n} recipes no longer exist."));
   status.textContent = parts.join(" ");
   announce(parts.join(" "));

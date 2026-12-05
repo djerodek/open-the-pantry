@@ -167,6 +167,8 @@ class TagOut(TagIn):
     keywords: str = ""
     rules_out_vegetarian: bool = False
     user_defined: bool = False
+    # Saving "rules out Vegetarian": how many recipes lost Vegetarian (0281).
+    vegetarian_removed: Optional[int] = None
 
     model_config = ConfigDict(from_attributes=True)
 

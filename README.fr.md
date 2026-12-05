@@ -220,7 +220,11 @@ chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
   celles ajoutées dans les Paramètres restent. Poisson et Fruits de mer
   sont des ingrédients principaux distincts, et Végétarien n'est jamais
   gardé à côté d'une étiquette de viande, de poisson ou de fruits de mer :
-  ce qui enregistre les deux garde la viande.
+  ce qui enregistre les deux garde la viande. La mise à jour vers cette
+  version déplace une fois vers Fruits de mer les recettes Poisson qui ne
+  nomment que des fruits de mer, y fusionne une étiquette Seafood à vous,
+  et retire Végétarien des recettes qui ont aussi une étiquette de viande;
+  le journal dit combien.
 - **L'apprentissage** (Paramètres → Apprentissage) entraîne deux petits
   modèles sur vos recettes corrigées, pour lire les importations et pour
   les étiquettes; les Paramètres montrent le score de chacun face aux

@@ -25,7 +25,8 @@ def test_add_and_remove_a_tag_on_several_recipes(client):
     try:
         r = client.post("/api/recipes/batch-tags", json={"ids": [a, b, c, b, 999_999_999], "tag_id": tag, "action": "add"})
         assert r.status_code == 200
-        assert r.json() == {"changed": [b, c], "unchanged": [a], "full": [], "missing": [999_999_999]}
+        assert r.json() == {"changed": [b, c], "unchanged": [a], "full": [], "missing": [999_999_999],
+                            "meat": [], "vegetarian_removed": 0}
         assert _tags(client, b) == ["BatchTagSoup"] and _tags(client, c) == ["BatchTagOther", "BatchTagSoup"]
         # Search finds them by the new tag (tags_text kept in step).
         found = {x["id"] for x in client.get("/api/recipes", params={"q": "BatchTagSoup"}).json()}

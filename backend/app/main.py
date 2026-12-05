@@ -385,7 +385,8 @@ class BodySizeLimit:
         if limit == self.limit:
             detail = "Request too large."
         else:
-            detail = f"File too large (max {(limit - MULTIPART_MARGIN_BYTES) // (1024 * 1024)} MB)."
+            # Rounded: OPML's 1,000,000 bytes read "max 0 MB" (DeepSeek review of 0280, the 413 path).
+            detail = f"File too large (max {max(round((limit - MULTIPART_MARGIN_BYTES) / (1024 * 1024)), 1)} MB)."
         body = json.dumps({"detail": detail}).encode()
         await send({"type": "http.response.start", "status": 413,
                     "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})

@@ -2168,3 +2168,20 @@ def test_opml_stops_looking_up_past_the_limit(client, web, monkeypatch):
     assert len(got["imported"]) == 50 and len(looked) == 50
     assert len(got["skipped"]) == 100 and got["skipped_more"] == 10
     assert {s["error"] for s in got["skipped"]} == {feeds.TOO_MANY_FEEDS}
+
+
+def test_rules_in_either_number_and_one_rule_per_word():
+    """DeepSeek review of 0280: "giveaways" finds "giveaway"; "meal plan"
+    and "meal plans" are one rule."""
+    from app import feeds
+    assert feeds.rule_match(["giveaways"], "Big giveaway") == "giveaways"
+    assert feeds.rule_match(["story"], "Kitchen stories") == "story"
+    assert feeds.rule_match(["meal plans"], "This week's meal plan") == "meal plans"
+    assert feeds.clean_rules(["meal plan", "Meal Plans", "giveaway", "giveaways"]) == ["meal plan", "giveaway"]
+
+
+def test_an_opml_file_far_over_the_limit_says_so(client):
+    """The body limit's 413 (DeepSeek review of 0280): its message said
+    "max 0 MB" for OPML's 1,000,000 bytes."""
+    r = _import(client, b"<opml>" + b" " * 3_000_000 + b"</opml>")
+    assert r.status_code == 413 and r.json()["detail"] == "File too large (max 1 MB)."

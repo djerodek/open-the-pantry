@@ -183,7 +183,10 @@ undated item while the feed lists it).
   A tag typed on a recipe goes when no recipe has it any more; built-in
   tags and those added in Settings stay. Fish and Seafood are separate
   main ingredients, and Vegetarian is never kept beside a meat, fish or
-  seafood tag: whatever saves both keeps the meat.
+  seafood tag: whatever saves both keeps the meat. Updating to this
+  version moves Fish recipes that only name seafood to Seafood, merges a
+  Seafood tag of your own into it, and takes Vegetarian off recipes that
+  also have a meat tag, once; the log says how many.
 - **Learning** (Settings → Learning) trains two small models on your
   corrected recipes, for reading imports and for tags; Settings shows how
   each scores against the rules.

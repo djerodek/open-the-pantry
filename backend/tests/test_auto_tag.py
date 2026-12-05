@@ -142,3 +142,64 @@ def test_existing_recipes_split_and_cleaned_once(client):
     for r_id in ids:
         client.delete(f"/api/recipes/{r_id}")
         client.delete(f"/api/recently-deleted/{r_id}")
+
+
+# ---------------------------------------------------------------------------
+# 0281: review-0280
+# ---------------------------------------------------------------------------
+def test_seafood_flavourings_arent_seafood():
+    from app.ingestion.tagger import suggest_tags
+    names = lambda title, ings: {n for n, c, _ in suggest_tags(title, ings) if c == "main_ingredient"}  # noqa: E731
+    assert names("Roast Chicken", ["chicken", "1 tbsp seafood seasoning"]) == {"Chicken"}
+    assert "Seafood" not in names("Lentil Soup", ["lentils", "4 cups shellfish stock"])
+    assert names("Fish Pie", ["haddock", "2 cups seafood stock"]) == {"Fish"}
+    assert "Seafood" not in names("Riz", ["riz", "1 l de bouillon de fruits de mer"])
+
+
+def test_your_own_seafood_tag_is_merged(client):
+    from app import init_db, models
+    from app.database import SessionLocal
+    r = client.post("/api/tags", json={"name": "Seafood", "category": "custom", "keywords": ""})
+    assert r.status_code == 200, r.text
+    rid = _make(client, "Old clams", ["clams"], tags=[("Seafood", "custom")])
+    db = SessionLocal()
+    try:
+        init_db._merge_other_seafood(db, models)
+        db.commit()
+        assert db.query(models.Tag).filter(models.Tag.name == "Seafood").count() == 1
+    finally:
+        db.close()
+    assert _tags(client, rid) == {("Seafood", "main_ingredient")}
+    client.delete(f"/api/recipes/{rid}")
+    client.delete(f"/api/recently-deleted/{rid}")
+
+
+def test_tags_dialog_says_what_the_rule_did(client):
+    ids = [_make(client, "Batch veg chicken", ["x"], tags=[("Chicken", "main_ingredient")]),
+           _make(client, "Batch veg salad", ["x"], tags=[("Vegetarian", "main_ingredient")])]
+    tags = {(t["name"], t["category"]): t["id"] for t in client.get("/api/tags").json()}
+    r = client.post("/api/recipes/batch-tags", json={"ids": ids, "action": "add",
+                                                      "tag_id": tags[("Vegetarian", "main_ingredient")]}).json()
+    assert r["meat"] == [ids[0]] and r["changed"] == [] and r["unchanged"] == [ids[1]]
+    r = client.post("/api/recipes/batch-tags", json={"ids": ids, "action": "add",
+                                                      "tag_id": tags[("Pork", "main_ingredient")]}).json()
+    assert r["changed"] == ids and r["vegetarian_removed"] == 1
+    assert ("Vegetarian", "main_ingredient") not in _tags(client, ids[1])
+    for rid in ids:
+        client.delete(f"/api/recipes/{rid}")
+        client.delete(f"/api/recently-deleted/{rid}")
+
+
+def test_rules_out_vegetarian_acts_at_once_and_never_on_vegetarian(client):
+    egg = client.post("/api/tags", json={"name": "Eggz", "category": "main_ingredient", "keywords": ""}).json()
+    rid = _make(client, "Flag omelette", ["eggs"], tags=[("Eggz", "main_ingredient"), ("Vegetarian", "main_ingredient")])
+    assert ("Vegetarian", "main_ingredient") in _tags(client, rid)
+    r = client.put(f"/api/tags/{egg['id']}", json={"keywords": "", "rules_out_vegetarian": True}).json()
+    assert r["vegetarian_removed"] == 1
+    assert _tags(client, rid) == {("Eggz", "main_ingredient")}
+    veg = next(t for t in client.get("/api/tags").json() if t["name"] == "Vegetarian" and t["category"] == "main_ingredient")
+    r = client.put(f"/api/tags/{veg['id']}", json={"keywords": "", "rules_out_vegetarian": True})
+    assert r.status_code == 400 and r.json()["detail"] == "Vegetarian can't rule out Vegetarian."
+    client.delete(f"/api/recipes/{rid}")
+    client.delete(f"/api/recently-deleted/{rid}")
+    client.delete(f"/api/tags/{egg['id']}")

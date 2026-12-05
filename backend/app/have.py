@@ -74,6 +74,8 @@ def word_forms(word: str) -> frozenset:
             out.add(word[:-1])
         elif word.endswith("x"):                    # French: choux, poireaux (… poireau)
             out.add(word[:-1])
+        if word.endswith("ves"):                    # leaves, knives (review-0280 #9)
+            out.update({word[:-3] + "f", word[:-3] + "fe"})
     out.update(_ALIASES[w] for w in list(out) if w in _ALIASES)
     return frozenset(out)
 
@@ -105,21 +107,40 @@ def forms(text: str) -> tuple[frozenset, ...]:
 
 
 # Products named after an ingredient (review-0278 #1: 12 of 21 recipes
-# found for "chicken" had only chicken broth). A name with one of these
-# words matches only an ingredient chosen with it: "chicken" doesn't match
-# "chicken broth", "chicken broth" does; "rice" not "rice vinegar"; "garlic"
-# not "garlic powder". Lemon juice and zest are still lemon.
-PRODUCT_WORDS = frozenset(word_key(w) for w in (
-    "broth", "stock", "bouillon", "consommé", "vinegar", "wine", "powder", "paste", "sauce", "soup", "noodle",
-    "salt", "seasoning",
-    "fond", "vinaigre", "vin", "poudre", "pâte", "soupe", "nouille", "sel", "assaisonnement",
-))
+# found for "chicken" had only chicken broth). A name whose head word is
+# one of these matches only an ingredient chosen with it: "chicken" doesn't
+# match "chicken broth", "chicken broth" does; "rice" not "rice vinegar";
+# "garlic" not "garlic powder". Lemon juice and zest are still lemon. Only
+# the head counts (review-0280 #1): "salt and pepper" is pepper, "red wine
+# vinegar" vinegar, "salt pork" pork, "no-salt-added tomatoes" tomatoes.
+# The head is the last word, or in French the first when "de", "à"… follows
+# ("bouillon de poulet", "poudre d'ail", "pâte de tomate").
+_PRODUCTS = ("broth", "stock", "bouillon", "consommé", "vinegar", "wine", "powder", "paste", "sauce", "soup",
+             "noodle", "salt", "seasoning", "cube",
+             "fond", "vinaigre", "vin", "poudre", "pâte", "soupe", "nouille", "sel", "assaisonnement")
+# Folded, as lines are read (review-0280 #10: "pâte" and "consommé" kept
+# their accents and never matched), singular and plural, but not "pâtes",
+# which is pasta.
+PRODUCT_WORDS = frozenset(
+    f for w in _PRODUCTS for f in word_forms(search.normalize(w)) | {search.normalize(w) + "s", search.normalize(w) + "x"}
+) - {"pates"}
+_FRENCH_LINK = frozenset({"de", "d", "du", "des", "a", "au", "aux", "en"})
+
+
+def _head(words: tuple[str, ...]) -> str | None:
+    """The name's head word (folded), when it's a product word."""
+    if not words:
+        return None
+    if len(words) > 2 and words[0] in PRODUCT_WORDS and words[1] in _FRENCH_LINK:
+        return words[0]
+    return words[-1] if words[-1] in PRODUCT_WORDS else None
+
 
 # A name cut at its comma that is only a describing word ("boneless" of
 # "boneless, skinless chicken breasts", review-0278 #2) takes the words
 # after the comma too.
 _DESCRIBING = frozenset(word_key(w) for w in (
-    "boneless", "skinless", "bone-in", "skin-on", "large", "small", "medium", "extra", "ripe", "fresh", "frozen",
+    "boneless", "skinless", "bone-in", "skin-on", "bone", "in", "skin", "on", "free", "range", "large", "small", "medium", "extra", "ripe", "fresh", "frozen",
     "thawed", "sliced", "chopped", "diced", "minced", "grated", "shredded", "cooked", "uncooked", "raw", "whole",
     "lean", "trimmed", "peeled", "seeded", "pitted", "halved", "quartered", "crushed", "ground", "dried", "warm",
     "cold", "softened", "melted", "organic", "free-range", "thin", "thick", "sweet", "unsalted", "salted", "plain",
@@ -132,7 +153,7 @@ _DESCRIBING = frozenset(word_key(w) for w in (
 class Line:
     names: tuple[str, ...]                    # the name and each alternative, as written (trimmed)
     words: tuple[tuple[frozenset, ...], ...]  # each name's words, as their forms
-    keys: tuple[tuple[str, ...], ...]         # and as their keys (product words)
+    heads: tuple[str | None, ...]             # each name's head word, when it's a product word
     optional: bool
 
 
@@ -142,11 +163,15 @@ _BRACKETS = re.compile(r"\(([^)]*)\)|\[([^\]]*)\]")
 
 def _name_of(name: str) -> tuple[str, list[str]]:
     """The name before its first comma, bracket or semicolon, with the next
-    parts while it's only describing words; and what brackets hold without
-    a digit ("crumbled Cotija (Queso Fresco or Feta Cheese)": its
-    alternatives; "(540 ml)" isn't one)."""
-    inside = [m.group(1) or m.group(2) or "" for m in _BRACKETS.finditer(name)]
-    inside = [t for t in inside if t.strip() and not re.search(r"\d", t)]
+    parts while it's only describing words; and what brackets hold when it
+    gives alternatives ("crumbled Cotija (Queso Fresco or Feta Cheese)").
+    Other brackets are notes ("(peeled and diced)", "(optional)", "(540
+    ml)"), not names (review-0280 #2: they filled the suggestions)."""
+    brackets = [m.group(1) or m.group(2) or "" for m in _BRACKETS.finditer(name)]
+    notes = re.compile(r"\b(?:see|such as|sub|substitute|i used|optional)\b|\*", re.I)
+    # "(Queso Fresco or Feta Cheese)", and "(or heavy cream)" after its name.
+    inside = [re.sub(r"^\s*(?:or|ou)\s+", "", t, flags=re.I) for t in brackets
+              if _ALTERNATIVES.search(f" {t}") and not re.search(r"\d", t) and not notes.search(t)]
     plain = _BRACKETS.sub(",", name)
     segments = [x for x in _SPLIT.split(plain)]
     kept = segments[0]
@@ -155,6 +180,9 @@ def _name_of(name: str) -> tuple[str, list[str]]:
         if words and not all(w in _DESCRIBING for w in words):
             break
         kept = f"{kept} {nxt}"
+    if not _words(kept):
+        # Nothing outside brackets ("(butter)", an OCR line): what they hold.
+        inside = [t for t in brackets if _words(t) and not re.search(r"\d", t) and not notes.search(t)]
     return kept, inside
 
 
@@ -167,23 +195,36 @@ def read_line(raw: str) -> Line | None:
         return None
     optional = bool(_OPTIONAL.search(text))
     name, inside = _name_of((parse_ingredient_line(text).get("name") or text).strip())
-    parts = [p.strip(" .-–") for chunk in [name, *inside] for p in _ALTERNATIVES.split(chunk)]
-    parts = [p for p in parts if _words(p)]
+    parts: list[str] = []
+    for chunk in [name, *inside]:
+        alts = [p.strip(" .-–") for p in _ALTERNATIVES.split(chunk)]
+        alts = [p for p in alts if _words(p)]
+        # "chicken or vegetable stock": the product word after the last "or"
+        # completes the alternatives before it, which name none: chicken
+        # stock (review-0280 #1).
+        heads = [_head(_words(p)) for p in alts]
+        for i, head in enumerate(heads):
+            if head:
+                for j in range(i):
+                    if not heads[j]:
+                        alts[j] = f"{alts[j]} {head}"
+                        heads[j] = head
+        parts.extend(alts)
     if not parts:
         return None
-    return Line(names=tuple(parts), words=tuple(forms(p) for p in parts), keys=tuple(stems(p) for p in parts),
-                optional=optional)
+    return Line(names=tuple(parts), words=tuple(forms(p) for p in parts),
+                heads=tuple(_head(_words(p)) for p in parts), optional=optional)
 
 
-def _uses(item: tuple[frozenset, ...], words: tuple[frozenset, ...], keys: tuple[str, ...]) -> bool:
+def _uses(item: tuple[frozenset, ...], words: tuple[frozenset, ...], head: str | None) -> bool:
     if not item or not all(any(f & w for w in words) for f in item):
         return False
-    # A product word in the name must be one the ingredient names too.
-    return all(any(word_forms(k) & f for f in item) for k in keys if k in PRODUCT_WORDS)
+    # A product head must be one the ingredient names too.
+    return head is None or any(word_forms(head) & f for f in item)
 
 
 def line_matches(item: tuple[frozenset, ...], line: Line) -> bool:
-    return any(_uses(item, words, keys) for words, keys in zip(line.words, line.keys))
+    return any(_uses(item, words, head) for words, head in zip(line.words, line.heads))
 
 
 @dataclass
