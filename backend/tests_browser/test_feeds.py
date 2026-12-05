@@ -684,3 +684,51 @@ def test_clear_dismissed_and_the_retention_note(server, page, feeds):
     assert pg.locator("#feeds-panel-dismissed .feed-item").count() == 0
     assert pg.inner_text("#feeds-tab-dismissed") == "Dismissed (0)"
     assert pg.locator("#feeds-clear-dismissed").count() == 0
+
+
+def test_search_box(server, page, feeds):
+    """Search (0274): the open tab's items narrowed as you type, the X and
+    Escape bring them all back, the search kept across tabs, gone after
+    leaving the page; Dismiss all says it covers the whole tab."""
+    f = feeds.add()
+    feeds.item(f, "Crème brûlée", 1)
+    feeds.item(f, "Lentil soup", 2)
+    feeds.item(f, "Lemon tart", 3, state="dismissed")
+    p = page()
+    pg = p.page
+    _open(pg, server["url"])
+    pg.fill("#feeds-search-input", "creme")
+    wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 1")
+    assert "Crème brûlée" in pg.inner_text("#feeds-panel-feed .feed-item")
+    assert pg.inner_text("#feeds-panel-feed .feeds-matches") == "1 item matches"
+    wait_until(pg, "document.querySelector('#status-region').textContent === '1 item matches'")
+    # Kept on the other tab.
+    pg.click("#feeds-tab-dismissed")
+    pg.wait_for_selector("#feeds-panel-dismissed .feeds-none")
+    assert pg.inner_text("#feeds-panel-dismissed .feeds-none") == "No item matches your search."
+    pg.click("#feeds-tab-feed")
+    # Dismiss all's confirm says it isn't only the matches.
+    pg.evaluate("window.__confirm = window.confirm; window.confirm = (m) => { window.__asked = m; return false; }")
+    pg.click("#feeds-dismiss-all")
+    assert "not only the ones matching your search" in pg.evaluate("window.__asked")
+    pg.evaluate("window.confirm = window.__confirm")
+    assert pg.locator("#feeds-panel-feed .feed-item").count() == 1
+    # Escape empties the box and shows everything.
+    pg.focus("#feeds-search-input")
+    pg.keyboard.press("Escape")
+    wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 2")
+    assert pg.is_hidden(".feeds-search-clear")
+    # The X, then leaving the page clears it.
+    pg.fill("#feeds-search-input", "lentil")
+    wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 1")
+    pg.click(".feeds-search-clear")
+    wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 2")
+    assert pg.evaluate("document.activeElement.id") == "feeds-search-input"
+    pg.fill("#feeds-search-input", "lentil")
+    wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 1")
+    pg.click("#feeds-back")
+    pg.wait_for_selector("#feeds-page", state="hidden")
+    pg.go_back()
+    pg.wait_for_selector("#feeds-page:not([hidden])")
+    wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 2", timeout=20)
+    assert pg.input_value("#feeds-search-input") == ""

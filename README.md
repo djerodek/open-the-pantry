@@ -159,6 +159,8 @@ undated item while the feed lists it).
   keeping its recipe. Dismissed posts stay until 30 days after they were
   posted, so they don't come back; **Clear dismissed** empties that tab
   sooner (they still don't come back).
+- The search box under the tabs narrows the open tab to the posts whose
+  title, summary or feed name have every word typed (`-word` leaves out).
 - Thumbnails load straight from each blog, which then sees your device's
   address; with the recipe list set to Titles, none are loaded.
 

@@ -2,13 +2,14 @@
 removed and refreshed; their items listed, marked seen, dismissed and
 restored, previewed through the URL import, and added as recipes to review.
 Fetching, parsing and retention are in app/feeds.py."""
+import re
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, case, func, update
 from sqlalchemy.orm import Session
 
-from .. import duplicates, feeds, models, schemas
+from .. import duplicates, feeds, models, schemas, search
 from ..database import get_db, SessionLocal, TMP_DIR
 from ..ingestion.email_processing import _build_result
 from ..ingestion.url_ingest import SiteRefusedError, UrlValidationError, ingest_url, log_url, require_complete
@@ -149,17 +150,49 @@ def _item_out(item: models.FeedItem, feed_name: str, recipes: dict, index: dupli
             "same_title": same_title}
 
 
+def _word_stems(text: str) -> list[list[str]]:
+    """Each typed word as the stems of its parts ("crème-brûlée": creme,
+    brulee), for matching from the start of a word, as the library's
+    search does ("-berries" leaves out "berry")."""
+    return [[search.stem(t) for t in re.findall(r"\w+", search.normalize(w))] for w in text]
+
+
+def _has_word(words: list[str], stems: list[str]) -> bool:
+    return bool(stems) and all(any(w.startswith(s) for w in words) for s in stems)
+
+
+def _matcher(q: str):
+    """Search in a tab (owner, 2026-12-04): every word in the title, summary
+    or feed name, none of the -words; case and accents don't count. No typo
+    correction: the library's word list is built from recipes."""
+    include, exclude = search.parse(q)
+    include, exclude = _word_stems(include), _word_stems(exclude)
+
+    def matches(item: models.FeedItem, feed_name: str) -> bool:
+        words = re.findall(r"\w+", search.normalize(f"{item.title} {item.summary} {feed_name}"))
+        return all(_has_word(words, s) for s in include if s) and not any(_has_word(words, s) for s in exclude)
+    return matches
+
+
 @router.get("/api/feed-items")
 def list_items(tab: str = Query("feed", pattern="^(feed|dismissed)$"), offset: int = Query(0, ge=0, le=1_000_000),
-               db: Session = Depends(get_db)):
+               q: str | None = Query(default=None, max_length=500), db: Session = Depends(get_db)):
     """One tab, newest first by the item's date, feeds.PAGE_SIZE at a time
-    ("Show more"). Feed: new, seen and added items; Dismissed: the rest."""
+    ("Show more"). Feed: new, seen and added items; Dismissed: the rest.
+    With q, only the items matching it (total and has_more count those)."""
     states = FEED_TAB if tab == "feed" else ("dismissed",)
     base = db.query(models.FeedItem, models.Feed.name).join(models.Feed, models.Feed.id == models.FeedItem.feed_id) \
         .filter(models.FeedItem.state.in_(states))
-    total = base.count()
-    rows = base.order_by(models.FeedItem.effective_at.desc(), models.FeedItem.id.desc()) \
-        .offset(offset).limit(feeds.PAGE_SIZE).all()
+    ordered = base.order_by(models.FeedItem.effective_at.desc(), models.FeedItem.id.desc())
+    if q and q.strip():
+        # In Python over the tab's rows: at most 50 feeds of 50 items, with
+        # summaries of 500 characters or fewer.
+        matches = _matcher(q)
+        found = [(i, name) for i, name in ordered.all() if matches(i, name)]
+        total, rows = len(found), found[offset:offset + feeds.PAGE_SIZE]
+    else:
+        total = base.count()
+        rows = ordered.offset(offset).limit(feeds.PAGE_SIZE).all()
     recipes = _recipes_by_id(db, [i.recipe_id for i, _ in rows if i.recipe_id is not None])
     index = _library_index(db) if any(i.state != "added" for i, _ in rows) else None
     counts = dict(db.query(models.FeedItem.state, func.count()).group_by(models.FeedItem.state).all())
@@ -168,7 +201,8 @@ def list_items(tab: str = Query("feed", pattern="^(feed|dismissed)$"), offset: i
     max_id = db.query(func.max(models.FeedItem.id)).scalar() or 0
     return {"items": [_item_out(i, name, recipes, index) for i, name in rows], "total": total, "offset": offset,
             "has_more": offset + len(rows) < total, "dismissed": counts.get("dismissed", 0),
-            "new": counts.get("new", 0), "feeds": db.query(models.Feed).count(), "max_id": max_id}
+            "new": counts.get("new", 0), "feeds": db.query(models.Feed).count(), "max_id": max_id,
+            "searched": bool(q and q.strip())}
 
 
 @router.post("/api/feed-items/mark-seen")

@@ -1835,3 +1835,58 @@ def test_feedparsers_sanitizer_isnt_run(client, web, monkeypatch):
     assert calls and all(kw.get("sanitize_html") is False for kw in calls)
     summary = items(client)["items"][0]["summary"]
     assert "<" not in summary and "javascript" not in summary and "Soft rolls" in summary
+
+
+# ---------------------------------------------------------------------------
+# 0274: search in feed items (specs/rss-feeds-2-spec.md, part 1)
+# ---------------------------------------------------------------------------
+def _search(client, q, tab="feed", offset=0):
+    r = client.get("/api/feed-items", params={"tab": tab, "q": q, "offset": offset})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_search_in_feed_items(client, web):
+    one_feed(web, client, [
+        {"title": "Crème brûlée", "link": "https://blog.example/1", "date": recent(1), "description": "Custard."},
+        {"title": "Strawberry shortcake", "link": "https://blog.example/2", "date": recent(2), "description": "Cream and berries."},
+        {"title": "Weekly roundup", "link": "https://blog.example/3", "date": recent(3), "description": "Strawberries everywhere."},
+    ])
+    titles = lambda body: [i["title"] for i in body["items"]]      # noqa: E731
+    assert titles(_search(client, "creme")) == ["Crème brûlée"]            # accents and case
+    assert titles(_search(client, "STRAW")) == ["Strawberry shortcake", "Weekly roundup"]   # start of a word
+    assert titles(_search(client, "berries")) == ["Strawberry shortcake"]  # a word's start: "Strawberries" isn't
+    assert titles(_search(client, "strawberries")) == ["Strawberry shortcake", "Weekly roundup"]   # berry, berries
+    assert titles(_search(client, "strawberry -roundup")) == ["Strawberry shortcake"]
+    assert titles(_search(client, "cream strawberry")) == ["Strawberry shortcake"]   # every word, summary counts
+    body = _search(client, "nothing-like-this")
+    assert body["items"] == [] and body["total"] == 0 and body["searched"] is True
+    # The tab's own counts don't change.
+    assert body["new"] == 3
+    assert _search(client, "   ")["searched"] is False and _search(client, "   ")["total"] == 3
+
+
+def test_search_counts_the_feed_name_and_pages(client, web):
+    one_feed(web, client, [{"title": f"Soup {n}", "link": f"https://blog.example/s{n}", "date": recent(n + 1)}
+                           for n in range(5)])
+    name = items(client)["items"][0]["feed_name"]
+    word = re.findall(r"\w+", name)[0]
+    assert _search(client, word)["total"] == 5
+    from app import feeds as feeds_mod
+    original = feeds_mod.PAGE_SIZE
+    feeds_mod.PAGE_SIZE = 2
+    try:
+        first, second = _search(client, "soup"), _search(client, "soup", offset=2)
+        assert first["total"] == 5 and first["has_more"] and len(first["items"]) == 2
+        assert [i["title"] for i in second["items"]] == ["Soup 2", "Soup 3"]
+        assert not _search(client, "soup", offset=4)["has_more"]
+    finally:
+        feeds_mod.PAGE_SIZE = original
+
+
+def test_search_in_the_dismissed_tab_and_its_limit(client, web):
+    got = _three(web, client)
+    client.post(f"/api/feed-items/{got['Alpha']['id']}/dismiss", headers=H)
+    assert [i["title"] for i in _search(client, "alpha", tab="dismissed")["items"]] == ["Alpha"]
+    assert _search(client, "alpha")["items"] == []
+    assert client.get("/api/feed-items", params={"q": "x" * 501}).status_code == 422

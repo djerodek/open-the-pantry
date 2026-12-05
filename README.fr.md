@@ -189,6 +189,9 @@ chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
   écarté, et garde sa recette. Les articles écartés restent jusqu'à 30
   jours après leur publication, pour ne pas revenir; **Vider les écartés**
   vide cet onglet plus tôt (ils ne reviennent toujours pas).
+- La boîte de recherche sous les onglets ne garde, dans l'onglet ouvert,
+  que les articles dont le titre, le résumé ou le nom du fil ont tous les
+  mots tapés (`-mot` exclut).
 - Les vignettes viennent directement de chaque blogue, qui voit alors
   l'adresse de votre appareil; avec la liste des recettes en titres,
   aucune n'est chargée.

@@ -21,6 +21,7 @@ import {
   API, tx, txn, el, $, $$, announce, announceError, openModal, closeModal, jsonBody, state, openRecipeDetail,
   detailOverlay, apiErrorText, refreshLibrary,
 } from "./app.js";
+import { icon } from "./icons.js";
 
 const page = $("#feeds-page");
 const pageBody = $("#feeds-body");
@@ -53,6 +54,8 @@ const view = {
   inertBefore: new Map(),
   libraryY: 0,
   generation: 0,         // a page shown again: answers for the last visit are dropped
+  query: "",             // the search box (0274): both tabs, cleared on leaving the page
+  searchTicket: 0,
 };
 
 function feedsPageShown() {
@@ -164,6 +167,7 @@ function hidePage() {
   }
   document.title = "Open the Pantry";
   view.generation += 1;
+  setQuery("");
   if (!settingsOverlay.hidden) closeModal(settingsOverlay);
   if (view.libraryChanged) {
     view.libraryChanged = false;
@@ -196,7 +200,8 @@ async function loadFeeds() {
 
 async function loadTab(tab, more = false) {
   const offset = more ? view.items[tab].length : 0;
-  const r = await call(`${API}/feed-items?tab=${tab}&offset=${offset}`);
+  const q = view.query ? `&q=${encodeURIComponent(view.query)}` : "";
+  const r = await call(`${API}/feed-items?tab=${tab}&offset=${offset}${q}`);
   if (!r.ok) {
     if (!more) view.items[tab] = [];
     announceError(failureText(r));
@@ -407,10 +412,12 @@ function render(keep = null, busy = view.refreshing) {
     pageBody.replaceChildren(emptyState());
     return;
   }
+  const typing = searchForm && searchForm.contains(document.activeElement);
   pageBody.replaceChildren(...[
     el("p", { class: "field-hint feeds-progress", id: "feeds-progress", hidden: "" }),
     statusSection(),
     el("div", { class: "feeds-tabs", role: "tablist", "aria-label": tx("Feed items") }, [tabButton("feed"), tabButton("dismissed")]),
+    searchBox(),
     el("div", { class: "feeds-panel", id: "feeds-panel-feed", role: "tabpanel", "aria-labelledby": "feeds-tab-feed",
       tabindex: "0", hidden: view.tab === "feed" ? null : "" }),
     el("div", { class: "feeds-panel", id: "feeds-panel-dismissed", role: "tabpanel", "aria-labelledby": "feeds-tab-dismissed",
@@ -418,7 +425,90 @@ function render(keep = null, busy = view.refreshing) {
   ].filter(Boolean));
   if (busy) setProgress(tx("Refreshing your feeds…"));
   for (const tab of ["feed", "dismissed"]) if (view.loaded[tab]) renderPanel(tab);
-  if (keep) restoreFocus(keep);
+  if (typing) searchInput().focus({ preventScroll: true });
+  else if (keep) restoreFocus(keep);
+}
+
+// -------------------------------------------------------------------
+// Search (0274; specs/rss-feeds-2-spec.md): the open tab's items whose
+// title, summary or feed name have every word (-word leaves out), as the
+// server matches them. One box for both tabs, kept across redraws (a
+// refresh ending redraws the page while someone types).
+// -------------------------------------------------------------------
+let searchForm = null;
+let searchTimer = 0;
+const SEARCH_DELAY_MS = 300;
+
+function searchInput() {
+  return searchForm.querySelector("input");
+}
+
+function searchBox() {
+  if (!searchForm) {
+    const input = el("input", { type: "search", id: "feeds-search-input", maxlength: "500",
+      placeholder: tx("Search these items…"), title: tx("Search these items (-word leaves it out)") });
+    const clear = el("button", { type: "button", class: "feeds-search-clear", "aria-label": tx("Clear search"), hidden: "" },
+      [icon("clear")]);
+    searchForm = el("form", { class: "feeds-search", role: "search" }, [
+      el("label", { class: "visually-hidden", for: "feeds-search-input", text: tx("Search these items") }),
+      input, clear,
+    ]);
+    input.addEventListener("input", () => {
+      clear.hidden = input.value === "";
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => runSearch(input.value), SEARCH_DELAY_MS);
+    });
+    // Escape empties the box (on its own the browser would empty it and
+    // leave the list filtered), as in the library's search.
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && input.value !== "") { e.preventDefault(); clearBox(); }
+    });
+    clear.addEventListener("click", clearBox);
+    searchForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      clearTimeout(searchTimer);
+      runSearch(input.value);
+    });
+  }
+  return searchForm;
+}
+
+function clearBox() {
+  const input = searchInput();
+  input.value = "";
+  searchForm.querySelector(".feeds-search-clear").hidden = true;
+  input.focus();
+  clearTimeout(searchTimer);
+  runSearch("");
+}
+
+// The box and the query, without reading the list (leaving the page).
+function setQuery(q) {
+  clearTimeout(searchTimer);
+  view.query = q;
+  if (searchForm) {
+    searchInput().value = q;
+    searchForm.querySelector(".feeds-search-clear").hidden = q === "";
+  }
+}
+
+async function runSearch(text) {
+  const q = text.trim();
+  if (q === view.query) return;
+  view.query = q;
+  const ticket = ++view.searchTicket;
+  const generation = view.generation;
+  const tab = view.tab;
+  view.loaded = { feed: false, dismissed: false };
+  if (!await loadTab(tab)) return;
+  if (ticket !== view.searchTicket || generation !== view.generation || view.tab !== tab) return;
+  renderPanel(tab);
+  announce(searchSummary(tab));
+}
+
+function searchSummary(tab) {
+  if (!view.query) return tx("Showing every item");
+  return view.total[tab] ? txn(view.total[tab], "{n} item matches", "{n} items match") : tx("No item matches your search.");
 }
 
 function renderPanel(tab) {
@@ -436,11 +526,13 @@ function renderPanel(tab) {
     // How long dismissed items stay, and clearing them now (owner, 2026-12-04).
     tab === "dismissed" ? el("p", { class: "field-hint feeds-retention",
       text: tx("Dismissed items are kept, so they don't come back, until 30 days after they were posted (one without a date, while its feed still lists it).") }) : null,
+    view.query && view.items[tab].length ? el("p", { class: "field-hint feeds-matches", text: searchSummary(tab) }) : null,
     tab === "dismissed" && view.items.dismissed.length ? el("div", { class: "feeds-tools" }, [
       el("button", { type: "button", class: "btn-secondary btn-small", id: "feeds-clear-dismissed",
         text: tx("Clear dismissed"), onclick: clearDismissed }),
     ]) : null,
-    view.items[tab].length ? list : el("p", { class: "empty-state feeds-none", text: tab === "feed"
+    view.items[tab].length ? list : el("p", { class: "empty-state feeds-none", text: view.query
+      ? tx("No item matches your search.") : tab === "feed"
       ? tx("Nothing from your feeds in the last 30 days.") : tx("Nothing dismissed.") }),
     view.hasMore[tab] ? el("button", { type: "button", class: "btn-secondary feeds-more", text: tx("Show more"),
       onclick: (e) => showMore(tab, e.currentTarget) }) : null,
@@ -581,6 +673,8 @@ function restoreFocus(keep) {
 async function markAllSeen() {
   const shown = view.items.feed;
   if (!shown.length) return;
+  // The whole tab, not only the items the search shows (spec 2, part 1).
+  if (view.query && !confirm(tx("Mark every new item in the Feed tab as seen, not only the ones matching your search?"))) return;
   const upTo = view.maxId || Math.max(...shown.map((i) => i.id));
   const r = await call(`${API}/feed-items/mark-seen`, jsonBody("POST", { up_to_id: upTo }));
   if (!r.ok) { announceError(failureText(r)); return; }
@@ -600,7 +694,9 @@ async function markAllSeen() {
 async function dismissAll() {
   const shown = view.items.feed;
   if (!shown.length) return;
-  if (!confirm(tx("Dismiss every item in the Feed tab? Each can be restored from Dismissed."))) return;
+  if (!confirm(view.query
+    ? tx("Dismiss every item in the Feed tab, not only the ones matching your search? Each can be restored from Dismissed.")
+    : tx("Dismiss every item in the Feed tab? Each can be restored from Dismissed."))) return;
   const upTo = view.maxId || Math.max(...shown.map((i) => i.id));
   const r = await call(`${API}/feed-items/dismiss-all`, jsonBody("POST", { up_to_id: upTo }));
   if (!r.ok) { announceError(failureText(r)); return; }
