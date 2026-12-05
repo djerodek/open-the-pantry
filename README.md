@@ -189,8 +189,10 @@ undated item while the feed lists it).
   you want to use, and the list shows the recipes using the most of them
   first, each saying which ones and how many other ingredients it needs.
   Staples (salt, oil, flour…; Settings → Recipes → Staples) count as on
-  hand unless switched off. No synonyms or translation: "scallion" isn't
-  "green onion", "poulet" isn't "chicken".
+  hand unless switched off. A product named after an ingredient counts
+  only when chosen as such: "chicken" doesn't find chicken broth, "chicken
+  broth" does. No synonyms or translation: "scallion" isn't "green onion",
+  "poulet" isn't "chicken".
 - **Search** covers every field, forgives typos, takes `-word` to leave a
   word out, and puts the best match first; the ⓘ beside it lists what it
   understands. Filters, and grouping by meal type, cooking style or main

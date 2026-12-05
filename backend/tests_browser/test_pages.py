@@ -1795,6 +1795,15 @@ def test_grouping_and_filters_are_in_the_drawer(server, page):
     pg.click(".filter-panel-close")
     pg.wait_for_selector("#filter-panel", state="hidden")
     assert pg.evaluate("document.activeElement.id") == "sidebar-toggle"
+    # Closed, the drawer is out of the tab order (review-0278 #4).
+    assert pg.evaluate("document.querySelector('#sidebar').inert") is True
+    reached = []
+    for _ in range(25):
+        pg.keyboard.press("Tab")
+        reached.append(pg.evaluate("document.activeElement.closest('#sidebar') ? 'drawer' : ''"))
+    assert "drawer" not in reached
+    pg.click("#sidebar-toggle")
+    assert pg.evaluate("document.querySelector('#sidebar').inert") is False
 
 
 TIME_CASES = {"5": "5 min", "25": "25 min", "60": "1 h", "85": "1 h 25 min", "PT20M": "20 min",
@@ -1881,13 +1890,17 @@ def test_what_can_i_make_with(server, api, page):
     assert pg.get_attribute("#have-input", "aria-activedescendant") == "have-suggestion-0"
     pg.keyboard.press("Enter")
     wait_until(pg, f"{cards}.length === 2")
+    # Nothing to match: not a chip (review-0278 #6).
+    pg.type("#have-input", "&,")
+    assert pg.locator(".have-chip").count() == 1
+    assert pg.input_value("#have-input") == ""
     # Typed, with a comma.
     pg.type("#have-input", "lime,")
     wait_until(pg, f"{cards}.length === 2 && {cards}[0].textContent.includes('Garlic lime chicken')")
     assert pg.locator(".have-chip").all_inner_texts() == ["qwilla rice", "lime"]
     first = pg.inner_text(".recipe-card .card-have")
-    assert first == "Uses 2 of your 2: qwilla rice, lime · 2 other ingredients"
-    assert pg.inner_text(".recipe-card:nth-child(2) .card-have") == "Uses 1 of your 2: qwilla rice · nothing else"
+    assert first == "Uses 2 of your 2: qwilla rice, lime · 50% of the recipe · 2 other ingredients"
+    assert pg.inner_text(".recipe-card:nth-child(2) .card-have") == "Uses 1 of your 2: qwilla rice · 100% of the recipe · nothing else"
     assert pg.input_value("#sort-select") == "have" and pg.is_disabled("#sort-select")
     assert "Clear filters (2)" in pg.inner_text("#clear-filters-btn")
     # Kept on this device.

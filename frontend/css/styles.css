@@ -2635,3 +2635,9 @@ button.feed-item-state {
 .staples-list { width: 100%; box-sizing: border-box; font-size: 1rem; font-family: var(--font-body); padding: 0.45rem 0.6rem; border-radius: var(--radius); resize: vertical; margin-top: 0.5rem; }
 .staples-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 0.4rem; }
 #have-toggle { margin-top: 0.5rem; }
+
+/* The closed drawer's shadow showed as a grey band at a phone's left edge
+   (review-0278 N3). */
+@media (max-width: 720px) {
+  .sidebar[data-collapsed="true"], .sidebar:not([data-collapsed]) { box-shadow: none; }
+}

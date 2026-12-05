@@ -58,9 +58,12 @@ function haveCardLine(recipe) {
   const h = recipe.have;
   if (!h) return null;
   const others = h.others ? txn(h.others, "{n} other ingredient", "{n} other ingredients") : tx("nothing else");
+  // The share orders recipes using as many (owner, with review-0278 #5),
+  // so the card shows it beside the count it could seem to contradict.
+  const share = tx("{1}% of the recipe", { 1: Math.round((h.share || 0) * 100) });
   return el("p", { class: "card-have" }, [
     el("span", { class: "card-have-count", text: tx("Uses {1} of your {2}", { 1: h.uses.length, 2: h.of }) }),
-    el("span", { class: "card-have-detail", text: `: ${h.uses.join(", ")} · ${others}` }),
+    el("span", { class: "card-have-detail", text: `: ${h.uses.join(", ")} · ${share} · ${others}` }),
   ]);
 }
 
@@ -69,6 +72,11 @@ function haveCardLine(recipe) {
 function addItem(text) {
   const item = text.replace(/\s+/g, " ").trim().slice(0, ITEM_CHARS);
   if (!item) return false;
+  // Nothing to match ("&", "%"): not a chip (review-0278 #6).
+  if (!/[\p{L}\p{N}]/u.test(item)) {
+    announce(tx("Type an ingredient's name."));
+    return false;
+  }
   if (have.items.some((i) => i.toLowerCase() === item.toLowerCase())) return true;
   if (have.items.length >= MAX_ITEMS) {
     announce(tx("At most {1} ingredients.", { 1: MAX_ITEMS }));
@@ -127,7 +135,8 @@ function renderPanel() {
     ]),
     el("label", { for: "have-input", class: "have-label", text: tx("Ingredients to use") }),
     el("div", { class: "have-field" }, [
-      el("ul", { class: "have-chips", id: "have-chips", "aria-label": tx("Ingredients to use") }),
+      // role="list": Safari drops a list's role with display: contents (review-0278 N7).
+      el("ul", { class: "have-chips", id: "have-chips", role: "list", "aria-label": tx("Ingredients to use") }),
       el("div", { class: "have-combo" }, [
         box,
         el("ul", { id: "have-suggestions", class: "have-suggestions", role: "listbox",
@@ -164,7 +173,8 @@ function closePanel(focusToggle = true) {
   panel.hidden = true;
   panel.replaceChildren();
   toggle.setAttribute("aria-expanded", "false");
-  if (focusToggle) toggle.focus();
+  // In a closed drawer the button can't take the focus (inert): ☰ does.
+  if (focusToggle) (toggle.closest("[inert]") ? $("#sidebar-toggle") : toggle).focus();
 }
 
 // -------------------------------------------------------------------
@@ -314,7 +324,10 @@ function initHave() {
     const items = $("#staples-list").value.split("\n").map((l) => l.trim()).filter(Boolean);
     saveStaples({ items }, tx("Staples saved."));
   });
-  $("#staples-reset").addEventListener("click", () => saveStaples({ reset: true }, tx("The default staples are back.")));
+  $("#staples-reset").addEventListener("click", () => {
+    if (!confirm(tx("Replace your staples with the default list?"))) return;      // review-0278 N5
+    saveStaples({ reset: true }, tx("The default staples are back."));
+  });
   $("#staples-enabled").addEventListener("change", (e) => saveStaples({ enabled: e.currentTarget.checked },
     e.currentTarget.checked ? tx("Staples count as on hand.") : tx("Staples count like any ingredient.")));
 }

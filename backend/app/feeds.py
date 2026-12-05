@@ -1092,6 +1092,7 @@ def item_lock(item_id: int):
 # ---------------------------------------------------------------------------
 MAX_OPML_BYTES = 1_000_000
 OPML_CHECK_SECONDS = 60          # looking up every address of a file, at most
+MAX_SKIPPED_LISTED = 100
 OPML_UNREADABLE = "This file can't be read as OPML."
 OPML_TOO_LARGE = "This file is over 1 MB, too large for a list of feeds."
 OPML_NO_FEEDS = "No feeds found in this file."
@@ -1160,6 +1161,7 @@ def import_opml(data: bytes, now: datetime | None = None) -> dict:
     try:
         listed = {duplicates.normalize_url(u) for row in db.query(models.Feed.url, models.Feed.final_url)
                   for u in row if u}
+        room = MAX_FEEDS - db.query(models.Feed).count()
     finally:
         db.close()
     deadline = time.monotonic() + OPML_CHECK_SECONDS
@@ -1177,6 +1179,11 @@ def import_opml(data: bytes, now: datetime | None = None) -> dict:
         seen.add(key)
         if key in listed:              # before looking it up (checked again when stored)
             skipped.append({"name": shown, "url": url, "error": ALREADY_IN_FEEDS})
+            continue
+        # Past the 50-feed limit, nothing more is looked up (review-0278 #8:
+        # a large file spent its minute on addresses that couldn't be kept).
+        if len(candidates_) >= room:
+            skipped.append({"name": shown, "url": url, "error": TOO_MANY_FEEDS})
             continue
         # Checked like any feed address now, not at the first refresh: a
         # private address is refused here.
@@ -1208,4 +1215,6 @@ def import_opml(data: bytes, now: datetime | None = None) -> dict:
         finally:
             db.close()
     log.info("Feeds: OPML import, %d feed(s) added, %d left out", len(imported), len(skipped))
-    return {"imported": imported, "skipped": skipped}
+    # The first 100 listed, and how many more (review-0278 #8).
+    return {"imported": imported, "skipped": skipped[:MAX_SKIPPED_LISTED],
+            "skipped_more": max(len(skipped) - MAX_SKIPPED_LISTED, 0)}

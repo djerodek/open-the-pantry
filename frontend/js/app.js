@@ -674,6 +674,10 @@ const sidebarOpen = () => sidebar.getAttribute("data-collapsed") !== "true";
 function setSidebar(open) {
   sidebar.setAttribute("data-collapsed", String(!open));
   sidebarToggle.setAttribute("aria-expanded", String(open));
+  // Closed, it's off screen: out of the tab order and the screen reader's
+  // reading too (review-0278 #4: 57 controls, Group by, Filters and What
+  // can I make… among them, were still reached by Tab on a phone).
+  sidebar.inert = !open;
 }
 
 sidebarToggle.addEventListener("click", () => setSidebar(!sidebarOpen()));
@@ -1970,7 +1974,7 @@ function syncBestMatch() {
   // until it's cleared; the chosen sort only breaks ties.
   let ranked = select.querySelector('option[value="have"]');
   if (haveActive()) {
-    if (!ranked) select.prepend(ranked = el("option", { value: "have", text: tx("Sorted by your ingredients") }));
+    if (!ranked) select.prepend(ranked = el("option", { value: "have", text: tx("By your ingredients") }));
     select.value = "have";
   } else if (ranked) {
     ranked.remove();

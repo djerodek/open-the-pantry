@@ -227,7 +227,9 @@ chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
   utilisent le plus, chacune disant lesquels et combien d'autres
   ingrédients il lui faut. Les produits de base (sel, huile, farine…;
   Paramètres → Recettes → Produits de base) comptent comme disponibles,
-  sauf si c'est désactivé. Pas de synonymes ni de traduction :
+  sauf si c'est désactivé. Un produit nommé d'après un ingrédient ne
+  compte que choisi tel quel : « poulet » ne trouve pas le bouillon de
+  poulet, « bouillon de poulet » oui. Pas de synonymes ni de traduction :
   « échalote » n'est pas « oignon vert », « chicken » n'est pas « poulet ».
 - **La recherche** couvre tous les champs, pardonne les fautes de frappe,
   accepte `-mot` pour exclure un mot, et met la meilleure correspondance en

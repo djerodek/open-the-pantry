@@ -2063,7 +2063,7 @@ def test_opml_round_trip(client, web):
     r = _import(client, body)
     assert r.status_code == 200, r.text
     assert r.json() == {"imported": [{"name": "One & Co", "url": "https://one.example/feed"},
-                                     {"name": "Two", "url": "https://two.example/rss"}], "skipped": []}
+                                     {"name": "Two", "url": "https://two.example/rss"}], "skipped": [], "skipped_more": 0}
     assert web.requests == []                       # stored without fetching
     listed = client.get("/api/feeds").json()["feeds"]
     assert {(f["name"], f["url"], f["status"]) for f in listed} == {
@@ -2152,3 +2152,19 @@ def test_an_imported_site_whose_feed_is_already_listed(client, web):
     result = {f["name"]: f for f in refresh(client)["feeds"]}["Same"]
     assert result["status"] == "failed" and result["error"] == "Already in your feeds."
     assert len(items(client)["items"]) == 1
+
+
+def test_opml_stops_looking_up_past_the_limit(client, web, monkeypatch):
+    """Review-0278 #8: past the 50-feed limit no address is looked up, and
+    the left-out list holds 100 with a count of the rest."""
+    from app import feeds
+    looked = []
+    real = feeds.validate_public_url
+    monkeypatch.setattr(feeds, "validate_public_url", lambda url, deadline=None: looked.append(url) or real(url, deadline))
+    for n in range(160):
+        web.host(f"h{n}.example")
+    body = opml("".join(f'<outline text="H{n}" xmlUrl="https://h{n}.example/feed"/>' for n in range(160)))
+    got = _import(client, body).json()
+    assert len(got["imported"]) == 50 and len(looked) == 50
+    assert len(got["skipped"]) == 100 and got["skipped_more"] == 10
+    assert {s["error"] for s in got["skipped"]} == {feeds.TOO_MANY_FEEDS}

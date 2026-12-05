@@ -120,6 +120,14 @@ def test_tagger_bone_marrow_is_not_vegetarian_but_vegetable_marrow_is():
     ("Blade Roast", ["potatoes", "carrots", "1 blade roast", "onion soup mix"], {"Beef"}, {"Vegetarian"}),
     ("Pad See Ew with Tofu", ["tofu", "rice noodles", "fish sauce"], set(), {"Fish", "Vegetarian"}),
     ("Minestrone", ["beans", "pasta", "vegetable broth"], {"Vegetarian"}, set()),
+    # 0279 (owner, with review-0278 #1): the same for gravy, seasoning,
+    # powder, "-style" and "-flavoured" broths and condensed cream of chicken.
+    ("Broccoli Bake", ["2 cups broccoli", "1 can cream of chicken soup"], set(), {"Chicken"}),
+    ("Mashed Potatoes", ["potatoes", "1 cup chicken gravy"], set(), {"Chicken", "Vegetarian"}),
+    ("Lentil Soup", ["lentils", "4 cups chicken-style broth"], set(), {"Chicken"}),
+    ("Rice Pilaf", ["rice", "1 tbsp beef-flavoured bouillon", "1 tsp chicken bouillon powder"], set(), {"Beef", "Chicken"}),
+    ("Roast Potatoes", ["potatoes", "1 tsp chicken seasoning"], set(), {"Chicken"}),
+    ("Chicken Soup", ["1 carrot", "2 celery stalks"], {"Chicken"}, set()),        # a dish, in its title
 ])
 def test_stock_and_sauce_are_not_the_main_ingredient(title, ingredients, expect, forbid):
     from app.ingestion.tagger import suggest_tags

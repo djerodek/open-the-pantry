@@ -79,9 +79,14 @@ NOT_VEGETARIAN = ["lamb", "mutton", "veal", "goat", "turkey", "quail", "goose", 
 # Irish beef stew and a pork noodle dish Chicken, and "oyster sauce" tagged
 # a pork stir-fry Fish. These phrases are taken out before the main
 # ingredient is looked for -- but still rule out Vegetarian.
+# 0279 (owner, with review-0278 #1): also gravy, seasoning, powder and salt,
+# "chicken-style broth" and "chicken-flavoured stock", and condensed "cream
+# of chicken soup" (plain "chicken soup" is a dish: in a title it is one).
 _FLAVOURING = re.compile(
     r"\b(chicken|beef|pork|veal|turkey|ham|bone|fish|oyster|clam|shrimp|prawn|anchovy|crab|lobster)"
-    r"\s+(stock|broth|bouillon|base|sauce|paste|cubes?|consomme|fat|drippings|juice)\b"
+    r"(?:\s+|-)(?:(?:style|flavou?red)\s+)?"
+    r"(stock|broth|bouillon|base|sauce|paste|cubes?|consomme|fat|drippings|juice|gravy|seasoning|powder|salt)\b"
+    r"|\bcream\s+of\s+(chicken|beef)(?:\s+soup)?\b"
     # French, in its own word order: "bouillon de poulet", "fond de veau",
     # "sauce aux huitres", "graisse de canard" (text is accent-folded first).
     r"|\b(bouillon|fond|fumet|consomme|sauce|graisse|gras|jus|cube|cubes)\s+(?:de\s+|d'|aux\s+|au\s+|a\s+la\s+)?"

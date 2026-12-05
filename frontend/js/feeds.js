@@ -1111,9 +1111,12 @@ async function importOpml(input, status) {
   const r = await call(`${API}/feeds/opml`, { method: "POST", body: fd });
   if (!r.ok) { status.replaceChildren(failureText(r)); return; }
   const { imported, skipped } = r.data;
-  const said = `${txn(imported.length, "{n} feed imported", "{n} feeds imported")}, ${txn(skipped.length, "{n} feed left out", "{n} feeds left out")}.`;
-  status.replaceChildren(said, skipped.length ? el("ul", { class: "feed-opml-skipped" },
-    skipped.map((s) => el("li", { text: `${s.name || s.url} — ${s.error}` }))) : "");
+  const more = r.data.skipped_more || 0;
+  const said = `${txn(imported.length, "{n} feed imported", "{n} feeds imported")}, ${txn(skipped.length + more, "{n} feed left out", "{n} feeds left out")}.`;
+  status.replaceChildren(said, skipped.length ? el("ul", { class: "feed-opml-skipped" }, [
+    ...skipped.map((s) => el("li", { text: `${s.name || s.url} — ${s.error}` })),
+    more ? el("li", { text: tx("and {1} more", { 1: more }) }) : null,
+  ]) : "");
   announce(said);
   if (!imported.length) return;
   settingsChanged = true;

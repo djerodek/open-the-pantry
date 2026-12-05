@@ -756,8 +756,12 @@ def test_keyword_rules(server, page, feeds):
         pg.click(f"#feed-settings-list .feed-setting-rules summary")
         pg.fill(f"#feed-rules-{f}", "giveaway")
         pg.click(f"#feed-settings-list .feed-setting-rules .feed-rules-save")
-        wait_until(pg, "document.querySelector('#status-region').textContent === 'Rules saved: 1 new item dismissed.'")
-        assert pg.inner_text(f"#feed-settings-list .feed-setting-rules summary") == "Rules for this feed (1)"
+        # Waited on what this save changes: the status region already read
+        # the same words after the first save (review-0278 #7).
+        wait_until(pg, "document.querySelector('#feed-settings-list .feed-setting-rules summary').textContent"
+                       " === 'Rules for this feed (1)'")
+        assert pg.inner_text(f"#feed-settings-list .feed-setting-rules .feed-rules-status") == \
+            "Rules saved: 1 new item dismissed."
         # Too long: said in the dialog, nothing sent.
         pg.fill("#feed-rules-all", "x" * 61)
         pg.click("#feed-rules-all-section .feed-rules-save")

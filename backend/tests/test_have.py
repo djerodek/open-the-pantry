@@ -18,7 +18,7 @@ H = {"X-Requested-With": "OpenThePantry"}
 def uses(item, line):
     from app import have
     parsed = have.read_line(line)
-    return parsed is not None and have.line_matches(have.stems(item), parsed)
+    return parsed is not None and have.line_matches(have.forms(item), parsed)
 
 
 @pytest.mark.parametrize("item, line", [
@@ -35,6 +35,21 @@ def uses(item, line):
     ("blueberries", "1 cup blueberry"),
     ("chickpeas", "1 (540 ml) can chickpeas, drained"),
     ("olive oil", "2 tbsp extra-virgin olive oil"),
+    # Review-0278: plurals by their forms, a name past "boneless, skinless",
+    # alternatives in brackets, products chosen as such.
+    ("chili", "2 dried chilies"),
+    ("chile", "1 tsp chili flakes"),
+    ("cookie", "2 cookies"),
+    ("berries", "1 cup berry"),
+    ("poireau", "2 poireaux"),
+    ("chicken", "1 lb boneless, skinless chicken breasts"),
+    ("onion", "1 large, sweet onion"),
+    ("feta", "crumbled Cotija (Queso Fresco or Feta Cheese)"),
+    ("butter", "2 tbsp (butter)"),
+    ("chicken broth", "8 cups chicken broth"),
+    ("rice vinegar", "2 tbsp rice vinegar"),
+    ("lemon", "2 tbsp lemon juice"),
+    ("vinegar", "2 tbsp rice vinegar"),
 ])
 def test_an_ingredient_used(item, line):
     assert uses(item, line)
@@ -48,6 +63,25 @@ def test_an_ingredient_used(item, line):
     ("chicken", "Chicken:"),                # a part heading
     ("salt", ""),
     ("parsley", "2 cups flour, sifted"),
+    # Review-0278 #1: products named after an ingredient.
+    ("chicken", "8 cups chicken broth"),
+    ("chicken", "4 cups chicken stock"),
+    ("rice", "2 tbsp rice vinegar"),
+    ("rice", "1 tbsp rice wine"),
+    ("garlic", "1 tsp garlic powder"),
+    ("tomato", "1 can tomato sauce"),
+    ("tomato", "2 tbsp tomato paste"),
+    ("egg", "1 cup egg noodles"),
+    ("poulet", "4 tasses de bouillon de poulet"),
+    ("riz", "2 c. à soupe de vinaigre de riz"),
+    # Review-0278 #3: other words, not forms of one.
+    ("pasta", "2 tbsp tomato paste"),
+    ("pear", "1 pearl onion"),
+    ("cream", "1 cup creamy peanut butter"),
+    ("rice", "2 cups riced cauliflower"),
+    ("spice", "1 tsp spicy mustard"),
+    ("salt", "2 tbsp salted butter"),
+    ("cheese", "1 cup cheesy sauce"),
 ])
 def test_an_ingredient_not_used(item, line):
     assert not uses(item, line)
@@ -59,7 +93,7 @@ def test_score_counts_lines_once_and_leaves_out_optional_and_staples():
              "Parsley, for garnish", "1 lime (optional)", "Sauce:", "2 cloves garlic"]
     chosen = have.clean_have(["chicken", "milk", "cream", "lime", "Chicken "])
     assert [label for label, _ in chosen] == ["chicken", "milk", "cream", "lime"]   # repeat dropped
-    staples = [have.stems(s) for s in have.DEFAULT_STAPLES]
+    staples = [have.forms(s) for s in have.DEFAULT_STAPLES]
     r = have.score(lines, chosen, staples)
     # Counted: chicken, rice, cream-or-milk, garlic (salt and oil are
     # staples; parsley and lime aren't needed; "Sauce:" is a heading).
@@ -148,6 +182,9 @@ def test_have_limits(client):
     assert client.get("/api/recipes", params={"have": [f"i{n}" for n in range(13)]}).status_code == 422
     assert client.get("/api/recipes", params={"have": ["x" * 61]}).status_code == 422
     assert client.get("/api/recipes", params={"have": ["  ", ""]}).status_code == 200    # nothing chosen
+    # Chosen, but nothing to match in it: no recipe, not every one (review-0278 #6).
+    r = client.get("/api/recipes", params={"have": ["&", "%"]})
+    assert r.status_code == 200 and r.json() == []
 
 
 def test_staples_list(client):
@@ -173,7 +210,8 @@ def test_suggestions(client):
     saved recipe's names offered at once. Made-up names, so other tests'
     recipes don't count."""
     sfx = uuid.uuid4().hex[:6]
-    ids = [_recipe(client, f"A {sfx}", ["2 cups qwanzo beans", "1 tbsp qwanzo flour"]),
+    ids = [_recipe(client, f"A {sfx}", ["2 cups qwanzo beans", "1 tbsp qwanzo flour", "2or 3qwanzo onions",
+                                        "qwanzo yeast splash vanilla extract branches fresh rosemary"]),
            _recipe(client, f"B {sfx}", ["1 cup qwanzo bean", "Qwanzo beans, to serve"]),
            _recipe(client, f"C {sfx}", ["1 tsp smoked qwanzo"])]
     try:
@@ -181,6 +219,7 @@ def test_suggestions(client):
         # "qwanzo beans" in two recipes (as "qwanzo bean" in one): first,
         # in its most common form; then "qwanzo flour"; "smoked qwanzo"
         # after them, its second word matching.
+        # Not a parse's leftovers (an amount, OCR lines run together; review-0278 #9).
         assert get("qwa") == ["qwanzo beans", "qwanzo flour", "smoked qwanzo"]
         assert get("qwanzo f") == ["qwanzo flour"]
         assert client.get("/api/ingredient-names", params={"prefix": ""}).status_code == 422

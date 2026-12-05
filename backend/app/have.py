@@ -53,30 +53,109 @@ _NAME_END = re.compile(r"[,(\[;]")
 _ALTERNATIVES = re.compile(r"\s+(?:or|ou)\s+|/", re.I)
 
 
-def word_stem(word: str) -> str:
-    """A word without its plural or final-vowel ending, for comparing whole
-    words: search.stem from five letters ("berries", "berry": berr;
-    "tomatoes": tomato), a plain plural s below ("eggs": egg, "peas": pea)."""
-    if len(word) >= 5:
-        return search.stem(word)
-    if len(word) >= 4 and word.endswith("s"):
-        return word[:-1]
-    return word
+# Plural forms, for comparing whole words (review-0278 #3: "pasta" had
+# matched "paste", "cream" "creamy", "rice" "riced", through a rule that
+# let a word be another with two more letters). A word matches another when
+# their forms meet: "eggs" (eggs, egg) and "egg"; "berries" (… berry) and
+# "berry"; "chilies" (… chili) and "chili"; "cookies" (… cookie) and
+# "cookie". Spellings of one word, below, count as the same.
+_ALIASES = {"chile": "chili", "chilli": "chili", "chilly": "chili"}
+
+
+@lru_cache(maxsize=50000)
+def word_forms(word: str) -> frozenset:
+    out = {word}
+    if len(word) > 3:
+        if word.endswith("ies"):
+            out.update({word[:-3] + "y", word[:-3] + "i", word[:-1]})
+        elif word.endswith("es"):
+            out.update({word[:-2], word[:-1]})
+        elif word.endswith("s") and not word.endswith("ss"):
+            out.add(word[:-1])
+        elif word.endswith("x"):                    # French: choux, poireaux (… poireau)
+            out.add(word[:-1])
+    out.update(_ALIASES[w] for w in list(out) if w in _ALIASES)
+    return frozenset(out)
+
+
+def word_key(word: str) -> str:
+    """One form standing for a word's forms, for telling repeats apart and
+    grouping suggestions: "beans" and "bean" are one ingredient."""
+    if len(word) > 3:
+        if word.endswith("ies"):
+            word = word[:-3] + "y"
+        elif word.endswith("es") and word[:-2].endswith(("s", "x", "z", "ch", "sh", "o")):
+            word = word[:-2]
+        elif word.endswith("s") and not word.endswith("ss"):
+            word = word[:-1]
+    return _ALIASES.get(word, word)
 
 
 def stems(text: str) -> tuple[str, ...]:
-    return tuple(word_stem(w) for w in re.findall(r"\w+", search.normalize(text or "")))
+    """A text's words by their key (case, accents and plurals aside)."""
+    return tuple(word_key(w) for w in _words(text))
 
 
 def _words(text: str) -> tuple[str, ...]:
     return tuple(re.findall(r"\w+", search.normalize(text or "")))
 
 
+def forms(text: str) -> tuple[frozenset, ...]:
+    return tuple(word_forms(w) for w in _words(text))
+
+
+# Products named after an ingredient (review-0278 #1: 12 of 21 recipes
+# found for "chicken" had only chicken broth). A name with one of these
+# words matches only an ingredient chosen with it: "chicken" doesn't match
+# "chicken broth", "chicken broth" does; "rice" not "rice vinegar"; "garlic"
+# not "garlic powder". Lemon juice and zest are still lemon.
+PRODUCT_WORDS = frozenset(word_key(w) for w in (
+    "broth", "stock", "bouillon", "consommé", "vinegar", "wine", "powder", "paste", "sauce", "soup", "noodle",
+    "salt", "seasoning",
+    "fond", "vinaigre", "vin", "poudre", "pâte", "soupe", "nouille", "sel", "assaisonnement",
+))
+
+# A name cut at its comma that is only a describing word ("boneless" of
+# "boneless, skinless chicken breasts", review-0278 #2) takes the words
+# after the comma too.
+_DESCRIBING = frozenset(word_key(w) for w in (
+    "boneless", "skinless", "bone-in", "skin-on", "large", "small", "medium", "extra", "ripe", "fresh", "frozen",
+    "thawed", "sliced", "chopped", "diced", "minced", "grated", "shredded", "cooked", "uncooked", "raw", "whole",
+    "lean", "trimmed", "peeled", "seeded", "pitted", "halved", "quartered", "crushed", "ground", "dried", "warm",
+    "cold", "softened", "melted", "organic", "free-range", "thin", "thick", "sweet", "unsalted", "salted", "plain",
+    "désossé", "désossés", "sans", "peau", "gros", "grosse", "petit", "petite", "frais", "fraîche", "haché",
+    "hachée", "tranché", "émincé", "râpé", "cuit", "cru", "entier", "entière", "mûr", "mûre",
+))
+
+
 @dataclass(frozen=True)
 class Line:
-    names: tuple[str, ...]                # the name and each alternative, as written (trimmed)
-    words: tuple[tuple[str, ...], ...]    # their words' stems
+    names: tuple[str, ...]                    # the name and each alternative, as written (trimmed)
+    words: tuple[tuple[frozenset, ...], ...]  # each name's words, as their forms
+    keys: tuple[tuple[str, ...], ...]         # and as their keys (product words)
     optional: bool
+
+
+_SPLIT = re.compile(r"[,;]")
+_BRACKETS = re.compile(r"\(([^)]*)\)|\[([^\]]*)\]")
+
+
+def _name_of(name: str) -> tuple[str, list[str]]:
+    """The name before its first comma, bracket or semicolon, with the next
+    parts while it's only describing words; and what brackets hold without
+    a digit ("crumbled Cotija (Queso Fresco or Feta Cheese)": its
+    alternatives; "(540 ml)" isn't one)."""
+    inside = [m.group(1) or m.group(2) or "" for m in _BRACKETS.finditer(name)]
+    inside = [t for t in inside if t.strip() and not re.search(r"\d", t)]
+    plain = _BRACKETS.sub(",", name)
+    segments = [x for x in _SPLIT.split(plain)]
+    kept = segments[0]
+    for nxt in segments[1:]:
+        words = stems(kept)
+        if words and not all(w in _DESCRIBING for w in words):
+            break
+        kept = f"{kept} {nxt}"
+    return kept, inside
 
 
 @lru_cache(maxsize=50000)
@@ -87,34 +166,24 @@ def read_line(raw: str) -> Line | None:
     if not text or is_part_name(text):
         return None
     optional = bool(_OPTIONAL.search(text))
-    name = (parse_ingredient_line(text).get("name") or text).strip()
-    end = _NAME_END.search(name)
-    if end:
-        name = name[:end.start()]
-    parts = [p.strip(" .-–") for p in _ALTERNATIVES.split(name)]
+    name, inside = _name_of((parse_ingredient_line(text).get("name") or text).strip())
+    parts = [p.strip(" .-–") for chunk in [name, *inside] for p in _ALTERNATIVES.split(chunk)]
     parts = [p for p in parts if _words(p)]
     if not parts:
         return None
-    return Line(names=tuple(parts), words=tuple(stems(p) for p in parts), optional=optional)
+    return Line(names=tuple(parts), words=tuple(forms(p) for p in parts), keys=tuple(stems(p) for p in parts),
+                optional=optional)
 
 
-def same_word(a: str, b: str) -> bool:
-    """Two stems of one word: equal, or one the other with up to two more
-    letters once both have four ("chil", "chili"). Not a word inside
-    another: "pea" isn't "peanut", "rice" isn't "licorice", "egg" isn't
-    "eggplant"."""
-    if a == b:
-        return True
-    short, long_ = (a, b) if len(a) <= len(b) else (b, a)
-    return len(short) >= 4 and long_.startswith(short) and len(long_) - len(short) <= 2
+def _uses(item: tuple[frozenset, ...], words: tuple[frozenset, ...], keys: tuple[str, ...]) -> bool:
+    if not item or not all(any(f & w for w in words) for f in item):
+        return False
+    # A product word in the name must be one the ingredient names too.
+    return all(any(word_forms(k) & f for f in item) for k in keys if k in PRODUCT_WORDS)
 
 
-def _uses(item: tuple[str, ...], words: tuple[str, ...]) -> bool:
-    return bool(item) and all(any(same_word(s, w) for w in words) for s in item)
-
-
-def line_matches(item: tuple[str, ...], line: Line) -> bool:
-    return any(_uses(item, words) for words in line.words)
+def line_matches(item: tuple[frozenset, ...], line: Line) -> bool:
+    return any(_uses(item, words, keys) for words, keys in zip(line.words, line.keys))
 
 
 @dataclass
@@ -125,9 +194,9 @@ class Result:
     share: float             # covered counted lines / counted lines
 
 
-def clean_have(values: list[str]) -> list[tuple[str, tuple[str, ...]]]:
-    """(as typed, stems) for each chosen ingredient, empty and repeated
-    ones (by their stems) dropped."""
+def clean_have(values: list[str]) -> list[tuple[str, tuple[frozenset, ...]]]:
+    """(as typed, its words' forms) for each chosen ingredient, empty and
+    repeated ones (by their words' keys) dropped."""
     out, seen = [], set()
     for value in values:
         label = " ".join((value or "").split())
@@ -135,11 +204,11 @@ def clean_have(values: list[str]) -> list[tuple[str, tuple[str, ...]]]:
         if not key or key in seen:
             continue
         seen.add(key)
-        out.append((label, key))
+        out.append((label, forms(label)))
     return out
 
 
-def score(lines: list[str], have: list[tuple[str, tuple[str, ...]]], staples: list[tuple[str, ...]]) -> Result:
+def score(lines: list[str], have: list[tuple[str, tuple[frozenset, ...]]], staples: list[tuple[frozenset, ...]]) -> Result:
     """How a recipe's ingredient lines meet the chosen ingredients. A line
     is counted unless it's optional (or garnish); a staple's line, while
     staples count as on hand (staples given), isn't counted either. A line
@@ -202,9 +271,9 @@ def staple_list(row: models.Staples) -> list[str]:
     return [s for s in value if isinstance(s, str)] if isinstance(value, list) else []
 
 
-def active_staples(db: Session) -> list[tuple[str, ...]]:
+def active_staples(db: Session) -> list[tuple[frozenset, ...]]:
     row = staples_row(db)
-    return [stems(s) for s in staple_list(row)] if row.enabled else []
+    return [forms(s) for s in staple_list(row)] if row.enabled else []
 
 
 # ---------------------------------------------------------------------------
@@ -234,7 +303,10 @@ def _name_list(db: Session) -> list[str]:
         for name in line.names:
             label = " ".join(name.lower().split())[:HAVE_CHARS]
             key = stems(label)
-            if not key or len(label) < 2:
+            # Not a parse's leftovers: an amount the parser left ("180g
+            # bacon", "11b. boneless") or OCR lines run together (review-0278
+            # #9: 49 of 522 names).
+            if not key or len(label) < 2 or re.search(r"\d", label) or len(key) > 5:
                 continue
             recipes_with.setdefault(key, set()).add(rid)
             forms.setdefault(key, Counter())[label] += 1

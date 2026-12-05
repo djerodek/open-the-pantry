@@ -204,6 +204,10 @@ def list_recipes(
     # ingredient line; the list has no pages. If it ever gets them, this
     # has to move into the query (review of 0216).
     chosen = have_mod.clean_have(have or [])
+    if not chosen and any((h or "").strip() for h in have or []):
+        # Chosen, but nothing in it to match ("&", "%"): no recipe uses it,
+        # rather than every recipe without a word on why (review-0278 #6).
+        return []
     lines: dict[int, list[str]] = {}
     if (in_season is not None or chosen) and results:
         ids = [r.id for r in results]
