@@ -886,3 +886,57 @@ def test_picker_shares_the_main_apps_exports(client, picker_client, pk):
         assert c.get("/js/share.js").status_code == 200
     finally:
         client.patch(f"/api/recipes/{rid}/notes", json={"notes": ""})
+
+
+# ---------------------------------------------------------------------------
+# 0282 (owner): leave-out chips, In season, Not this one
+# ---------------------------------------------------------------------------
+def test_left_out_tags_and_paces(client, pk):
+    ids, tag = pk["ids"], pk["tag"]
+    a = {"main_ingredient": [tag("PkA")]}
+    # PkA recipes, no PkMeal1: r2 and r6 (r1 has PkMeal1).
+    assert all_matches(client, {**a, "not_meal_type": [tag("PkMeal1")]}) == {ids["r2"], ids["r6"]}
+    # Left out alone, across the library: nothing with PkA among the Pk ones.
+    found = all_matches(client, {"not_main_ingredient": [tag("PkA")], "meal_type": [tag("PkMeal1")]})
+    assert found == {ids["r3"]}
+    # A recipe without a pace isn't a left-out pace: r6 stays.
+    assert all_matches(client, {**a, "not_pace": ["quick"]}) == {ids["r2"], ids["r6"]}
+    # Left out from another category: a mistake in the request.
+    r = client.get("/api/picker/random", params={"not_meal_type": [tag("PkA")]})
+    assert r.status_code == 422
+
+
+def test_hidden_on_this_device(client, pk):
+    ids, tag = pk["ids"], pk["tag"]
+    a = {"main_ingredient": [tag("PkA")]}
+    assert all_matches(client, {**a, "hidden": [ids["r1"]]}) == {ids["r2"], ids["r6"]}
+    body = client.get("/api/picker/random", params={**a, "hidden": [ids["r1"], ids["r2"], ids["r6"]]}).json()
+    assert body["recipe"] is None and body["match_count"] == 0 and not body["exhausted"]
+
+
+def test_in_season(client, pk):
+    sfx = uuid.uuid4().hex[:6]
+    made = []
+    for title, lines in ((f"Strawberry tart {sfx}", ["2 cups strawberries"]), (f"Rice {sfx}", ["1 cup rice"])):
+        r = client.post("/api/recipes", json={"title": title, "source_type": "manual", "steps": ["Cook."],
+                                               "ingredients": [{"raw_line": x} for x in lines],
+                                               "tags": [_tag(f"PkSeason{sfx}", "main_ingredient")]})
+        made.append(r.json()["id"])
+    tid = {t["name"]: t["id"] for t in client.get("/api/tags").json()}[f"PkSeason{sfx}"]
+    try:
+        base = {"main_ingredient": [tid], "month": 7}
+        assert all_matches(client, {**base, "in_season": "true"}) == {made[0]}
+        assert all_matches(client, {**base, "in_season": "false"}) == {made[1]}
+        assert client.get("/api/picker/options", params={"month": 7}).json()["in_season"] >= 1
+        assert "in_season" not in client.get("/api/picker/options").json()
+    finally:
+        for rid in made:
+            client.delete(f"/api/recipes/{rid}")
+
+
+def test_french_manifest(picker_client):
+    import json
+    r = picker_client.get("/picker-static/manifest.fr.json")
+    assert r.status_code == 200
+    body = json.loads(r.content)
+    assert body["name"] == "On mange quoi?" and body["start_url"] == "/" and body["lang"] == "fr"

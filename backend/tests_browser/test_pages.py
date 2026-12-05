@@ -1940,3 +1940,59 @@ def test_staples_in_settings(server, api, page):
         p.check_clean()
     finally:
         api.put("/api/staples", json={"reset": True, "enabled": True})
+
+
+def test_picker_leave_out_season_and_not_this_one(server, api, page):
+    """0282 (owner): a chip tapped twice leaves its recipes out; In season
+    (the device's month); Not this one hides a recipe on this device, the
+    Hidden list brings it back; the French Home Screen name."""
+    sfx = uuid.uuid4().hex[:6]
+    tag = {"name": f"Pick{sfx}", "category": "main_ingredient"}
+    fish = {"name": "Fish", "category": "main_ingredient"}
+    keep = add_recipe(api, f"Strawberry tart {sfx}", tags=[tag], ingredients=[{"raw_line": "2 cups strawberries"}])
+    add_recipe(api, f"Cod bake {sfx}", tags=[tag, fish], ingredients=[{"raw_line": "1 lb cod"}])
+    assert api.put("/api/picker/settings", json={"enabled": True}).status_code == 200
+    try:
+        p = page()
+        pg = p.page
+        from datetime import datetime
+        pg.clock.set_fixed_time(datetime(2026, 7, 15, 12, 0))
+        pg.goto(server["picker_url"])
+        pg.wait_for_selector("#choices .chip")
+        pg.locator(".chip", has_text=tag["name"]).click()
+        fish_chip = pg.locator("#choices .chip", has_text="Fish")
+        fish_chip.click()
+        fish_chip.click()                                   # off → only → left out
+        assert fish_chip.get_attribute("data-filter") == "out"
+        assert fish_chip.get_attribute("aria-label") == "Fish: left out"
+        for _ in range(3):
+            pg.click("#pick-button")
+            pg.wait_for_selector(".stage-card--result")
+            assert keep["title"] in pg.inner_text("#result-card-slot")
+        # In season: July, strawberries.
+        season = pg.locator("#choices .chip", has_text="In season in Quebec in July")
+        season.click()
+        pg.click("#pick-button")
+        wait_until(pg, f"document.querySelector('#result-card-slot').textContent.includes({keep['title']!r})")
+        # Not this one: nothing else matches, so nothing is picked; the Hidden list has it.
+        pg.click("#hide-button")
+        pg.wait_for_selector("#hidden-list:not([hidden])")
+        assert pg.inner_text("#hidden-summary") == "Hidden (1)"
+        wait_until(pg, "document.querySelector('#result-card-slot').textContent.includes('Nothing matches')")
+        pg.reload()
+        pg.wait_for_selector("#hidden-list:not([hidden])")
+        assert pg.locator("#choices .chip[data-filter=out]").count() == 1        # kept on this device
+        pg.click("#hidden-list summary")
+        pg.click(f"#hidden-items button[aria-label='Show {keep['title']} again']")
+        pg.wait_for_selector("#hidden-list", state="hidden")
+        pg.click("#pick-button")
+        pg.wait_for_selector(".stage-card--result")
+        assert keep["title"] in pg.inner_text("#result-card-slot")
+        # French: the Home Screen name.
+        pg.click("[data-lang-choice=fr]")
+        pg.wait_for_selector("#choices .chip")
+        assert pg.get_attribute('link[rel="manifest"]', "href") == "/picker-static/manifest.fr.json"
+        assert pg.get_attribute('meta[name="apple-mobile-web-app-title"]', "content") == "On mange quoi?"
+        p.check_clean()
+    finally:
+        api.put("/api/picker/settings", json={"enabled": False})

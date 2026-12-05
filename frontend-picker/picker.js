@@ -10,13 +10,23 @@
 (() => {
   "use strict";
 
-  const { lang: LANG, setLang, tx, txn, tagLabel, groupLabel, valueLabel, translateStatic } = window.OTP_I18N;
+  const { lang: LANG, setLang, tx, txn, tagLabel, groupLabel, valueLabel, translateStatic, monthName } = window.OTP_I18N;
   translateStatic(document.body);
   document.title = tx("What to eat?");
+  // The Home Screen name in the page's language (0282): the manifest is
+  // read when the app is added, by the page's link; iOS takes this meta.
+  if (LANG === "fr") {
+    const manifest = document.querySelector('link[rel="manifest"]');
+    if (manifest) manifest.href = "/picker-static/manifest.fr.json";
+  }
+  document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", tx("What to eat?"));
 
   const $ = (sel) => document.querySelector(sel);
   const STORAGE_KEY = "otp-picker-choices";
+  const HIDDEN_KEY = "otp-picker-hidden";   // "Not this one" (0282): [{id, title}], on this device
   const MAX_SHOWN = 500;            // the server ignores more exclusions than this
+  const MAX_HIDDEN = 300;           // kept short: they travel in the address
+  const MONTH = new Date().getMonth() + 1;
   // The reel slows down as it stops: about 0.8 s in all.
   const REEL_STEPS_MS = [45, 50, 55, 60, 70, 80, 95, 115, 140];
 
@@ -30,13 +40,21 @@
     { key: "main_ingredient", label: () => groupLabel("main_ingredient", "Main ingredient") },
     { key: "pace", label: () => tx("Pace") },
     { key: "language", label: () => tx("Language") },
+    // In season in Quebec this month (0282), when some recipe is.
+    { key: "season", label: () => tx("Season (Quebec)") },
   ];
+  // Chips that can also leave recipes out (0282, as in the library since
+  // 0215): off → only these → leave out → off. Language only chooses: with
+  // two languages, leaving one out is choosing the other.
+  const CAN_LEAVE_OUT = new Set(["meal_type", "cooking_style", "main_ingredient", "pace", "season"]);
   // Each language in its own name, in both interfaces.
   const LANGUAGE_NAMES = { en: "English", fr: "Français" };
 
   const state = {
     options: null,
     chosen: Object.fromEntries(GROUPS.map((g) => [g.key, new Set()])),
+    left: Object.fromEntries(GROUPS.map((g) => [g.key, new Set()])),    // left out
+    hidden: loadHidden(),
     shown: [],          // recipe ids shown since the round started
     current: null,      // the recipe on screen
     busy: false,
@@ -73,9 +91,22 @@
   }
   function saveChoices() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(
-        Object.fromEntries(GROUPS.map((g) => [g.key, [...state.chosen[g.key]]]))));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        ...Object.fromEntries(GROUPS.map((g) => [g.key, [...state.chosen[g.key]]])),
+        left: Object.fromEntries(GROUPS.map((g) => [g.key, [...state.left[g.key]]])),
+      }));
     } catch { /* lasts this page only */ }
+  }
+
+  function loadHidden() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]");
+      return Array.isArray(saved) ? saved.filter((h) => h && Number.isInteger(h.id) && typeof h.title === "string")
+        .slice(-MAX_HIDDEN) : [];
+    } catch { return []; }
+  }
+  function saveHidden() {
+    try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(state.hidden)); } catch { /* this page only */ }
   }
 
   // Only http(s) addresses become links; anything else falls back.
@@ -131,6 +162,9 @@
       const langs = (o.language || []).filter((l) => LANGUAGE_NAMES[l.value]);
       return langs.length > 1 ? langs.map((l) => ({ value: l.value, label: LANGUAGE_NAMES[l.value], lang: l.value })) : [];
     }
+    if (key === "season") {
+      return o.in_season ? [{ value: "in", label: tx("In season in Quebec in {1}", { 1: monthName(MONTH - 1) }) }] : [];
+    }
     return (o[key] || []).map((t) => ({ value: t.id, label: tagLabel({ name: t.name, category: key }) }));
   }
 
@@ -142,14 +176,13 @@
       if (!items.length) continue;
       const labelId = `group-${g.key}-label`;
       const any = el("span", { class: "group-any", text: tx("Any") });
-      any.hidden = state.chosen[g.key].size > 0;
-      const chips = items.map((item) => el("button", {
-        type: "button", class: "chip",
-        "aria-pressed": String(state.chosen[g.key].has(item.value)),
-        lang: item.lang,
-        text: item.label,
-        onclick: (e) => toggleChip(g.key, item.value, e.currentTarget, any),
-      }));
+      any.hidden = state.chosen[g.key].size + state.left[g.key].size > 0;
+      const chips = items.map((item) => {
+        const chip = el("button", { type: "button", class: "chip", lang: item.lang,
+          onclick: (e) => toggleChip(g.key, item, e.currentTarget, any) });
+        drawChip(chip, g.key, item);
+        return chip;
+      });
       wrap.appendChild(el("div", { class: "chip-group", role: "group", "aria-labelledby": labelId }, [
         el("div", { class: "chip-group-head" }, [
           el("span", { class: "chip-group-label", id: labelId, text: g.label() }), any,
@@ -159,11 +192,31 @@
     }
   }
 
-  function toggleChip(key, value, button, anyHint) {
-    const set = state.chosen[key];
-    if (set.has(value)) set.delete(value); else set.add(value);
-    button.setAttribute("aria-pressed", String(set.has(value)));
-    anyHint.hidden = set.size > 0;
+  function chipMode(key, value) {
+    return state.chosen[key].has(value) ? "in" : state.left[key].has(value) ? "out" : null;
+  }
+
+  // Pressed for "only these" and "leave out"; "leave out" crossed and
+  // struck through, its name saying so (the library's filterButton).
+  function drawChip(chip, key, item) {
+    const mode = chipMode(key, item.value);
+    chip.setAttribute("aria-pressed", String(Boolean(mode)));
+    chip.dataset.filter = mode || "off";
+    chip.textContent = mode === "out" ? `\u2715 ${item.label}` : item.label;
+    if (mode === "out") chip.setAttribute("aria-label", tx("{1}: left out", { 1: item.label }));
+    else chip.removeAttribute("aria-label");
+  }
+
+  function toggleChip(key, item, button, anyHint) {
+    const value = item.value;
+    const mode = chipMode(key, value);
+    const next = mode === "in" ? (CAN_LEAVE_OUT.has(key) ? "out" : null) : mode === "out" ? null : "in";
+    state.chosen[key].delete(value);
+    state.left[key].delete(value);
+    if (next === "in") state.chosen[key].add(value);
+    if (next === "out") state.left[key].add(value);
+    drawChip(button, key, item);
+    anyHint.hidden = state.chosen[key].size + state.left[key].size > 0;
     saveChoices();
     // New choices, new round. The recipe on screen stays until the next pick;
     // a pick still running was for the old choices and is dropped.
@@ -247,8 +300,17 @@
 
   function query(exclude) {
     const p = new URLSearchParams();
-    for (const g of GROUPS) for (const v of state.chosen[g.key]) p.append(g.key, v);
+    for (const g of GROUPS) {
+      if (g.key === "season") continue;
+      for (const v of state.chosen[g.key]) p.append(g.key, v);
+      for (const v of state.left[g.key]) p.append(`not_${g.key}`, v);
+    }
+    if (state.chosen.season.size || state.left.season.size) {
+      p.set("in_season", String(state.chosen.season.size > 0));
+      p.set("month", String(MONTH));
+    }
     for (const id of exclude) p.append("exclude", id);
+    for (const h of state.hidden) p.append("hidden", h.id);
     return `/api/picker/random?${p}`;
   }
 
@@ -265,6 +327,7 @@
     $("#result-count").textContent = count === null ? "" : matchText(count);
     $("#result-count").hidden = count === null;
     setButtonLabel();
+    $("#hide-button").hidden = !state.current;      // Not this one, with a recipe on screen
   }
 
   // The reel: titles roll up through the card, slowing to a stop, before
@@ -374,7 +437,7 @@
   }
 
   function clearAll() {
-    for (const g of GROUPS) state.chosen[g.key].clear();
+    for (const g of GROUPS) { state.chosen[g.key].clear(); state.left[g.key].clear(); }
     saveChoices();
     state.shown = [];
     state.current = null;
@@ -389,6 +452,47 @@
 
   pickButton.addEventListener("click", pick);
   clearButton.addEventListener("click", clearAll);
+
+  // ---------------------------------------------------------------------
+  // Not this one (0282): the recipe on screen is never picked again on this
+  // device (the picker's port can't write to the server), until it's shown
+  // again from the Hidden list under the choices.
+  // ---------------------------------------------------------------------
+  const hideButton = $("#hide-button");
+
+  function renderHidden() {
+    const box = $("#hidden-list");
+    box.hidden = !state.hidden.length;
+    $("#hidden-summary").textContent = tx("Hidden ({1})", { 1: state.hidden.length });
+    $("#hidden-items").replaceChildren(...state.hidden.map((h) => el("li", { class: "hidden-item" }, [
+      el("span", { class: "hidden-title", text: h.title }),
+      el("button", { type: "button", class: "text-button", text: tx("Show again"),
+        "aria-label": tx("Show {1} again", { 1: h.title }), onclick: () => unhide(h.id) }),
+    ])));
+  }
+
+  function unhide(id) {
+    const gone = state.hidden.find((h) => h.id === id);
+    state.hidden = state.hidden.filter((h) => h.id !== id);
+    saveHidden();
+    renderHidden();
+    if (gone) announce(tx("{1} can be picked again.", { 1: gone.title }));
+    const next = document.querySelector("#hidden-items button");
+    (next || $("#clear-button")).focus();
+  }
+
+  hideButton.addEventListener("click", () => {
+    const recipe = state.current;
+    if (!recipe || state.busy) return;
+    state.hidden = state.hidden.filter((h) => h.id !== recipe.id).concat({ id: recipe.id, title: recipe.title })
+      .slice(-MAX_HIDDEN);
+    saveHidden();
+    renderHidden();
+    state.current = null;
+    announce(tx("Hidden: {1}. It won't be picked on this device.", { 1: recipe.title }));
+    pickButton.focus();
+    pick();
+  });
 
   // ---------------------------------------------------------------------
   // The recipe, read-only. Opens over the page; phone Back, Escape and the
@@ -681,7 +785,7 @@
     $("#choices-loading").hidden = false;
     let options;
     try {
-      options = await api("/api/picker/options");
+      options = await api(`/api/picker/options?month=${MONTH}`);
     } catch (err) {
       $("#choices-loading").hidden = true;
       $("#load-error-text").textContent = errorText(err);
@@ -703,7 +807,11 @@
     for (const g of GROUPS) {
       const valid = new Set(groupItems(g.key).map((i) => i.value));
       state.chosen[g.key] = new Set((Array.isArray(saved[g.key]) ? saved[g.key] : []).filter((v) => valid.has(v)));
+      const left = saved.left && Array.isArray(saved.left[g.key]) ? saved.left[g.key] : [];
+      state.left[g.key] = CAN_LEAVE_OUT.has(g.key) ? new Set(left.filter((v) => valid.has(v) && !state.chosen[g.key].has(v)))
+        : new Set();
     }
+    renderHidden();
     renderChoices();
     if (!state.current) showIdle();
     setButtonLabel();

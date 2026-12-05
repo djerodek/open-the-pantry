@@ -723,3 +723,22 @@ button.stage-card:hover .stage-title { color: var(--color-accent-text); }
   .reader-ingredients li, .reader-steps li, .reader-ratings { break-inside: avoid; }
   .reader-content h3 { break-after: avoid; }
 }
+
+/* Leaving recipes out (0282, as in the library): crossed, struck through,
+   on a dashed outline rather than filled. */
+.chip[data-filter="out"] {
+  background: transparent;
+  color: var(--color-ink);
+  border: 1px dashed var(--color-ink);
+  text-decoration: line-through;
+}
+.chip[data-filter="out"]::before { content: none; }
+
+/* Not this one, and the Hidden list (0282). */
+.hide-button { display: block; margin: 0.4rem auto 0; }
+.hidden-list { margin-top: 0.9rem; font-size: 0.85rem; }
+.hidden-list summary { cursor: pointer; color: var(--color-ink-muted); padding: 0.3rem 0; }
+.hidden-hint { margin: 0.3rem 0; color: var(--color-ink-muted); }
+#hidden-items { list-style: none; margin: 0; padding: 0; }
+.hidden-item { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.25rem 0; border-top: 1px solid var(--color-border); }
+.hidden-title { overflow-wrap: anywhere; }

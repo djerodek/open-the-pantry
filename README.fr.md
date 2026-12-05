@@ -271,7 +271,11 @@ chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
 ### On mange quoi? (facultatif)
 
 Une petite page en lecture seule sur le port 8091 qui choisit une recette
-au hasard parmi vos choix. Activez-la dans Paramètres → On mange quoi?.
+au hasard parmi vos choix : une puce touchée deux fois exclut ses recettes
+(« souper, pas de poisson »), De saison choisit parmi les produits du
+Québec de ce mois, et **Pas celle-ci** masque une recette sur cet appareil
+(Masquées, sous les choix, la ramène). Activez-la dans Paramètres → On
+mange quoi?.
 **Elle n'a pas de connexion** : quiconque peut joindre le port peut lire
 toutes les recettes qu'elle peut choisir, notes comprises, et les
 télécharger depuis Partager (tout sauf l'envoi du PDF par courriel). Si le

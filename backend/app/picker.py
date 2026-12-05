@@ -39,6 +39,7 @@ import contextlib
 import os
 import random
 import threading
+from datetime import datetime
 from collections import Counter
 from typing import Literal, Optional
 from urllib.parse import urlsplit
@@ -49,7 +50,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from . import https_setup, models, schemas
+from . import https_setup, models, schemas, seasons
 from .database import SessionLocal, UPLOADS_DIR, get_db
 from .file_validation import safe_join
 from .language import LANGUAGES, recipe_language
@@ -103,6 +104,7 @@ PACES = ("quick", "moderate", "long")
 # pace and difficulty carry no weight (pace is a filter only).
 TASTINESS_WEIGHTS = {None: 1.0, 1: 0.8, 2: 0.9, 3: 1.0, 4: 1.1, 5: 1.2}
 MAX_EXCLUDE = 500          # recipe ids already shown this round; extra ones ignored
+MAX_HIDDEN = 1000          # "Not this one" on this device (0282); extra ones ignored
 MAX_IDS_PER_CATEGORY = 500
 SHUFFLE_TITLES = 8         # other matching titles for the shuffle effect
 IMAGE_EXTENSIONS = (".jpg", ".png", ".gif", ".webp")
@@ -348,10 +350,22 @@ router = APIRouter()           # both ports
 settings_router = APIRouter()  # main port only
 
 
+def _ingredient_lines(db: Session, ids: list[int]) -> dict[int, list[str]]:
+    lines: dict[int, list[str]] = {}
+    for start in range(0, len(ids), 500):        # SQLite's bound-parameter limit
+        for rid, line in db.query(models.Ingredient.recipe_id, models.Ingredient.raw_line).filter(
+                models.Ingredient.recipe_id.in_(ids[start:start + 500])):
+            lines.setdefault(rid, []).append(line)
+    return lines
+
+
 @router.get("/api/picker/options")
-def picker_options(request: Request, db: Session = Depends(get_db)):
+def picker_options(request: Request, month: int | None = Query(default=None, ge=1, le=12),
+                   db: Session = Depends(get_db)):
     """The tags of the three built-in categories, and the pace values, that
-    are on at least one pickable recipe, with how many."""
+    are on at least one pickable recipe, with how many. With the device's
+    month, how many are in season in Quebec (0282: the chip shows only
+    when some are)."""
     drinks = _drink_recipe_ids()
     rows = (db.query(models.Tag.id, models.Tag.name, models.Tag.category, models.Tag.subgroup,
                      func.count(models.recipe_tags.c.recipe_id))
@@ -371,6 +385,10 @@ def picker_options(request: Request, db: Session = Depends(get_db)):
     lang_counts = Counter(_recipe_languages(db).values())
     out["language"] = [{"value": lang, "count": lang_counts[lang]} for lang in LANGUAGES if lang_counts.get(lang)]
     out["total"] = db.query(func.count(models.Recipe.id)).filter(models.Recipe.id.notin_(drinks)).scalar() or 0
+    if month is not None:
+        ids = [rid for (rid,) in db.query(models.Recipe.id).filter(models.Recipe.id.notin_(drinks))]
+        lines = _ingredient_lines(db, ids)
+        out["in_season"] = sum(1 for rid in ids if seasons.in_season(lines.get(rid, ()), month))
     out["main_url"] = main_url(request)
     return out
 
@@ -485,22 +503,50 @@ def picker_random(
     pace: list[Literal["quick", "moderate", "long"]] | None = Query(default=None),
     language: list[Literal["en", "fr"]] | None = Query(default=None),
     exclude: list[schemas.DbInt] | None = Query(default=None),
+    # 0282 (owner): chips that leave recipes out, as in the library ("dinner,
+    # no fish"); In season (Quebec, the device's month; false leaves those
+    # out); and the recipes hidden on this device with "Not this one".
+    not_meal_type: list[schemas.DbInt] | None = Query(default=None),
+    not_cooking_style: list[schemas.DbInt] | None = Query(default=None),
+    not_main_ingredient: list[schemas.DbInt] | None = Query(default=None),
+    not_pace: list[Literal["quick", "moderate", "long"]] | None = Query(default=None),
+    in_season: bool | None = None,
+    month: int | None = Query(default=None, ge=1, le=12),
+    hidden: list[schemas.DbInt] | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
     """One random pickable recipe matching the choices: OR within a
-    category, AND across them. `exclude` holds the recipes already shown
-    this round; when every match is in it, the answer says exhausted and the
+    category, AND across them; none with a left-out tag or pace, nor one
+    hidden on this device. `exclude` holds the recipes already shown this
+    round; when every match is in it, the answer says exhausted and the
     page starts a new round."""
     selected = _selected_tags(db, {"meal_type": meal_type, "cooking_style": cooking_style,
                                    "main_ingredient": main_ingredient})
+    left_out = _selected_tags(db, {"meal_type": not_meal_type, "cooking_style": not_cooking_style,
+                                   "main_ingredient": not_main_ingredient})
     query = db.query(models.Recipe.id, models.Recipe.tastiness_rating).filter(
         models.Recipe.id.notin_(_drink_recipe_ids()))
     for ids in selected.values():
         query = query.filter(models.Recipe.id.in_(
             select(models.recipe_tags.c.recipe_id).where(models.recipe_tags.c.tag_id.in_(ids))))
+    out_ids = [i for ids in left_out.values() for i in ids]
+    if out_ids:
+        query = query.filter(models.Recipe.id.notin_(
+            select(models.recipe_tags.c.recipe_id).where(models.recipe_tags.c.tag_id.in_(out_ids))))
     if pace:
         query = query.filter(models.Recipe.cook_time_rating.in_(set(pace)))
+    if not_pace:
+        # A recipe without a pace isn't one of them: it stays (as in the library).
+        query = query.filter(or_(models.Recipe.cook_time_rating.is_(None),
+                                 models.Recipe.cook_time_rating.notin_(set(not_pace))))
+    if hidden:
+        query = query.filter(models.Recipe.id.notin_(set(hidden[:MAX_HIDDEN])))
     matches = query.all()
+    if in_season is not None and matches:
+        lines = _ingredient_lines(db, [rid for rid, _ in matches])
+        when = month or datetime.now().month
+        matches = [(rid, rating) for rid, rating in matches
+                   if seasons.in_season(lines.get(rid, ()), when) == in_season]
     if language:
         langs = _recipe_languages(db) if matches else {}
         matches = [(rid, rating) for rid, rating in matches if langs.get(rid) in set(language)]

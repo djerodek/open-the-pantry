@@ -9,6 +9,7 @@
 <link rel="icon" href="/picker-static/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/picker-static/icons/icon-192.png">
 <meta name="theme-color" content="#6B7A5E">
+<meta name="apple-mobile-web-app-title" content="What to eat?">
 <link rel="stylesheet" href="/picker-static/picker.css">
 </head>
 <body>
@@ -28,6 +29,8 @@
   <section class="stage" id="action" aria-label="What to eat?" hidden>
     <p class="stage-note" id="result-note" hidden></p>
     <div class="stage-card-slot" id="result-card-slot"></div>
+    <!-- Not this one (0282): hidden from picks on this device. -->
+    <button type="button" class="text-button hide-button" id="hide-button" hidden>Not this one</button>
     <p class="stage-message" id="result-message" hidden></p>
     <button type="button" class="pick-button" id="pick-button">Pick one</button>
     <p class="stage-count" id="result-count" hidden></p>
@@ -40,6 +43,11 @@
       <button type="button" class="text-button" id="clear-button">Clear</button>
     </div>
     <div id="choices"></div>
+    <details class="hidden-list" id="hidden-list" hidden>
+      <summary id="hidden-summary">Hidden</summary>
+      <p class="hidden-hint">Never picked on this device. Show one again to bring it back.</p>
+      <ul id="hidden-items"></ul>
+    </details>
   </section>
 
   <p class="picker-loading" id="choices-loading">Loading...</p>

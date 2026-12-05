@@ -223,7 +223,10 @@ undated item while the feed lists it).
 ### What to eat? (optional)
 
 A small read-only page on port 8091 that picks a random recipe from your
-choices. Turn it on in Settings → What to eat?. **It has no login**: anyone
+choices: a chip tapped twice leaves its recipes out ("dinner, no fish"),
+In season picks from Quebec's produce this month, and **Not this one**
+hides a recipe on that device (Hidden, under the choices, brings it back).
+Turn it on in Settings → What to eat?. **It has no login**: anyone
 who can reach the port can read every recipe it can pick, notes included,
 and download it from Share (everything but Email PDF).
 If 8091 is taken, publish another port (e.g. `"9000:8091"`) and set

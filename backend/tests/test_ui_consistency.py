@@ -169,7 +169,12 @@ def test_picker_page_accessibility_and_motion():
     js = (PICKER_DIR / "picker.js").read_text(encoding="utf-8")
     css = (PICKER_DIR / "picker.css").read_text(encoding="utf-8")
     # Chips are buttons with aria-pressed, each group a labelled role=group.
-    assert 'class: "chip"' in js and '"aria-pressed": String(' in js
+    assert 'class: "chip"' in js
+    # aria-pressed set on every redraw, chosen or left out, as in the
+    # library; a left-out chip says so in its name (0282).
+    draw = js[js.index("function drawChip("):js.index("function toggleChip(")]
+    assert 'chip.setAttribute("aria-pressed", String(Boolean(mode)))' in draw
+    assert 'tx("{1}: left out"' in draw
     assert 'role: "group", "aria-labelledby": labelId' in js
     # One polite live region, apart from the card the shuffle cycles through,
     # which hears only the final pick.
@@ -197,10 +202,12 @@ def test_picker_page_accessibility_and_motion():
     # rolling, the pick, no match), so nothing jumps when a pick lands.
     assert re.search(r"\.stage-photo \{[^}]*aspect-ratio: 3 / 2", css)
     assert js.count("photoArea(") >= 4
-    # Remembered choices: both localStorage calls sit in try/catch (storage
-    # can throw in private modes), and nothing else touches it.
-    assert js.count("localStorage.") == 2
-    for fn, nxt in (("function loadChoices(", "function saveChoices("), ("function saveChoices(", "function webAddress(")):
+    # Remembered choices and the hidden list (0282): every localStorage call
+    # sits in try/catch (storage can throw in private modes), and nothing
+    # else touches it.
+    assert js.count("localStorage.") == 4
+    for fn, nxt in (("function loadChoices(", "function saveChoices("), ("function saveChoices(", "function loadHidden("),
+                    ("function loadHidden(", "function saveHidden("), ("function saveHidden(", "function webAddress(")):
         body = js[js.index(fn):js.index(nxt)]
         assert "localStorage." in body and "try {" in body and "catch" in body
 
