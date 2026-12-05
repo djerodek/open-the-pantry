@@ -138,7 +138,9 @@ Son fonctionnement :
     ou d'entité (DTD), quel que soit le jeu de caractères qu'il nomme, est
     refusé, comme les anciens fils RSS 0.91 de
     Netscape, qui en ont une. Le texte des fils n'est affiché que comme
-    texte.
+    texte. Un fichier OPML de fils à importer a au plus 1 Mo, est lu avec
+    les DTD refusées, et chaque adresse est vérifiée comme publique avant
+    d'être enregistrée.
   - **Connexions sortantes** (courriel, liens, cPanel, Let's Encrypt) : le
     certificat est vérifié d'après les racines à jour de l'image, et les
     chaînes passant par une clé d'autorité compromise connue sont refusées

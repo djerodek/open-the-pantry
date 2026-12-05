@@ -35,6 +35,7 @@ from . import admin_lock
 from . import picker
 from . import search
 from . import restore as restore_mod
+from . import feeds as feeds_mod
 from .ml import service as learning
 from .file_validation import MAX_UPLOAD_BYTES
 from .routes import common, backup as backup_routes, email as email_routes, feeds as feeds_routes, ingest as ingest_routes, recipes as recipes_routes, settings as settings_routes
@@ -325,6 +326,7 @@ def _multipart_limit(scope):
         "/api/ingest/images": ingest_routes.MAX_COMBINED_IMAGES * MAX_UPLOAD_BYTES,
         "/api/ingest/pdf/batch": ingest_routes.MAX_BATCH_PDF_BYTES,
         "/api/import/recipes": backup_routes.MAX_IMPORT_BYTES,
+        "/api/feeds/opml": feeds_mod.MAX_OPML_BYTES,
     }.get(path, MAX_JSON_BODY_BYTES)
     return limit + MULTIPART_MARGIN_BYTES, None
 

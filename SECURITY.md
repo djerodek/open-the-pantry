@@ -115,6 +115,8 @@ How it works:
     The feed parser never fetches anything itself. A feed with a document
     type or entity declaration (DTD), in whatever charset it names, is
     refused, and so are old Netscape RSS 0.91 feeds, which carry one. Feed text is shown only as text.
+    An OPML file of feeds to import is at most 1 MB, read with DTDs
+    refused, and each address is checked as public before it is stored.
   - **Outgoing connections** (mail, links, cPanel, Let's Encrypt) check the
     certificate against the image's current roots, and refuse chains
     through known-compromised CA keys (eMudhra, October 2026).

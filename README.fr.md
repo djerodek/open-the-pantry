@@ -202,6 +202,11 @@ chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
   portent la mention **De saison**, et **De saison seulement** n'affiche
   qu'eux. D'après le titre et le résumé seulement : un fruit nommé comme
   saveur compte.
+- **Exporter les fils (OPML)** et **Importer des fils (OPML)**, dans les
+  réglages des fils, déplacent votre liste vers un autre lecteur de fils
+  ou depuis lui (les règles restent dans les sauvegardes). Les fils
+  importés sont lus par l'actualisation qui suit; l'adresse d'un site
+  suffit là aussi.
 - Les vignettes viennent directement de chaque blogue, qui voit alors
   l'adresse de votre appareil; avec la liste des recettes en titres,
   aucune n'est chargée.

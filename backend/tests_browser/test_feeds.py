@@ -811,3 +811,32 @@ def test_in_season_badge_and_toggle(server, page, feeds):
     wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 2")
     pg.evaluate("localStorage.removeItem('recipe-app-season-filter')")
     p.check_clean()
+
+
+def test_opml_export_and_import(server, page, feeds, tmp_path):
+    """OPML (0277): Export downloads the feeds; Import reads a file, says
+    what came in and what was left out, and starts a refresh."""
+    f = feeds.add("Test Kitchen", url="https://blog.example/feed")
+    feeds.item(f, "Soup", 1)
+    p = page()
+    pg = p.page
+    _open(pg, server["url"])
+    pg.click("#feeds-settings")
+    pg.wait_for_selector("#feed-settings-overlay:not([hidden])")
+    with pg.expect_download() as got:
+        pg.click("#feed-opml-export")
+    download = got.value
+    assert download.suggested_filename == "open-the-pantry-feeds.opml"
+    saved = tmp_path / "out.opml"
+    download.save_as(saved)
+    assert b'xmlUrl="https://blog.example/feed"' in saved.read_bytes()
+    assert pg.inner_text("#feed-opml-status") == "Exported 1 feed."
+    upload = tmp_path / "in.opml"
+    upload.write_text('<?xml version="1.0"?><opml version="2.0"><body>'
+                      '<outline text="Same" xmlUrl="https://blog.example/feed"/>'
+                      '<outline text="Local" xmlUrl="http://127.0.0.1:9/feed"/></body></opml>')
+    pg.set_input_files("#feed-opml-file", str(upload))
+    wait_until(pg, "document.querySelector('#feed-opml-status').textContent.startsWith('0 feeds imported, 2 feeds left out.')")
+    assert pg.locator("#feed-opml-status li").count() == 2
+    assert "Same — Already in your feeds." in pg.inner_text("#feed-opml-status")
+    p.check_clean()

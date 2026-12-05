@@ -19,7 +19,7 @@
 // declarations, element lookups and constants; the rest in initFeeds().
 import {
   API, tx, txn, el, $, $$, announce, announceError, openModal, closeModal, jsonBody, state, openRecipeDetail,
-  detailOverlay, apiErrorText, refreshLibrary,
+  detailOverlay, apiErrorText, refreshLibrary, saveBlob, filenameFromResponse,
 } from "./app.js";
 import { icon } from "./icons.js";
 
@@ -1060,8 +1060,73 @@ function feedRules(f) {
   return details;
 }
 
+// -------------------------------------------------------------------
+// OPML (0277; specs/rss-feeds-2-spec.md, part 4): the feeds out as a file
+// other readers take, and in from one. Imported feeds aren't fetched until
+// the refresh started right after.
+// -------------------------------------------------------------------
+function renderOpmlSection() {
+  const existing = $("#feed-opml-export");
+  if (existing) { existing.disabled = !view.feeds.length; return; }   // its status kept
+  const section = el("section", { id: "feed-opml-section", class: "feed-opml" });
+  settingsList.after(section);
+  const status = el("p", { class: "field-hint feed-opml-status", id: "feed-opml-status", role: "status" });
+  const file = el("input", { type: "file", id: "feed-opml-file", class: "visually-hidden",
+    accept: ".opml,.xml,text/x-opml,text/xml,application/xml" });
+  file.addEventListener("change", () => importOpml(file, status));
+  section.replaceChildren(
+    el("h3", { class: "feed-opml-title", text: tx("Move your feeds") }),
+    el("div", { class: "feed-opml-row" }, [
+      el("button", { type: "button", class: "btn-secondary btn-small", id: "feed-opml-export", text: tx("Export feeds (OPML)"),
+        disabled: view.feeds.length ? null : "", onclick: (e) => exportOpml(e.currentTarget, status) }),
+      el("label", { class: "btn-secondary btn-small feed-opml-import", for: "feed-opml-file", text: tx("Import feeds (OPML)") }),
+      file,
+    ]),
+    el("p", { class: "field-hint", text: tx("OPML is the list of feeds other readers export and import. Rules aren't in it; they're in backups.") }),
+    status,
+  );
+}
+
+async function exportOpml(button, status) {
+  button.disabled = true;
+  try {
+    const res = await fetch(`${API}/feeds/opml`);
+    if (!res.ok) { status.textContent = tx("The server couldn't build the file (error {1}). Nothing was downloaded.", { 1: res.status }); return; }
+    saveBlob(await res.blob(), filenameFromResponse(res) || "open-the-pantry-feeds.opml");
+    status.textContent = tx("Exported {1}.", { 1: txn(view.feeds.length, "{n} feed", "{n} feeds") });
+  } catch {
+    status.textContent = noNetwork();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function importOpml(input, status) {
+  const chosen = input.files && input.files[0];
+  if (!chosen) return;
+  const fd = new FormData();
+  fd.append("file", chosen);
+  input.value = "";
+  status.replaceChildren(tx("Importing…"));
+  const r = await call(`${API}/feeds/opml`, { method: "POST", body: fd });
+  if (!r.ok) { status.replaceChildren(failureText(r)); return; }
+  const { imported, skipped } = r.data;
+  const said = `${txn(imported.length, "{n} feed imported", "{n} feeds imported")}, ${txn(skipped.length, "{n} feed left out", "{n} feeds left out")}.`;
+  status.replaceChildren(said, skipped.length ? el("ul", { class: "feed-opml-skipped" },
+    skipped.map((s) => el("li", { text: `${s.name || s.url} — ${s.error}` }))) : "");
+  announce(said);
+  if (!imported.length) return;
+  settingsChanged = true;
+  await loadFeeds();
+  renderSettingsList();
+  // The new feeds, fetched now (page-open rules: the others refreshed in
+  // the last 15 minutes are left alone).
+  refreshFeeds(true);
+}
+
 function renderSettingsList() {
   renderRulesSection();
+  renderOpmlSection();
   settingsList.replaceChildren(...view.feeds.map((f) => {
     const input = el("input", { type: "text", id: `feed-name-${f.id}`, class: "feed-name-input", value: f.name,
       maxlength: "200", autocomplete: "off" });

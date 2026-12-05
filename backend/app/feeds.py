@@ -44,7 +44,7 @@ from sqlalchemy import case, delete, exists, func, insert, literal, or_, select,
 from . import duplicates, models, search
 from .database import SessionLocal
 from .ingestion.url_ingest import (SiteRefusedError, UrlValidationError, log_url, redact_urls, safe_get,
-                                   TOTAL_FETCH_SECONDS)
+                                   TOTAL_FETCH_SECONDS, validate_public_url)
 from .logging_setup import get_logger
 
 log = get_logger("feeds")
@@ -730,6 +730,7 @@ class Outcome:
     last_modified: str | None = None
     full: bool = False                  # a 200: the validators are replaced (or cleared)
     final_url: str | None = None        # where a 200 came from, after redirects
+    new_url: str | None = None          # an imported site's address: the feed its page names (0277)
 
 
 def _refresh_one(feed: dict, deadline: float, now: datetime) -> Outcome:
@@ -746,8 +747,24 @@ def _refresh_one(feed: dict, deadline: float, now: datetime) -> Outcome:
             return Outcome(feed["id"], "not_changed", final_url=(resp.url or feed["url"])[:MAX_URL_CHARS])
         if time.monotonic() >= deadline:
             return Outcome(feed["id"], "not_reached")
-        parsed = parse_feed(resp.content, resp.url or feed["url"], resp.headers.get("Content-Type"))
-        found = candidates(parsed, feed["url"], now)
+        content_type = resp.headers.get("Content-Type")
+        new_url = None
+        if feed.get("fresh") and looks_like_html(resp.content, content_type):
+            # Imported from OPML and never fetched (0277): some exports list
+            # a site's address. Its page names the feed, as when one is
+            # added by hand (find_feed); the feed's address is kept.
+            named = discover(resp.content, resp.url or feed["url"])
+            if not named or not http_url(named):
+                raise FeedError(NO_FEED_FOUND)
+            new_url = named[:MAX_URL_CHARS]
+            resp = fetch(new_url, min(time.monotonic() + TOTAL_FETCH_SECONDS, deadline))
+            content_type = resp.headers.get("Content-Type")
+            if looks_like_html(resp.content, content_type):
+                raise FeedError(NO_FEED_FOUND)
+            if time.monotonic() >= deadline:
+                return Outcome(feed["id"], "not_reached")
+        parsed = parse_feed(resp.content, resp.url or new_url or feed["url"], content_type)
+        found = candidates(parsed, new_url or feed["url"], now)
         if time.monotonic() >= deadline:
             # Read past the deadline (a parse can't be stopped; at most a
             # few seconds, MAX_FEED_MARKUP): not stored, as if not reached.
@@ -765,10 +782,19 @@ def _refresh_one(feed: dict, deadline: float, now: datetime) -> Outcome:
     status = "refreshed" if found.items else ("nothing_recent" if found.usable else "empty")
     return Outcome(feed["id"], status, items=found.items, over_cap=found.over_cap,
                    etag=_validator(resp, "ETag"), last_modified=_validator(resp, "Last-Modified"), full=True,
-                   final_url=(resp.url or feed["url"])[:MAX_URL_CHARS])
+                   final_url=(resp.url or new_url or feed["url"])[:MAX_URL_CHARS], new_url=new_url)
 
 
 def _save_outcome(db, outcome: Outcome, now: datetime) -> Stored:
+    if outcome.new_url:
+        # The feed an imported site's page names: its address from now on,
+        # unless another feed already is that feed.
+        with _feed_list_lock:
+            if _already_listed(db, {outcome.new_url, outcome.final_url}, but=outcome.feed_id):
+                outcome.status, outcome.error, outcome.items, outcome.full = "failed", ALREADY_IN_FEEDS, [], False
+                outcome.final_url = None
+            else:
+                db.execute(update(models.Feed).where(models.Feed.id == outcome.feed_id).values(url=outcome.new_url))
     stored = store_items(db, outcome.feed_id, outcome.items, now) if outcome.items else Stored()
     values = {"last_refreshed_at": now, "last_status": outcome.status, "last_error": outcome.error,
               "last_new": stored.new, "last_ruled": stored.ruled, "trimmed": outcome.over_cap}
@@ -866,7 +892,9 @@ def _refresh_locked(now: datetime | None, skip_recent: bool = False) -> dict:
         rows = db.query(models.Feed).order_by(case((models.Feed.last_status == "not_reached", 0), else_=1),
                                               models.Feed.id).all()
         kept = [f for f in rows if not (skip_recent and _recent(f, now))]
-        feeds = [{"id": f.id, "url": f.url, "etag": f.etag, "last_modified": f.last_modified} for f in kept]
+        feeds = [{"id": f.id, "url": f.url, "etag": f.etag, "last_modified": f.last_modified,
+                  # Never reached (no 200 or 304 yet): an OPML import's.
+                  "fresh": f.final_url is None} for f in kept]
         skipped = len(rows) - len(kept)
     finally:
         db.close()
@@ -939,6 +967,17 @@ def _refresh_locked(now: datetime | None, skip_recent: bool = False) -> dict:
 _feed_list_lock = threading.Lock()
 
 
+def _already_listed(db, urls, but: int | None = None) -> bool:
+    """Whether a feed's address, or where it last led, is one of these
+    (compared as duplicates.normalize_url does): two addresses redirecting
+    to one feed are the same feed (GPT review of 0265)."""
+    wanted = {duplicates.normalize_url(u) for u in urls if u} - {None}
+    q = db.query(models.Feed.url, models.Feed.final_url)
+    if but is not None:
+        q = q.filter(models.Feed.id != but)
+    return any({duplicates.normalize_url(u) for u in row if u} & wanted for row in q)
+
+
 def add_feed(url: str, name: str | None = None, now: datetime | None = None) -> models.Feed:
     """A site's or a feed's address into the list, with the items it has now.
     Refused past MAX_FEEDS, and when the feed (compared after discovery, on
@@ -959,13 +998,8 @@ def add_feed(url: str, name: str | None = None, now: datetime | None = None) -> 
         try:
             if db.query(models.Feed).count() >= MAX_FEEDS:
                 raise FeedError(TOO_MANY_FEEDS)
-            # Compared with each feed's address and where it last led: two
-            # addresses redirecting to one feed are the same feed (GPT
-            # review of 0265).
-            wanted = {duplicates.normalize_url(found.url), duplicates.normalize_url(found.final_url)} - {None}
-            for row in db.query(models.Feed.url, models.Feed.final_url):
-                if {duplicates.normalize_url(u) for u in row if u} & wanted:
-                    raise FeedError(ALREADY_IN_FEEDS)
+            if _already_listed(db, {found.url, found.final_url}):
+                raise FeedError(ALREADY_IN_FEEDS)
             label = clean_text(name, NAME_CHARS) if name and name.strip() else ""
             feed = models.Feed(url=found.url[:MAX_URL_CHARS], final_url=found.final_url[:MAX_URL_CHARS],
                                name=label or found.title or (urlsplit(found.url).hostname or found.url)[:NAME_CHARS],
@@ -1051,3 +1085,127 @@ def item_lock(item_id: int):
             entry[1] -= 1
             if entry[1] == 0 and _item_locks.get(item_id) is entry:
                 del _item_locks[item_id]
+
+
+# ---------------------------------------------------------------------------
+# OPML (0277; specs/rss-feeds-2-spec.md, part 4)
+# ---------------------------------------------------------------------------
+MAX_OPML_BYTES = 1_000_000
+OPML_CHECK_SECONDS = 60          # looking up every address of a file, at most
+OPML_UNREADABLE = "This file can't be read as OPML."
+OPML_TOO_LARGE = "This file is over 1 MB, too large for a list of feeds."
+OPML_NO_FEEDS = "No feeds found in this file."
+SKIP_NOT_HTTP = "Not an http or https address."
+SKIP_TWICE = "In the file twice."
+SKIP_NOT_CHECKED = "Its address couldn't be checked in time; add it by hand."
+
+
+def export_opml(db) -> bytes:
+    """OPML 2.0, a feed an outline (name and address). Rules aren't in it:
+    OPML has nowhere for them (they're in backups)."""
+    import xml.etree.ElementTree as ET
+    from email.utils import format_datetime
+    root = ET.Element("opml", version="2.0")
+    head = ET.SubElement(root, "head")
+    ET.SubElement(head, "title").text = "Open the Pantry feeds"
+    ET.SubElement(head, "dateCreated").text = format_datetime(datetime.now(timezone.utc))
+    body = ET.SubElement(root, "body")
+    for f in db.query(models.Feed).order_by(func.lower(models.Feed.name), models.Feed.id):
+        ET.SubElement(body, "outline", type="rss", text=f.name, title=f.name, xmlUrl=f.url)
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def _local(tag) -> str:
+    return tag.rsplit("}", 1)[-1].lower() if isinstance(tag, str) else ""
+
+
+def read_opml(data: bytes) -> list[tuple[str, str]]:
+    """(name, address) of every outline with an xmlUrl, at any depth: the
+    Feeds page has no categories. Parsed by defusedxml, DTDs and entities
+    refused, as for feeds."""
+    if len(data) > MAX_OPML_BYTES:
+        raise FeedError(OPML_TOO_LARGE)
+    try:
+        root = defusedxml.ElementTree.fromstring(data, forbid_dtd=True, forbid_entities=True, forbid_external=True)
+    except Exception as e:
+        log.info("Feeds: an OPML file couldn't be read: %s", type(e).__name__)
+        raise FeedError(OPML_UNREADABLE)
+    out = []
+    for node in root.iter():
+        if _local(node.tag) != "outline":
+            continue
+        attrs = {k.lower(): v for k, v in node.attrib.items()}
+        url = attrs.get("xmlurl")
+        if url is None:
+            continue
+        name = attrs.get("title") or attrs.get("text") or ""
+        out.append((name, url))
+    if not out:
+        raise FeedError(OPML_NO_FEEDS)
+    return out
+
+
+def import_opml(data: bytes, now: datetime | None = None) -> dict:
+    """Feeds from an OPML file, stored without fetching (the next refresh
+    fetches them, and reports each). Left out, with the reason: an address
+    already in the feeds (or where one led), twice in the file, not http(s),
+    a private address, or past the 50-feed limit ("error", so it is
+    translated on the way out like any message)."""
+    now = now or utc_now()
+    entries = read_opml(data)
+    imported, skipped = [], []
+    candidates_: list[tuple[str, str]] = []
+    seen: set = set()
+    db = SessionLocal()
+    try:
+        listed = {duplicates.normalize_url(u) for row in db.query(models.Feed.url, models.Feed.final_url)
+                  for u in row if u}
+    finally:
+        db.close()
+    deadline = time.monotonic() + OPML_CHECK_SECONDS
+    for name, raw in entries:
+        url = http_url(raw)
+        label = clean_text(name, NAME_CHARS) if name and name.strip() else ""
+        shown = label or (raw.strip()[:200] if isinstance(raw, str) else "")
+        if not url:
+            skipped.append({"name": shown, "url": (raw or "")[:MAX_URL_CHARS], "error": SKIP_NOT_HTTP})
+            continue
+        key = duplicates.normalize_url(url)
+        if key in seen:
+            skipped.append({"name": shown, "url": url, "error": SKIP_TWICE})
+            continue
+        seen.add(key)
+        if key in listed:              # before looking it up (checked again when stored)
+            skipped.append({"name": shown, "url": url, "error": ALREADY_IN_FEEDS})
+            continue
+        # Checked like any feed address now, not at the first refresh: a
+        # private address is refused here.
+        if time.monotonic() >= deadline:
+            skipped.append({"name": shown, "url": url, "error": SKIP_NOT_CHECKED})
+            continue
+        try:
+            validate_public_url(url, deadline)
+        except UrlValidationError as e:
+            skipped.append({"name": shown, "url": url, "error": str(e)})
+            continue
+        candidates_.append((label or (urlsplit(url).hostname or url)[:NAME_CHARS], url))
+    with _feed_list_lock:
+        db = SessionLocal()
+        try:
+            count = db.query(models.Feed).count()
+            for label, url in candidates_:
+                if _already_listed(db, {url}):
+                    skipped.append({"name": label, "url": url, "error": ALREADY_IN_FEEDS})
+                    continue
+                if count >= MAX_FEEDS:
+                    skipped.append({"name": label, "url": url, "error": TOO_MANY_FEEDS})
+                    continue
+                db.add(models.Feed(url=url, name=label, created_at=now))
+                db.flush()
+                count += 1
+                imported.append({"name": label, "url": url})
+            db.commit()
+        finally:
+            db.close()
+    log.info("Feeds: OPML import, %d feed(s) added, %d left out", len(imported), len(skipped))
+    return {"imported": imported, "skipped": skipped}

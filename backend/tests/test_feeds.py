@@ -2037,3 +2037,118 @@ def test_in_season_badge_and_filter(client, web):
     assert get(month=9, in_season="true", q="soup")["total"] == 1
     assert get(month=9, in_season="true", q="strawberry")["total"] == 1
     assert client.get("/api/feed-items", params={"month": 13}).status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# 0277: OPML import and export (specs/rss-feeds-2-spec.md, part 4)
+# ---------------------------------------------------------------------------
+def _import(client, body, lang=None):
+    headers = {**H, **({"X-App-Lang": lang} if lang else {})}
+    data = body.encode() if isinstance(body, str) else body
+    return client.post("/api/feeds/opml", headers=headers, files={"file": ("feeds.opml", data, "text/x-opml")})
+
+
+def opml(outlines):
+    return ('<?xml version="1.0" encoding="UTF-8"?><opml version="2.0"><head><title>Mine</title></head><body>'
+            + outlines + "</body></opml>")
+
+
+def test_opml_round_trip(client, web):
+    web.host("one.example")
+    web.host("two.example")
+    body = opml('<outline text="Baking">'
+                '<outline type="rss" text="One &amp; Co" xmlUrl="https://one.example/feed"/></outline>'
+                '<outline type="rss" title="Two" text="ignored" xmlUrl="https://two.example/rss"/>'
+                '<outline text="A folder only"/>')
+    r = _import(client, body)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"imported": [{"name": "One & Co", "url": "https://one.example/feed"},
+                                     {"name": "Two", "url": "https://two.example/rss"}], "skipped": []}
+    assert web.requests == []                       # stored without fetching
+    listed = client.get("/api/feeds").json()["feeds"]
+    assert {(f["name"], f["url"], f["status"]) for f in listed} == {
+        ("One & Co", "https://one.example/feed", None), ("Two", "https://two.example/rss", None)}
+    out = client.get("/api/feeds/opml")
+    assert out.status_code == 200 and out.headers["content-type"].startswith("text/x-opml")
+    assert 'filename="open-the-pantry-feeds.opml"' in out.headers["content-disposition"]
+    assert b"One &amp; Co" in out.content
+    for f in listed:
+        client.delete(f"/api/feeds/{f['id']}", headers=H)
+    assert _import(client, out.content).json()["imported"] == [
+        {"name": "One & Co", "url": "https://one.example/feed"}, {"name": "Two", "url": "https://two.example/rss"}]
+
+
+def test_opml_what_is_left_out(client, web):
+    web.host("blog.example")
+    web.host("new.example")
+    web.host("nas.example", PRIVATE)
+    one_feed(web, client, [{"title": "A", "link": "https://blog.example/a", "date": recent()}])
+    body = opml('<outline text="Have it" xmlUrl="https://blog.example/feed"/>'
+                '<outline text="New" xmlUrl="https://new.example/feed"/>'
+                '<outline text="New again" xmlUrl="https://NEW.example/feed"/>'
+                '<outline text="Ftp" xmlUrl="ftp://new.example/feed"/>'
+                '<outline text="NAS" xmlUrl="https://nas.example/feed"/>'
+                '<outline text="Nowhere" xmlUrl="https://unknown.example/feed"/>')
+    got = _import(client, body).json()
+    assert got["imported"] == [{"name": "New", "url": "https://new.example/feed"}]
+    reasons = {s["name"]: s["error"] for s in got["skipped"]}
+    assert reasons["Have it"] == "Already in your feeds."
+    assert reasons["New again"] == "In the file twice."
+    assert reasons["Ftp"] == "Not an http or https address."
+    assert "private" in reasons["NAS"]
+    assert "Nowhere" in reasons
+    french = _import(client, opml('<outline text="Ftp" xmlUrl="ftp://x.example/f"/>'), lang="fr").json()
+    assert french["skipped"][0]["error"] == "Pas une adresse http ou https."
+
+
+def test_opml_the_50_feed_limit(client, web):
+    from app import feeds
+    for n in range(48):
+        web.host(f"s{n}.example")
+    body = opml("".join(f'<outline text="S{n}" xmlUrl="https://s{n}.example/feed"/>' for n in range(48)))
+    assert len(_import(client, body).json()["imported"]) == 48
+    web.host("x1.example")
+    web.host("x2.example")
+    web.host("x3.example")
+    got = _import(client, opml("".join(f'<outline text="X{n}" xmlUrl="https://x{n}.example/feed"/>'
+                                       for n in (1, 2, 3)))).json()
+    assert len(got["imported"]) == 2
+    assert got["skipped"] == [{"name": "X3", "url": "https://x3.example/feed", "error": feeds.TOO_MANY_FEEDS}]
+
+
+def test_opml_refused_files(client):
+    assert _import(client, '<?xml version="1.0"?><!DOCTYPE opml [<!ENTITY a "b">]><opml><body>'
+                   '<outline xmlUrl="https://a.example/&a;"/></body></opml>').json()["detail"] == \
+        "This file can't be read as OPML."
+    assert _import(client, "not xml at all").json()["detail"] == "This file can't be read as OPML."
+    assert _import(client, opml('<outline text="Folder"/>')).json()["detail"] == "No feeds found in this file."
+    r = _import(client, b"<opml>" + b" " * 1_000_001 + b"</opml>")
+    assert r.status_code == 400 and r.json()["detail"] == "This file is over 1 MB, too large for a list of feeds."
+    assert _import(client, "pas du xml", lang="fr").json()["detail"] == "Ce fichier ne peut pas être lu comme OPML."
+
+
+def test_an_imported_site_address_finds_its_feed(client, web):
+    """Some exports list a site's address: the first refresh finds the feed
+    its page names, and keeps that address."""
+    web.page("https://site.example/", '<html><head><link rel="alternate" type="application/rss+xml" '
+             'href="https://site.example/feed.xml"></head></html>', content_type="text/html")
+    web.page("https://site.example/feed.xml", rss([{"title": "Soup", "link": "https://site.example/soup",
+                                                   "date": recent()}]))
+    assert _import(client, opml('<outline text="Site" xmlUrl="https://site.example/"/>')).json()["imported"]
+    result = refresh(client)["feeds"][0]
+    assert result["status"] == "refreshed" and result["new"] == 1
+    assert client.get("/api/feeds").json()["feeds"][0]["url"] == "https://site.example/feed.xml"
+    # A later refresh asks for the feed itself.
+    web.requests.clear()
+    refresh(client)
+    assert web.urls() == ["https://site.example/feed.xml"]
+
+
+def test_an_imported_site_whose_feed_is_already_listed(client, web):
+    one_feed(web, client, [{"title": "A", "link": "https://blog.example/a", "date": recent()}])
+    web.page("https://www.blog.example/", '<html><head><link rel="alternate" type="application/rss+xml" '
+             'href="https://blog.example/feed"></head></html>', content_type="text/html")
+    assert _import(client, opml('<outline text="Same" xmlUrl="https://www.blog.example/"/>')).json()["imported"]
+    result = {f["name"]: f for f in refresh(client)["feeds"]}["Same"]
+    assert result["status"] == "failed" and result["error"] == "Already in your feeds."
+    assert len(items(client)["items"]) == 1

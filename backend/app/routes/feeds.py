@@ -7,7 +7,8 @@ import re
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import Response
 from sqlalchemy import and_, case, func, update
 from sqlalchemy.orm import Session
 
@@ -89,6 +90,25 @@ def add_feed(payload: schemas.FeedCreate):
         log.info("Feeds: %s not added: %s", log_url(payload.url), e)
         raise HTTPException(status_code=400, detail=str(e))
     return _feed_out(feed)
+
+
+@router.get("/api/feeds/opml")
+def export_feeds(db: Session = Depends(get_db)):
+    """The feeds as an OPML file (0277): names and addresses."""
+    return Response(feeds.export_opml(db), media_type="text/x-opml; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="open-the-pantry-feeds.opml"'})
+
+
+@router.post("/api/feeds/opml")
+def import_feeds(file: UploadFile = File(...)):
+    """Feeds from an OPML file of at most 1 MB (0277), stored without
+    fetching; the page refreshes right after. Each one left out is listed
+    with the reason."""
+    data = file.file.read(feeds.MAX_OPML_BYTES + 1)
+    try:
+        return feeds.import_opml(data)
+    except feeds.FeedError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.patch("/api/feeds/{feed_id}")

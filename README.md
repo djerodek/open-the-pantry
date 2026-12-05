@@ -169,6 +169,10 @@ undated item while the feed lists it).
   or summary names produce in season this month get an **In season** mark,
   and **In season only** shows just those. From the title and summary
   only: a fruit named as a flavour counts.
+- **Export feeds (OPML)** and **Import feeds (OPML)**, in the feed
+  settings, move your list to or from another feed reader (rules stay in
+  backups). Imported feeds are fetched by the refresh that follows; a
+  site's address is enough there too.
 - Thumbnails load straight from each blog, which then sees your device's
   address; with the recipe list set to Titles, none are loaded.
 
