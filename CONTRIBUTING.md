@@ -53,6 +53,7 @@ backend/tests_browser/  page tests (Playwright)
 frontend/           the app: index.html, js/app.js (a JavaScript module, no build step),
                     js/settings.js (the Settings panels), js/add_recipe.js (the Add dialog),
                     js/feeds.js (the Feeds page, #feeds), js/icons.js (line icons), js/i18n.js, css/;
+                    js/have.js (What can I make with… and Settings' staples);
                     js/amounts.js + js/weights.js: scaling, Weights, Volumes;
                     js/share.js: the Share menu (these three also used by What to eat?);
                     js/reference.js + js/reference-data.json: the Quick reference charts (content

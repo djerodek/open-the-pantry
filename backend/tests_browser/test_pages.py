@@ -108,7 +108,7 @@ def test_settings_groups_and_hidden_buttons(server, page):
         "':scope > .filter-section > .filter-section-title')].map(t => t.textContent.trim()))")
     assert sections == [
         ["Language", "Theme", "Text size", "Recipe list", "Recipe view", "Quick reference", "Filters"],
-        ["Tags", "Library check", "Learning", "Backup, restore and import"],
+        ["Tags", "Staples", "Library check", "Learning", "Backup, restore and import"],
         ["Settings password", "Email ingest", "HTTPS", "What to eat?", "Logs"],
     ]
     # Keep screen awake is part of Recipe view (shown only where it works).
@@ -1846,3 +1846,84 @@ def test_the_title_has_the_width_on_a_phone(server, page, api):
         assert title[0] >= share and title[1] >= body - 40
     finally:
         api.delete(f"/api/recipes/{r['id']}")
+
+
+def test_what_can_i_make_with(server, api, page):
+    """What can I make with… (0278): from the ☰ drawer, chips typed or
+    picked from the library's own names; the list ranked by how many of
+    them each recipe uses, each card saying which; the sort menu says so;
+    kept on this device; Clear."""
+    sfx = uuid.uuid4().hex[:6]
+    add_recipe(api, f"Garlic lime chicken {sfx}", ingredients=[
+        {"raw_line": "4 vrombat thighs"}, {"raw_line": "1 cup qwilla rice"}, {"raw_line": "2 limes"},
+        {"raw_line": "1 tbsp honey"}, {"raw_line": "Salt, to taste"}])
+    add_recipe(api, f"Plain qwilla {sfx}", ingredients=[{"raw_line": "1 cup qwilla rice"}, {"raw_line": "2 cups water"}])
+    add_recipe(api, f"Toast {sfx}", ingredients=[{"raw_line": "2 slices bread"}])
+    p = page()
+    pg = p.page
+    cards = "document.querySelectorAll('.recipe-card')"
+    pg.goto(server["url"])
+    pg.fill("#search-input", sfx)
+    pg.press("#search-input", "Enter")
+    wait_until(pg, f"{cards}.length === 3")
+    if pg.evaluate("document.querySelector('#sidebar').getAttribute('data-collapsed') === 'true'"):
+        pg.click("#sidebar-toggle")
+        wait_until(pg, "document.querySelector('#sidebar').getBoundingClientRect().left >= 0")
+    pg.click("#have-toggle")
+    pg.wait_for_selector("#have-panel:not([hidden])")
+    assert pg.get_attribute("#sidebar", "data-collapsed") == "true"
+    assert pg.evaluate("document.activeElement.id") == "have-input"
+    # A suggestion from the library's own names, picked with the keyboard.
+    pg.type("#have-input", "qwi")
+    pg.wait_for_selector("#have-suggestions:not([hidden]) li")
+    assert pg.inner_text("#have-suggestions li") == "qwilla rice"
+    pg.keyboard.press("ArrowDown")
+    assert pg.get_attribute("#have-input", "aria-activedescendant") == "have-suggestion-0"
+    pg.keyboard.press("Enter")
+    wait_until(pg, f"{cards}.length === 2")
+    # Typed, with a comma.
+    pg.type("#have-input", "lime,")
+    wait_until(pg, f"{cards}.length === 2 && {cards}[0].textContent.includes('Garlic lime chicken')")
+    assert pg.locator(".have-chip").all_inner_texts() == ["qwilla rice", "lime"]
+    first = pg.inner_text(".recipe-card .card-have")
+    assert first == "Uses 2 of your 2: qwilla rice, lime · 2 other ingredients"
+    assert pg.inner_text(".recipe-card:nth-child(2) .card-have") == "Uses 1 of your 2: qwilla rice · nothing else"
+    assert pg.input_value("#sort-select") == "have" and pg.is_disabled("#sort-select")
+    assert "Clear filters (2)" in pg.inner_text("#clear-filters-btn")
+    # Kept on this device.
+    pg.reload()
+    pg.wait_for_selector("#have-panel:not([hidden]) .have-chip")
+    assert pg.locator(".have-chip").count() == 2
+    # A chip removed, then Clear.
+    pg.click(".have-chip-remove[aria-label='Remove lime']")
+    wait_until(pg, "document.querySelectorAll('.have-chip').length === 1")
+    pg.click("#have-clear")
+    pg.wait_for_selector("#have-panel", state="hidden")
+    wait_until(pg, f"!document.querySelector('.card-have') && !document.querySelector('#sort-select').disabled")
+    assert pg.evaluate("localStorage.getItem('recipe-app-have')") == "[]"
+    p.check_clean()
+
+
+def test_staples_in_settings(server, api, page):
+    """Settings → Recipes → Staples (0278): the list, the switch, the
+    default list back."""
+    p = page()
+    pg = p.page
+    try:
+        pg.goto(server["url"])
+        pg.click("#settings-toggle")
+        pg.wait_for_selector("#settings-overlay:not([hidden])")
+        wait_until(pg, "document.querySelector('#staples-list').value.includes('salt')")
+        assert pg.is_checked("#staples-enabled")
+        pg.fill("#staples-list", "salt\nghee\nSalt")
+        pg.click("#staples-save")
+        wait_until(pg, "document.querySelector('#staples-status').textContent === 'Staples saved.'")
+        assert pg.input_value("#staples-list") == "salt\nghee"
+        pg.click("label[for='staples-enabled']")
+        wait_until(pg, "document.querySelector('#staples-status').textContent === 'Staples count like any ingredient.'")
+        pg.click("#staples-reset")
+        wait_until(pg, "document.querySelector('#staples-status').textContent === 'The default staples are back.'")
+        assert "butter" in pg.input_value("#staples-list")
+        p.check_clean()
+    finally:
+        api.put("/api/staples", json={"reset": True, "enabled": True})

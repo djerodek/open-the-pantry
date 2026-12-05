@@ -291,6 +291,10 @@ class RecipeSummaryOut(BaseModel):
     # Searching: where the words matched, when not in the title, with
     # \u0002 and \u0003 around them (search.py).
     match_snippet: Optional[str] = None
+    # What can I make with… (0278): which of the chosen ingredients it uses,
+    # how many were chosen, how many other ingredients it needs, and the
+    # share of its counted lines they cover. Only with ?have=.
+    have: Optional[dict] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -508,6 +512,21 @@ class FeedRules(BaseModel):
     def _short(cls, v):
         if any(len(r) > 500 for r in v):
             raise ValueError("A rule is too long.")
+        return v
+
+
+class StaplesUpdate(BaseModel):
+    # What can I make with… (0278): have.clean_staples applies the limits
+    # (100 staples of 40 characters) with their own messages.
+    items: Optional[list[str]] = Field(default=None, max_length=500)
+    enabled: Optional[bool] = None
+    reset: bool = False      # back to the built-in list
+
+    @field_validator("items")
+    @classmethod
+    def _short(cls, v):
+        if v is not None and any(len(x) > 500 for x in v):
+            raise ValueError("A staple is too long.")
         return v
 
 

@@ -82,6 +82,10 @@
       <button type="button" id="filters-toggle" class="btn-secondary" aria-expanded="false" aria-controls="filter-panel" hidden>
         Filters
       </button>
+      <!-- What can I make with… (0278; have.js): its panel opens above the list. -->
+      <button type="button" id="have-toggle" class="btn-secondary" aria-expanded="false" aria-controls="have-panel">
+        What can I make with…
+      </button>
     </div>
     <!-- Says what the drawer is for: it's the tag browser, which ☰ alone doesn't. -->
     <div class="sidebar-intro">
@@ -121,6 +125,7 @@
     </div>
 
     <div id="filter-panel" class="filter-panel" hidden aria-label="Filter recipes"></div>
+    <section id="have-panel" class="have-panel" hidden aria-labelledby="have-title"><!-- filled by have.js --></section>
 
     <p id="search-note" class="search-note" hidden></p>
     <div id="recipe-list-region" aria-live="polite">
@@ -460,6 +465,22 @@
           </div>
           <div id="taggroups-list"></div>
         </div>
+      </div>
+
+      <div class="filter-section" id="staples-section">
+        <div class="filter-section-title">Staples</div>
+        <label class="switch-row" for="staples-enabled">
+          <span>Count staples as on hand</span>
+          <input type="checkbox" role="switch" id="staples-enabled" class="switch" checked>
+        </label>
+        <label class="visually-hidden" for="staples-list">Staples, one a line</label>
+        <textarea id="staples-list" class="staples-list" rows="5" autocomplete="off" spellcheck="false" aria-describedby="staples-hint"></textarea>
+        <div class="field-hint" id="staples-hint">What can I make with… leaves these out of a recipe's other ingredients. One a line.</div>
+        <div class="staples-actions">
+          <button type="button" id="staples-reset" class="btn-secondary btn-small">Restore the default list</button>
+          <button type="button" id="staples-save" class="btn-secondary btn-small">Save staples</button>
+        </div>
+        <p class="field-hint" id="staples-status" role="status"></p>
       </div>
 
       <div class="filter-section" id="library-check-section">

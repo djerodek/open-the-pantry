@@ -10,7 +10,7 @@ export default [
   {
     // The main page's modules (index.html, type="module").
     files: ["frontend/js/app.js", "frontend/js/settings.js", "frontend/js/add_recipe.js", "frontend/js/reference.js",
-            "frontend/js/icons.js", "frontend/js/feeds.js"],
+            "frontend/js/icons.js", "frontend/js/feeds.js", "frontend/js/have.js"],
     languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: { ...globals.browser } },
     rules: { "no-undef": "error" },
   },

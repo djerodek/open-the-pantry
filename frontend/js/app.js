@@ -8,6 +8,7 @@ import {
 import { initAddRecipe, addOverlay, discardCurrentDraftFiles, errorDetail, openSharedLink } from "./add_recipe.js";
 import { initQuickReference, recipeReferenceMenu } from "./reference.js";
 import { initFeeds, feedsPageShown } from "./feeds.js";
+import { initHave, haveActive, haveParams, haveCardLine, clearHave } from "./have.js";
 const API = "/api";
 
 // Interface language helpers (js/i18n.js). Static page text is
@@ -773,6 +774,7 @@ function activeFilterCount() {
     + (state.pace.size || state.excludePace.size ? 1 : 0)
     + (state.toReview || state.reviewExcluded ? 1 : 0)
     + (state.season ? 1 : 0)
+    + (haveActive() ? 1 : 0)
     + (state.query ? 1 : 0);
 }
 
@@ -787,6 +789,7 @@ function clearAllFilters() {
   state.toReview = false;
   state.reviewExcluded = false;
   state.season = null;
+  clearHave({ reload: false });
   state.query = "";
   const searchInput = $("#search-input");
   if (searchInput) searchInput.value = "";
@@ -1963,6 +1966,16 @@ function syncBestMatch() {
   }
   state.wasSearching = searching;
   select.value = state.bestMatch ? "relevance|desc" : `${state.sort}|${state.direction}`;
+  // What can I make with… ranks the list itself (0278): the menu says so
+  // until it's cleared; the chosen sort only breaks ties.
+  let ranked = select.querySelector('option[value="have"]');
+  if (haveActive()) {
+    if (!ranked) select.prepend(ranked = el("option", { value: "have", text: tx("Sorted by your ingredients") }));
+    select.value = "have";
+  } else if (ranked) {
+    ranked.remove();
+  }
+  select.disabled = haveActive();
 }
 
 // "Showing results for chicken (you typed chiken)", from the server's
@@ -2002,6 +2015,7 @@ async function loadRecipes({ quiet = false } = {}) {
     params.set("in_season", String(state.season === "in"));
     params.set("month", String(new Date().getMonth() + 1));
   }
+  haveParams(params);       // What can I make with… (0278): ranks the list
   params.set("sort", state.query && state.bestMatch ? "relevance" : state.sort);
   params.set("direction", state.direction);
   // An error used to be parsed as the recipe list, which came out empty
@@ -2028,7 +2042,9 @@ async function loadRecipes({ quiet = false } = {}) {
   showSearchNote(res);
   currentRecipes = recipes;
   renderRecipeList(currentRecipes);
-  if (!quiet) announce(txn(currentRecipes.length, "{n} recipe found", "{n} recipes found"));
+  if (!quiet) announce(haveActive()
+    ? txn(currentRecipes.length, "{n} recipe uses your ingredients", "{n} recipes use your ingredients")
+    : txn(currentRecipes.length, "{n} recipe found", "{n} recipes found"));
   refreshReviewCount();
   refreshBin();
 }
@@ -2664,6 +2680,7 @@ function recipeCard(recipe) {
       matched,
     ]) : null,
     matchSnippet(recipe),
+    haveCardLine(recipe),
     // Tiles show the photo and title; the rest is a tap away.
     state.selectMode || state.listStyle === "tiles" ? null : cardQuickControls(recipe),
   ]));
@@ -2678,7 +2695,9 @@ function renderRecipeList(recipes) {
     // An empty library and a search that finds nothing get their own
     // message, and "+" isn't "tapped" on a desktop (review-0248 N5).
     const searching = state.query || activeFilterCount() > 0;
-    region.appendChild(el("div", { class: "empty-state", text: searching
+    region.appendChild(el("div", { class: "empty-state", text: haveActive()
+      ? tx("No recipe uses these ingredients. Try others, or fewer filters.")
+      : searching
       ? tx("No recipes match. Change the search or the filters.")
       : tx("No recipes yet. Add one with the + button.") }));
     return;
@@ -3788,6 +3807,7 @@ initAddRecipe();
 
 // The Feeds page (feeds.js): shown now if the address is #feeds.
 initFeeds();
+initHave();
 
 // -------------------------------------------------------------------
 // Pull to refresh (a home-screen app on iOS has none of its own)
@@ -3890,6 +3910,9 @@ export {
 
 // What reference.js uses from here, besides what settings.js does.
 export { storageGet, reportClientError };
+
+// What have.js uses from here, besides what settings.js and add_recipe.js do.
+export { isDrawer, setSidebar };
 
 // What feeds.js uses from here, besides what settings.js does: openRecipeDetail, refreshLibrary.
 

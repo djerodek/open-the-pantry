@@ -1,0 +1,218 @@
+"""What can I make with… (0278; specs/what-can-i-make-spec.md): recipes
+ranked by how many of the chosen ingredients they use, then by the share
+of the recipe those make up; staples counted as on hand unless switched
+off; the panel's suggestions from the library's own ingredient names.
+app/have.py."""
+import uuid
+
+import pytest
+
+H = {"X-Requested-With": "OpenThePantry"}
+# app.have is imported inside each test: it imports the database module,
+# which reads the data folder when imported, and a test module's top level
+# runs before the session's data_dir fixture sets it.
+
+
+
+
+def uses(item, line):
+    from app import have
+    parsed = have.read_line(line)
+    return parsed is not None and have.line_matches(have.stems(item), parsed)
+
+
+@pytest.mark.parametrize("item, line", [
+    ("eggs", "1 egg"),
+    ("egg", "3 large eggs"),
+    ("creme", "1 tasse de crème"),
+    ("chicken thigh", "2 boneless chicken thighs, cut up"),     # any order, a plural
+    ("thigh chicken", "2 boneless chicken thighs"),
+    ("onion", "1 onion, finely chopped"),                       # the name cut at its comma
+    ("milk", "1 cup cream or milk"),                            # either alternative
+    ("cream", "1 cup cream or milk"),
+    ("lait", "1/2 tasse de crème ou de lait"),
+    ("tomato", "3 tomatoes, diced"),
+    ("blueberries", "1 cup blueberry"),
+    ("chickpeas", "1 (540 ml) can chickpeas, drained"),
+    ("olive oil", "2 tbsp extra-virgin olive oil"),
+])
+def test_an_ingredient_used(item, line):
+    assert uses(item, line)
+
+
+@pytest.mark.parametrize("item, line", [
+    ("pea", "1 cup peanuts"),               # not a word inside another
+    ("rice", "2 sticks licorice"),
+    ("egg", "1 eggplant"),
+    ("corn", "2 tbsp cornstarch"),
+    ("chicken", "Chicken:"),                # a part heading
+    ("salt", ""),
+    ("parsley", "2 cups flour, sifted"),
+])
+def test_an_ingredient_not_used(item, line):
+    assert not uses(item, line)
+
+
+def test_score_counts_lines_once_and_leaves_out_optional_and_staples():
+    from app import have
+    lines = ["2 chicken breasts", "1 cup rice", "1 cup cream or milk", "Salt, to taste", "2 tbsp olive oil",
+             "Parsley, for garnish", "1 lime (optional)", "Sauce:", "2 cloves garlic"]
+    chosen = have.clean_have(["chicken", "milk", "cream", "lime", "Chicken "])
+    assert [label for label, _ in chosen] == ["chicken", "milk", "cream", "lime"]   # repeat dropped
+    staples = [have.stems(s) for s in have.DEFAULT_STAPLES]
+    r = have.score(lines, chosen, staples)
+    # Counted: chicken, rice, cream-or-milk, garlic (salt and oil are
+    # staples; parsley and lime aren't needed; "Sauce:" is a heading).
+    assert r.uses == ["chicken", "milk", "cream", "lime"]     # the optional lime still counts as used
+    assert (r.of, r.others) == (4, 2) and r.share == 0.5        # rice and garlic are the others
+    # Staples off: salt and oil are ordinary ingredients.
+    off = have.score(lines, chosen, [])
+    assert off.others == 4 and off.share == pytest.approx(2 / 6)
+    # Neither alternative: one other ingredient, not two.
+    assert have.score(["1 cup cream or milk"], have.clean_have(["rice"]), staples).others == 1
+    assert have.score([], chosen, staples).share == 0.0
+
+
+def _recipe(client, title, lines):
+    body = {"title": title, "source_type": "manual", "ingredients": [{"raw_line": x} for x in lines],
+            "steps": ["Cook."], "tags": []}
+    r = client.post("/api/recipes", json=body)
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+@pytest.fixture
+def kitchen(client):
+    sfx = uuid.uuid4().hex[:8]
+    made = {
+        "garlic-lime": _recipe(client, f"Garlic-lime chicken {sfx}",
+                               ["4 chicken thighs", "1 cup rice", "3 cloves garlic", "2 limes", "1 tbsp honey",
+                                "Salt, to taste", "2 tbsp oil"]),
+        "stir-fry": _recipe(client, f"Chicken broccoli stir-fry {sfx}",
+                            ["1 lb chicken breast", "2 cups broccoli florets", "2 cloves garlic", "3 tbsp soy sauce",
+                             "1 tbsp cornstarch"]),
+        "fried-rice": _recipe(client, f"Chicken fried rice {sfx}",
+                              ["2 cups cooked rice", "1 cup chicken", "2 cloves garlic", "2 eggs", "2 green onions",
+                               "2 tbsp soy sauce", "1 cup peas", "1 carrot"]),
+        "lime-rice": _recipe(client, f"Lime rice {sfx}", ["1 cup rice", "1 lime", "2 cups water"]),
+        "cake": _recipe(client, f"Plain cake {sfx}", ["2 cups flour", "1 cup sugar", "2 eggs"]),
+    }
+    yield sfx, made
+    client.post("/api/recipes/batch-delete", headers=H, json={"ids": list(made.values())})
+    for rid in made.values():
+        client.delete(f"/api/recently-deleted/{rid}", headers=H)
+
+
+def test_the_list_ranked_by_what_you_have(client, kitchen):
+    sfx, made = kitchen
+    r = client.get("/api/recipes", params={"q": sfx, "have": ["chicken", "rice", "broccoli", "garlic", "lime"]})
+    assert r.status_code == 200, r.text
+    got = r.json()
+    names = {v: k for k, v in made.items()}
+    order = [names[x["id"]] for x in got]
+    # 4 used; then 3 used, the stir-fry covering 3 of 5 (60%) before the
+    # fried rice's 3 of 8; then lime rice (2 of 2, water a staple). The
+    # cake uses none: left out.
+    assert order == ["garlic-lime", "stir-fry", "fried-rice", "lime-rice"]
+    first = got[0]["have"]
+    assert first["uses"] == ["chicken", "rice", "garlic", "lime"] and first["of"] == 5 and first["others"] == 1
+    assert got[3]["have"] == {"uses": ["rice", "lime"], "of": 5, "others": 0, "share": 1.0}
+    # Without have: no have object, every recipe.
+    plain = client.get("/api/recipes", params={"q": sfx}).json()
+    assert len(plain) == 5 and all(x["have"] is None for x in plain)
+
+
+def test_ties_keep_the_order_asked_for(client, kitchen):
+    sfx, made = kitchen
+    got = client.get("/api/recipes", params={"q": sfx, "have": ["eggs"], "sort": "title", "direction": "asc"}).json()
+    # Fried rice (2 eggs of 8 counted lines) and cake (eggs of 1: flour and
+    # sugar are staples): the cake's share is larger.
+    assert [x["id"] for x in got] == [made["cake"], made["fried-rice"]]
+
+
+def test_staples_switched_off_and_with_other_filters(client, kitchen):
+    sfx, made = kitchen
+    try:
+        assert client.put("/api/staples", headers=H, json={"enabled": False}).json()["enabled"] is False
+        got = client.get("/api/recipes", params={"q": sfx, "have": ["rice", "lime"]}).json()
+        lime_rice = next(x for x in got if x["id"] == made["lime-rice"])["have"]
+        assert lime_rice["others"] == 1                              # water counts now
+    finally:
+        client.put("/api/staples", headers=H, json={"enabled": True})
+    # With a search too: only what it leaves.
+    got = client.get("/api/recipes", params={"q": f"stir-fry {sfx}", "have": ["chicken"]}).json()
+    assert [x["id"] for x in got] == [made["stir-fry"]]
+
+
+def test_have_limits(client):
+    assert client.get("/api/recipes", params={"have": [f"i{n}" for n in range(13)]}).status_code == 422
+    assert client.get("/api/recipes", params={"have": ["x" * 61]}).status_code == 422
+    assert client.get("/api/recipes", params={"have": ["  ", ""]}).status_code == 200    # nothing chosen
+
+
+def test_staples_list(client):
+    from app import have
+    try:
+        body = client.get("/api/staples").json()
+        assert body["enabled"] is True and {"salt", "sugar", "flour", "butter", "sel", "beurre"} <= set(body["items"])
+        saved = client.put("/api/staples", headers=H, json={"items": ["Salt", "salt ", "", "ghee"]}).json()
+        assert saved["items"] == ["Salt", "ghee"]
+        r = client.put("/api/staples", headers=H, json={"items": ["x" * 41]})
+        assert r.status_code == 400 and r.json()["detail"] == "A staple is at most 40 characters."
+        r = client.put("/api/staples", headers=H, json={"items": [f"s{n}" for n in range(101)]})
+        assert r.status_code == 400 and r.json()["detail"] == "At most 100 staples."
+        r = client.put("/api/staples", headers={**H, "X-App-Lang": "fr"}, json={"items": ["x" * 41]})
+        assert r.json()["detail"] == "Un produit de base a au plus 40 caractères."
+    finally:
+        assert client.put("/api/staples", headers=H, json={"reset": True}).json()["items"] == have.DEFAULT_STAPLES
+
+
+def test_suggestions(client):
+    """Names from the library's own lines, most used first, grouped by
+    their stems; a word inside a name too; Recently deleted left out; a
+    saved recipe's names offered at once. Made-up names, so other tests'
+    recipes don't count."""
+    sfx = uuid.uuid4().hex[:6]
+    ids = [_recipe(client, f"A {sfx}", ["2 cups qwanzo beans", "1 tbsp qwanzo flour"]),
+           _recipe(client, f"B {sfx}", ["1 cup qwanzo bean", "Qwanzo beans, to serve"]),
+           _recipe(client, f"C {sfx}", ["1 tsp smoked qwanzo"])]
+    try:
+        get = lambda prefix: client.get("/api/ingredient-names", params={"prefix": prefix}).json()["names"]  # noqa: E731
+        # "qwanzo beans" in two recipes (as "qwanzo bean" in one): first,
+        # in its most common form; then "qwanzo flour"; "smoked qwanzo"
+        # after them, its second word matching.
+        assert get("qwa") == ["qwanzo beans", "qwanzo flour", "smoked qwanzo"]
+        assert get("qwanzo f") == ["qwanzo flour"]
+        assert client.get("/api/ingredient-names", params={"prefix": ""}).status_code == 422
+        rid = _recipe(client, f"D {sfx}", ["1 cup zorbleberries"])
+        ids.append(rid)
+        assert get("zorb") == ["zorbleberries"]
+        client.delete(f"/api/recipes/{rid}", headers=H)
+        assert get("zorb") == []
+    finally:
+        client.post("/api/recipes/batch-delete", headers=H, json={"ids": ids})
+        for rid in ids:
+            client.delete(f"/api/recently-deleted/{rid}", headers=H)
+
+
+def test_backup_keeps_the_staples(client):
+    import io
+    import json
+    import os
+    import sqlite3
+    import zipfile
+    try:
+        client.put("/api/staples", headers=H, json={"items": ["ghee"], "enabled": False})
+        backup = client.get("/api/backup/database.zip").content
+        path = f"/tmp/staples-backup-{uuid.uuid4().hex}.db"
+        try:
+            with zipfile.ZipFile(io.BytesIO(backup)) as zf:
+                open(path, "wb").write(zf.read("recipes.db"))
+            con = sqlite3.connect(path)
+            items, enabled = con.execute("SELECT items, enabled FROM staples").fetchone()
+            con.close()
+            assert json.loads(items) == ["ghee"] and enabled == 0
+        finally:
+            os.remove(path)
+    finally:
+        client.put("/api/staples", headers=H, json={"reset": True, "enabled": True})

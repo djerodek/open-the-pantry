@@ -197,7 +197,7 @@ chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
 - La boîte de recherche sous les onglets ne garde, dans l'onglet ouvert,
   que les articles dont le titre, le résumé ou le nom du fil ont tous les
   mots tapés (`-mot` exclut).
-- Avec le filtre « De saison au Québec » activé (Réglages), les articles
+- Avec le filtre « De saison au Québec » activé (Paramètres), les articles
   dont le titre ou le résumé nomme des produits de saison ce mois-ci
   portent la mention **De saison**, et **De saison seulement** n'affiche
   qu'eux. D'après le titre et le résumé seulement : un fruit nommé comme
@@ -222,6 +222,13 @@ chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
   modèles sur vos recettes corrigées, pour lire les importations et pour
   les étiquettes; les Paramètres montrent le score de chacun face aux
   règles.
+- **Ce que je peux faire avec…** (menu ☰) : choisissez ou tapez quelques
+  ingrédients à utiliser, et la liste montre d'abord les recettes qui en
+  utilisent le plus, chacune disant lesquels et combien d'autres
+  ingrédients il lui faut. Les produits de base (sel, huile, farine…;
+  Paramètres → Recettes → Produits de base) comptent comme disponibles,
+  sauf si c'est désactivé. Pas de synonymes ni de traduction :
+  « échalote » n'est pas « oignon vert », « chicken » n'est pas « poulet ».
 - **La recherche** couvre tous les champs, pardonne les fautes de frappe,
   accepte `-mot` pour exclure un mot, et met la meilleure correspondance en
   premier; le ⓘ à côté explique ce qu'elle comprend. Les filtres, et le

@@ -97,7 +97,20 @@ def test_main_page(server, page, library, lang, scheme):
     pg.wait_for_selector("#bin-overlay:not([hidden])")
     s.scan("Recently deleted")
     pg.click("#bin-close")
-    pg.click("#sidebar-toggle")
+    # What can I make with… (0278): the panel, its suggestions, the card lines.
+    pg.click("#have-toggle")
+    pg.wait_for_selector("#have-panel:not([hidden])")
+    pg.type("#have-input", "flo")
+    pg.wait_for_selector("#have-suggestions:not([hidden]) li")
+    s.scan("what can I make with: suggestions")
+    pg.keyboard.press("ArrowDown")
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector(".card-have")
+    s.scan("what can I make with: ranked list")
+    pg.click("#have-clear")
+    pg.wait_for_selector("#have-panel", state="hidden")
+    if pg.evaluate("document.querySelector('#sidebar').getAttribute('data-collapsed') !== 'true'"):
+        pg.click("#sidebar-toggle")
 
     pg.click(f"text={soup['title']}")
     pg.wait_for_selector("#recipe-detail-heading")

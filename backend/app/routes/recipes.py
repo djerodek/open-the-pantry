@@ -20,6 +20,7 @@ from .. import i18n
 from .. import picker
 from .. import search
 from .. import seasons
+from .. import have as have_mod
 from .. import duplicates
 from ..ml import service as learning
 from ..file_validation import safe_join
@@ -115,8 +116,15 @@ def list_recipes(
     month: int | None = Query(default=None, ge=1, le=12),
     sort: Literal["created", "title", "rating", "cook_time", "difficulty", "relevance"] = "created",
     direction: Literal["asc", "desc"] = "desc",
+    # What can I make with… (0278): repeated ?have=chicken&have=rice. Only
+    # recipes using at least one, most used first, then the largest share
+    # of the recipe they cover, then the order asked for.
+    have: list[str] | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
+    if have is not None and (len(have) > have_mod.MAX_HAVE or any(len(h) > have_mod.HAVE_CHARS for h in have)):
+        raise HTTPException(status_code=422, detail=f"At most {have_mod.MAX_HAVE} ingredients of "
+                                                    f"{have_mod.HAVE_CHARS} characters can be chosen.")
     matched_via: dict[int, set[str]] = {}
     found = None
 
@@ -195,15 +203,29 @@ def list_recipes(
     # Filtered here, after the query and its order, since it reads every
     # ingredient line; the list has no pages. If it ever gets them, this
     # has to move into the query (review of 0216).
-    if in_season is not None and results:
-        lines: dict[int, list[str]] = {}
+    chosen = have_mod.clean_have(have or [])
+    lines: dict[int, list[str]] = {}
+    if (in_season is not None or chosen) and results:
         ids = [r.id for r in results]
         for start in range(0, len(ids), 500):        # SQLite's bound-parameter limit
             for rid, line in db.query(models.Ingredient.recipe_id, models.Ingredient.raw_line).filter(
-                    models.Ingredient.recipe_id.in_(ids[start:start + 500])):
+                    models.Ingredient.recipe_id.in_(ids[start:start + 500])).order_by(
+                    models.Ingredient.recipe_id, models.Ingredient.position, models.Ingredient.id):
                 lines.setdefault(rid, []).append(line)
+    if in_season is not None and results:
         when = month or datetime.now().month
         results = [r for r in results if seasons.in_season(lines.get(r.id, ()), when) == in_season]
+    scores: dict[int, have_mod.Result] = {}
+    if chosen:
+        staples = have_mod.active_staples(db)
+        for r in results:
+            scored = have_mod.score(lines.get(r.id, []), chosen, staples)
+            if scored.uses:
+                scores[r.id] = scored
+        # Stable: recipes using as many and covering as much keep the order
+        # asked for.
+        results = sorted((r for r in results if r.id in scores),
+                         key=lambda r: (-len(scores[r.id].uses), -scores[r.id].share))
 
     summaries = []
     for r in results:
@@ -213,8 +235,50 @@ def list_recipes(
             summary.matched_via = sorted(matched_via[r.id])
         if found and r.id in found["snippets"]:
             summary.match_snippet = found["snippets"][r.id][:300]
+        if r.id in scores:
+            s = scores[r.id]
+            summary.have = {"uses": s.uses, "of": s.of, "others": s.others, "share": round(s.share, 4)}
         summaries.append(summary)
     return summaries
+
+
+# ---------------------------------------------------------------------------
+# What can I make with… (0278): suggestions and staples
+# ---------------------------------------------------------------------------
+@router.get("/api/ingredient-names")
+def ingredient_names(prefix: str = Query(..., min_length=1, max_length=have_mod.HAVE_CHARS),
+                     db: Session = Depends(get_db)):
+    """The library's ingredient names that start with what's typed, most
+    used first (at most 8), for the panel's suggestions."""
+    return {"names": have_mod.suggestions(db, prefix)}
+
+
+def _staples_out(row: models.Staples) -> dict:
+    return {"items": have_mod.staple_list(row), "enabled": bool(row.enabled), "default": have_mod.DEFAULT_STAPLES,
+            "max": have_mod.MAX_STAPLES, "chars": have_mod.STAPLE_CHARS}
+
+
+@router.get("/api/staples")
+def get_staples(db: Session = Depends(get_db)):
+    return _staples_out(have_mod.staples_row(db))
+
+
+@router.put("/api/staples")
+def save_staples(payload: schemas.StaplesUpdate, db: Session = Depends(get_db)):
+    """The list (or back to the built-in one with reset) and whether
+    staples count as on hand."""
+    row = have_mod.staples_row(db)
+    if payload.reset:
+        row.items = json.dumps(have_mod.DEFAULT_STAPLES, ensure_ascii=False)
+    elif payload.items is not None:
+        try:
+            row.items = json.dumps(have_mod.clean_staples(payload.items), ensure_ascii=False)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    if payload.enabled is not None:
+        row.enabled = payload.enabled
+    db.commit()
+    return _staples_out(row)
 
 
 def _sort_clauses(sort: str, direction: str):

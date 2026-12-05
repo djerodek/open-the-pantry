@@ -24,6 +24,7 @@ from ..ingestion.tagger import suggest_tags
 from ..backup import build_database_backup, build_pdf_bundle, settings_blanked, UPLOADS_LOCK
 from .. import scheduled_backup
 from .. import crypto
+from .. import have
 from .. import picker
 from .. import search
 from .. import duplicates
@@ -822,6 +823,7 @@ def restore_backup(payload: schemas.RestoreRequest):
         # review of 0119); also after a failed restore, which may have
         # changed it part way.
         search.forget_vocabulary()
+        have.forget_names()
         picker.forget_languages()
         threading.Thread(target=picker.warm_languages, daemon=True, name="picker-languages").start()
         if staged and not replaced:

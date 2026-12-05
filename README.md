@@ -185,6 +185,12 @@ undated item while the feed lists it).
 - **Learning** (Settings → Learning) trains two small models on your
   corrected recipes, for reading imports and for tags; Settings shows how
   each scores against the rules.
+- **What can I make with…** (☰ menu): pick or type a few ingredients
+  you want to use, and the list shows the recipes using the most of them
+  first, each saying which ones and how many other ingredients it needs.
+  Staples (salt, oil, flour…; Settings → Recipes → Staples) count as on
+  hand unless switched off. No synonyms or translation: "scallion" isn't
+  "green onion", "poulet" isn't "chicken".
 - **Search** covers every field, forgives typos, takes `-word` to leave a
   word out, and puts the best match first; the ⓘ beside it lists what it
   understands. Filters, and grouping by meal type, cooking style or main

@@ -15,7 +15,7 @@ review; they were moved into these files with their history in git.)
 
 | Feature | Files |
 |---|---|
-| Recipes: create, edit, delete, list, sort, API limits | `test_api_core.py`, `test_pace_filter.py`, `test_exclusion_filters.py`, `test_seasons.py`, `test_servings.py`, `test_showcase_image.py`, `test_recently_deleted.py` |
+| Recipes: create, edit, delete, list, sort, API limits | `test_api_core.py`, `test_pace_filter.py`, `test_exclusion_filters.py`, `test_seasons.py`, `test_have.py`, `test_servings.py`, `test_showcase_image.py`, `test_recently_deleted.py` |
 | Merge and duplicate a recipe | `test_merge.py`, `test_duplicate_recipe.py` |
 | The database (indexes, busy as 503, older databases) | `test_database.py` |
 | Search | `test_search_and_parsing.py`, `test_search_typos.py` |

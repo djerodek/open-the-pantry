@@ -302,6 +302,18 @@ class Feed(Base):
     last_ruled = Column(Integer, nullable=False, default=0, server_default="0")
 
 
+class Staples(Base):
+    """Singleton row (id=1): What can I make with…'s staples (0278, a JSON
+    list), counted as on hand while enabled. Made with the built-in list
+    the first time it's read (have.staples_row); a database from before it
+    has no table, and create_all() adds one."""
+    __tablename__ = "staples"
+
+    id = Column(Integer, primary_key=True)
+    items = Column(Text, nullable=False, default="[]", server_default="[]")
+    enabled = Column(Boolean, nullable=False, default=True, server_default="1")
+
+
 class FeedSettings(Base):
     """Singleton row (id=1): the keyword rules for every feed (0275, a JSON
     list); a database from before it has no table, and create_all() adds
