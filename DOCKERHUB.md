@@ -78,19 +78,21 @@ several user accounts.
 ## Features
 
 - **Add recipes** from a link (100+ site parsers, schema.org, the page
-  itself), a PDF (OCR only where needed), screenshots (one or several
-  combined), email (optional), or typed in; one at a time with a review
+  itself), a document (PDF with OCR where needed, Word, text, Markdown),
+  photos or screenshots (several combined), email (optional), or typed in; one at a time with a review
   screen, or in batches marked *To review*. Already-saved links are flagged.
 - **Feeds**: recipe blogs' RSS and Atom feeds on a page of their own,
   refreshed when you open it; a post's recipe previewed, then added with
-  one tap as *To review*.
+  one tap as *To review*. Search, keyword rules, OPML import and export.
 - **English and French** (Quebec): the interface, per device, and the
   recipes it reads.
 - **Learns from your corrections**, on the server: how your imports are
   laid out and how you tag, used only where it beats the built-in rules.
 - **Find recipes**: tag groups with automatic suggestions, full-text search
   (typos forgiven, best match first, `-word` to leave out), stacked filters,
-  ratings, pace, cook time.
+  ratings, pace, cook time, and an opt-in Quebec "in season" filter.
+- **What can I make with…**: a few ingredients you want to use; recipes
+  using the most of them first, with your staples counted as on hand.
 - **On a recipe**: ½ / 1× / 2× scaling, and As written / Weights / Volumes
   (volumes as grams, or weights as cups and spoons); notes; keep the screen
   awake (needs HTTPS); checkboxes to tick off ingredients and steps
@@ -103,8 +105,8 @@ several user accounts.
 - **Share**: print, PDF, self-contained HTML, JSON, a JPG image, or email
   the PDF from the Share menu.
 - **What to eat?** (optional, port 8091): a read-only page that picks a
-  random recipe from your choices, with the same scaling, units and Share
-  menu (without Email PDF). It has no login, so anyone who can reach the
+  random recipe from your choices (or leaves some out), with the same
+  scaling, units and Share menu (without Email PDF). It has no login, so anyone who can reach the
   port can read your recipes.
 - **HTTPS on your LAN** (optional): a real Let's Encrypt certificate, set
   up from Settings for cPanel-managed domains.

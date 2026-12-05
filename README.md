@@ -130,13 +130,11 @@ then a photo, then up to 3 links, then the text, and emails back
 was down runs later the same day; results that couldn't be sent wait for
 the next scan.
 
-- **Several recipes at once**: with `[RECIPES]` in the subject (Settings →
-  Email ingest → Batch keyword), every linked recipe is saved, up to 50, plus
-  one from an attachment; the reply lists each link. Without links it's read
-  as one recipe. No new link is started after 15 minutes (the rest are
-  listed as not tried), so Check email inbox can wait that long for one.
-- Social, mail-app and unsubscribe links (signatures, newsletter footers),
-  and links to the sender's own email domain, are never followed.
+- **Several recipes at once**: with `[RECIPES]` in the subject, every
+  linked recipe is saved, up to 50; the reply lists each link. No new link
+  is started after 15 minutes, so Check email inbox can wait that long.
+- Social, mail-app and unsubscribe links, and links to the sender's own
+  email domain, are never followed.
 - Mail without the keyword is never read; "Only accept email from" limits
   senders (a From line can be forged: it filters, it doesn't prove).
 - **Use a dedicated address** with an app-specific password. The app stores
@@ -144,67 +142,44 @@ the next scan.
 
 ### Feeds
 
-**Feeds** in the top bar (in the ⋮ menu on a phone), or **Browse feeds** in
-the + menu: recipe blogs' RSS and Atom feeds, refreshed when the page opens
-(feeds refreshed in the last 15 minutes aside) and with Refresh, never on a
-schedule. A blog's address is enough: its feed is found from the page. Up to
-50 feeds, each keeping its newest 50 items from the last 30 days (an
-undated item while the feed lists it).
-- A title opens the recipe read from the post, without saving anything;
-  **Add** saves it as *To review*, with the post's own address and its
-  photo (the post's own, else the feed's thumbnail). A post
-  whose address is already in your library (Recently deleted included)
-  shows **In library**; one with only the same title can still be added.
-- **Dismiss all** empties the Feed tab; an added post can be dismissed too,
-  keeping its recipe. Dismissed posts stay until 30 days after they were
-  posted, so they don't come back; **Clear dismissed** empties that tab
-  sooner (they still don't come back).
-- **Rules** in the feed settings (one list for every feed, and each feed's
-  own): a new post whose title has one of their words or phrases, such as
-  "roundup", goes straight to Dismissed, which names the rule. Saving
-  rules also dismisses matching posts not yet looked at.
-- The search box under the tabs narrows the open tab to the posts whose
-  title, summary or feed name have every word typed (`-word` leaves out).
-- With the "In season in Quebec" filter on (Settings), posts whose title
-  or summary names produce in season this month get an **In season** mark,
-  and **In season only** shows just those. From the title and summary
-  only: a fruit named as a flavour counts.
-- **Export feeds (OPML)** and **Import feeds (OPML)**, in the feed
-  settings, move your list to or from another feed reader (rules stay in
-  backups). Imported feeds are fetched by the refresh that follows; a
-  site's address is enough there too.
-- Thumbnails load straight from each blog, which then sees your device's
+**Feeds** in the top bar (⋮ menu on a phone): recipe blogs' RSS and Atom
+feeds, refreshed when the page opens or with Refresh, never on a schedule.
+A blog's address is enough. Up to 50 feeds, each keeping its newest 50
+posts from the last 30 days.
+- A title previews the post's recipe without saving it; **Add** saves it as
+  *To review* with the post's photo (else the feed's thumbnail). A post
+  already in your library shows **In library**.
+- Dismissed posts don't come back. **Rules** (for every feed, or one feed)
+  dismiss new posts whose title has a word or phrase such as "roundup".
+- A search box narrows the open tab; with the season filter on (Settings),
+  posts naming produce in season get an **In season** mark, read from the
+  title and summary only.
+- **OPML** export and import in the feed settings; rules stay in backups.
+- Thumbnails load straight from each blog, which sees your device's
   address; with the recipe list set to Titles, none are loaded.
 
 ### Finding and using recipes
 
 - **Tags** in three built-in groups (meal type, cooking style, main
   ingredient) plus your own, suggested from keywords in English and French.
-  A tag typed on a recipe goes when no recipe has it any more; built-in
-  tags and those added in Settings stay. Fish and Seafood are separate
-  main ingredients, and Vegetarian is never kept beside a meat, fish or
-  seafood tag: whatever saves both keeps the meat. Updating to this
-  version moves Fish recipes that only name seafood to Seafood, merges a
-  Seafood tag of your own into it, and takes Vegetarian off recipes that
-  also have a meat tag, once; the log says how many.
+  A tag typed on a recipe goes when no recipe has it any more. Fish and
+  Seafood are separate, and Vegetarian is never kept beside a meat, fish
+  or seafood tag (the meat stays; older recipes are corrected once at
+  start-up, and the log says how many).
 - **Learning** (Settings → Learning) trains two small models on your
   corrected recipes, for reading imports and for tags; Settings shows how
   each scores against the rules.
-- **What can I make with…** (☰ menu): pick or type a few ingredients
-  you want to use, and the list shows the recipes using the most of them
-  first, each saying which ones and how many other ingredients it needs.
-  Staples (salt, oil, flour…; Settings → Recipes → Staples) count as on
-  hand unless switched off. A product named after an ingredient counts
-  only when chosen as such: "chicken" doesn't find chicken broth, "chicken
-  broth" does. No synonyms or translation: "scallion" isn't "green onion",
-  "poulet" isn't "chicken".
+- **What can I make with…** (☰ menu): a few ingredients you want to use;
+  recipes using the most of them come first. Staples (salt, oil, flour…;
+  Settings → Recipes) count as on hand unless switched off. "Chicken"
+  doesn't find chicken broth; no synonyms or translation ("scallion" isn't
+  "green onion", "poulet" isn't "chicken").
 - **Search** covers every field, forgives typos, takes `-word` to leave a
-  word out, and puts the best match first; the ⓘ beside it lists what it
-  understands. Filters, and grouping by meal type, cooking style or main
-  ingredient, are in the ☰ menu; filters stack, and one tapped twice leaves
-  its recipes out. **In season in Quebec**, off unless turned on in Settings, keeps
-  recipes with Quebec produce in high season this month (Mangez Québec's
-  calendar; not greenhouse produce, potatoes, garlic, onions or herbs).
+  word out, and puts the best match first (ⓘ beside it). Filters and
+  grouping are in the ☰ menu; a filter tapped twice leaves its recipes
+  out. **In season in Quebec** (turned on in Settings) keeps recipes with
+  Quebec produce in high season this month (Mangez Québec's calendar; not
+  greenhouse produce, potatoes, garlic, onions or herbs).
 - **On a recipe**: ratings, servings, logged cook time, notes; ½ / 1× / 2×
   scaling; **Weights** and **Volumes** conversions from a table of about
   220 ingredients, which leave a line as written when no conversion is
@@ -217,19 +192,17 @@ undated item while the feed lists it).
   once; **Recently deleted** keeps recipes 30 days; **Library check** lists
   incomplete recipes and likely duplicates.
 - **Share**: print, PDF, HTML, JSON, a JPG image, text, or email the PDF.
-  Print isn't offered in the app opened from an iPhone's Home Screen,
-  where iOS doesn't print: use PDF, or the image.
+  No Print in the app opened from an iPhone's Home Screen, where iOS
+  doesn't print.
 
 ### What to eat? (optional)
 
 A small read-only page on port 8091 that picks a random recipe from your
 choices: a chip tapped twice leaves its recipes out ("dinner, no fish"),
-In season picks from Quebec's produce this month, and **Not this one**
-hides a recipe on that device (Hidden, under the choices, brings it back).
-Turn it on in Settings → What to eat?. **It has no login**: anyone
-who can reach the port can read every recipe it can pick, notes included,
-and download it from Share (everything but Email PDF).
-If 8091 is taken, publish another port (e.g. `"9000:8091"`) and set
+In season keeps this month's Quebec produce, and **Not this one** hides a
+recipe on that device. Turn it on in Settings → What to eat?. **It has no
+login**: anyone who can reach the port can read every recipe it can pick,
+notes included, and download it from Share. If 8091 is taken, publish another port (e.g. `"9000:8091"`) and set
 `RECIPE_APP_PICKER_PUBLIC_PORT: "9000"`; behind a proxy, set
 `RECIPE_APP_PICKER_PUBLIC_URL` and `RECIPE_APP_PUBLIC_URL`.
 
@@ -244,17 +217,14 @@ Settings → Backup, restore and import:
   disk and set `RECIPE_APP_BACKUP_DIR` (lines in the compose file).
 - **Backups leave out** the email login, notification addresses and HTTPS
   settings ([full list](SECURITY.md)), since anyone on your network can
-  download one. They aren't
-  encrypted: keep them where only you can read them.
-- **Feeds** and their rules are in a backup with the feed items you dismissed (cleared ones too); the other
-  feed items come back on the first refresh after a restore.
+  download one. They aren't encrypted: keep them where only you can read
+  them. Feeds, rules and dismissed posts are kept; the other posts come
+  back on the first refresh.
 - **Restore or import**: a full backup replaces the library (settings
   password; a safety copy is written first; this server keeps its own
-  HTTPS, schedule and email settings). If a restore fails partway, the app
-  stays closed until restarted and finishes it at start-up; if start-up
-  can't tell which photos go with the library, it stays closed and the log
-  says what to do. schema.org JSON, a zip of it, or a Paprika export adds
-  its recipes instead.
+  HTTPS, schedule and email settings). A restore that fails partway is
+  finished at the next start-up, or the log says what to do. schema.org
+  JSON, a zip of it, or a Paprika export adds its recipes instead.
 
 ### HTTPS (optional)
 
@@ -294,14 +264,10 @@ backup schedule.
 - **Email ingest** needs a certificate the system trusts, and is slow on an
   inbox with hundreds of unread messages.
 - **Feeds are read only when you open the page**: a post published and
-  dropped between two visits is never seen. A feed without guids that
-  changes the form of its links brings those posts back as new.
-- **Some blogs turn feed readers away**: the app asks for feeds, and the
-  posts it previews and adds from them, under its own name, and a site
-  behind a bot check (often Cloudflare) can refuse it (HTTP 403). The feed
-  or the post says so; a post can still be added by its address from the
-  + menu, which asks as a browser. Only the added recipe's photo, a public
-  file, is asked for again as a browser when refused.
+  dropped between two visits is never seen.
+- **Some blogs turn feed readers away** (often a Cloudflare check, HTTP
+  403): the feed or post says so, and a post can still be added by its
+  address from the + menu.
 
 ## Logs
 

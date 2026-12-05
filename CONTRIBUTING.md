@@ -43,7 +43,8 @@ scheduled runs after 60 days without a commit.
 
 ```
 backend/app/        FastAPI app (main.py: start-up, middleware), models, backup, HTTPS, picker,
-                    feeds.py (feed fetching, parsing, refresh, retention)
+                    feeds.py (feed fetching, parsing, refresh, retention), have.py (What can I make with…),
+                    seasons.py (In season in Quebec)
   routes/           the API by area: recipes, ingest, email, settings, backup, feeds; common.py shared
   ingestion/        link, PDF (pdf_read), OCR (ocr), segmentation into title, ingredients and steps (segment) and email reading; tagging
   ml/               Settings -> Learning (numpy only)

@@ -153,16 +153,13 @@ jusqu'à 3 liens, puis le texte, et répond par `[SUCCESS]`,
 conteneur était arrêté se fait plus tard le même jour; les résultats qui
 n'ont pas pu être envoyés attendent la prochaine.
 
-- **Plusieurs recettes à la fois** : avec `[RECIPES]` dans l'objet
-  (Paramètres → Réception par courriel → Mot-clé pour un lot), chaque recette
-  en lien est enregistrée, jusqu'à 50, plus une d'une pièce jointe; la
-  réponse détaille chaque lien. Sans lien, le courriel est lu comme une seule
-  recette. Aucun nouveau lien n'est commencé après 15 minutes (les autres
-  sont indiqués comme non essayés) : Vérifier la boîte de courriel peut donc
-  attendre aussi longtemps pour un seul courriel.
+- **Plusieurs recettes à la fois** : avec `[RECIPES]` dans l'objet, chaque
+  recette en lien est enregistrée, jusqu'à 50; la réponse détaille chaque
+  lien. Aucun nouveau lien n'est commencé après 15 minutes : Vérifier la
+  boîte de courriel peut attendre aussi longtemps.
 - Les liens de réseaux sociaux, d'applications de courriel et de
-  désabonnement (signatures, bas d'infolettres), et ceux vers le domaine
-  de l'adresse de l'expéditeur, ne sont jamais suivis.
+  désabonnement, et ceux vers le domaine de l'adresse de l'expéditeur, ne
+  sont jamais suivis.
 - Le courriel sans le mot-clé n'est jamais lu; « Accepter les courriels
   seulement de » limite les expéditeurs (une ligne From peut être falsifiée :
   cela filtre, cela ne prouve rien).
@@ -172,82 +169,56 @@ n'ont pas pu être envoyés attendent la prochaine.
 
 ### Fils
 
-**Fils** dans la barre du haut (dans le menu ⋮ sur un téléphone), ou
-**Parcourir les fils** dans le menu + : les fils RSS et Atom de blogues de
-recettes, actualisés à l'ouverture de la page (sauf ceux actualisés dans les
-15 dernières minutes) et avec Actualiser, jamais selon un horaire. L'adresse
-d'un blogue suffit : son fil est trouvé à partir de la page. Jusqu'à 50 fils,
-chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
-élément sans date tant que le fil le liste).
-- Un titre ouvre la recette lue dans l'article, sans rien enregistrer;
-  **Ajouter** l'enregistre *À vérifier*, avec l'adresse de l'article et sa
-  photo (celle de l'article, sinon la vignette du fil). Un
-  article dont l'adresse est déjà dans votre bibliothèque (Récemment
-  supprimées comprises) affiche **Dans la bibliothèque**; un article qui n'a
-  que le même titre peut quand même être ajouté.
-- **Tout écarter** vide l'onglet Fil; un article ajouté peut aussi être
-  écarté, et garde sa recette. Les articles écartés restent jusqu'à 30
-  jours après leur publication, pour ne pas revenir; **Vider les écartés**
-  vide cet onglet plus tôt (ils ne reviennent toujours pas).
-- Des **règles**, dans les réglages des fils (une liste pour tous les
-  fils, et une pour chacun) : un nouvel article dont le titre contient un
-  de leurs mots ou expressions, comme « sélection », va directement dans
-  Écartés, qui nomme la règle. Enregistrer des règles écarte aussi les
-  articles correspondants pas encore regardés.
-- La boîte de recherche sous les onglets ne garde, dans l'onglet ouvert,
-  que les articles dont le titre, le résumé ou le nom du fil ont tous les
-  mots tapés (`-mot` exclut).
-- Avec le filtre « De saison au Québec » activé (Paramètres), les articles
-  dont le titre ou le résumé nomme des produits de saison ce mois-ci
-  portent la mention **De saison**, et **De saison seulement** n'affiche
-  qu'eux. D'après le titre et le résumé seulement : un fruit nommé comme
-  saveur compte.
-- **Exporter les fils (OPML)** et **Importer des fils (OPML)**, dans les
-  réglages des fils, déplacent votre liste vers un autre lecteur de fils
-  ou depuis lui (les règles restent dans les sauvegardes). Les fils
-  importés sont lus par l'actualisation qui suit; l'adresse d'un site
-  suffit là aussi.
-- Les vignettes viennent directement de chaque blogue, qui voit alors
-  l'adresse de votre appareil; avec la liste des recettes en titres,
-  aucune n'est chargée.
+**Fils** dans la barre du haut (menu ⋮ sur un téléphone) : les fils RSS et
+Atom de blogues de recettes, actualisés à l'ouverture de la page ou avec
+Actualiser, jamais selon un horaire. L'adresse d'un blogue suffit. Jusqu'à
+50 fils, chacun gardant ses 50 articles les plus récents des 30 derniers
+jours.
+- Un titre prévisualise la recette de l'article sans l'enregistrer;
+  **Ajouter** l'enregistre *À vérifier* avec la photo de l'article (sinon
+  la vignette du fil). Un article déjà dans votre bibliothèque affiche
+  **Dans la bibliothèque**.
+- Les articles écartés ne reviennent pas. Des **règles** (pour tous les
+  fils, ou un seul) écartent les nouveaux articles dont le titre contient
+  un mot ou une expression comme « sélection ».
+- Une boîte de recherche filtre l'onglet ouvert; avec le filtre de saison
+  activé (Paramètres), les articles qui nomment des produits de saison
+  portent la mention **De saison**, d'après le titre et le résumé
+  seulement.
+- Exportation et importation **OPML** dans les réglages des fils; les
+  règles restent dans les sauvegardes.
+- Les vignettes viennent directement de chaque blogue, qui voit l'adresse
+  de votre appareil; avec la liste des recettes en titres, aucune n'est
+  chargée.
 
 ### Trouver et utiliser les recettes
 
 - **Étiquettes** en trois groupes intégrés (type de repas, mode de
   cuisson, ingrédient principal) plus les vôtres, suggérées d'après des
   mots-clés en anglais et en français. Une étiquette tapée sur une recette
-  disparaît quand plus aucune recette ne l'a; les étiquettes intégrées et
-  celles ajoutées dans les Paramètres restent. Poisson et Fruits de mer
-  sont des ingrédients principaux distincts, et Végétarien n'est jamais
-  gardé à côté d'une étiquette de viande, de poisson ou de fruits de mer :
-  ce qui enregistre les deux garde la viande. La mise à jour vers cette
-  version déplace une fois vers Fruits de mer les recettes Poisson qui ne
-  nomment que des fruits de mer, y fusionne une étiquette Seafood à vous,
-  et retire Végétarien des recettes qui ont aussi une étiquette de viande;
-  le journal dit combien.
+  disparaît quand plus aucune recette ne l'a. Poisson et Fruits de mer sont
+  distincts, et Végétarien n'est jamais gardé à côté d'une étiquette de
+  viande, de poisson ou de fruits de mer (la viande reste; les anciennes
+  recettes sont corrigées une fois au démarrage, et le journal dit
+  combien).
 - **L'apprentissage** (Paramètres → Apprentissage) entraîne deux petits
   modèles sur vos recettes corrigées, pour lire les importations et pour
   les étiquettes; les Paramètres montrent le score de chacun face aux
   règles.
-- **Ce que je peux faire avec…** (menu ☰) : choisissez ou tapez quelques
-  ingrédients à utiliser, et la liste montre d'abord les recettes qui en
-  utilisent le plus, chacune disant lesquels et combien d'autres
-  ingrédients il lui faut. Les produits de base (sel, huile, farine…;
-  Paramètres → Recettes → Produits de base) comptent comme disponibles,
-  sauf si c'est désactivé. Un produit nommé d'après un ingrédient ne
-  compte que choisi tel quel : « poulet » ne trouve pas le bouillon de
-  poulet, « bouillon de poulet » oui. Pas de synonymes ni de traduction :
-  « échalote » n'est pas « oignon vert », « chicken » n'est pas « poulet ».
+- **Ce que je peux faire avec…** (menu ☰) : quelques ingrédients à
+  utiliser; les recettes qui en utilisent le plus viennent d'abord. Les
+  produits de base (sel, huile, farine…; Paramètres → Recettes) comptent
+  comme disponibles, sauf si c'est désactivé. « Poulet » ne trouve pas le
+  bouillon de poulet; ni synonymes ni traduction (« échalote » n'est pas
+  « oignon vert », « chicken » n'est pas « poulet »).
 - **La recherche** couvre tous les champs, pardonne les fautes de frappe,
   accepte `-mot` pour exclure un mot, et met la meilleure correspondance en
-  premier; le ⓘ à côté explique ce qu'elle comprend. Les filtres, et le
-  regroupement par type de repas, style de cuisson ou ingrédient principal,
-  sont dans le menu ☰; les filtres se combinent, et un filtre touché deux
-  fois exclut ses recettes. **De
-  saison au Québec**, à activer dans les Paramètres, garde les recettes avec
-  des fruits et légumes du Québec en haute saison ce mois-ci (calendrier de
-  Mangez Québec; ni produits de serre, ni pommes de terre, ail, oignons ou
-  fines herbes).
+  premier (ⓘ à côté). Les filtres et le regroupement sont dans le menu ☰;
+  un filtre touché deux fois exclut ses recettes. **De saison au Québec**
+  (à activer dans les Paramètres) garde les recettes avec des fruits et
+  légumes du Québec en haute saison ce mois-ci (calendrier de Mangez
+  Québec; ni produits de serre, ni pommes de terre, ail, oignons ou fines
+  herbes).
 - **Sur une recette** : évaluations, portions, temps de cuisson noté, notes
   personnelles;
   ajustement ½ / 1× / 2×; conversions **Poids** et **Volumes** d'après une
@@ -264,22 +235,19 @@ chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
   garde 30 jours; **Vérification de la bibliothèque** liste les recettes
   incomplètes et les doublons probables.
 - **Partager** : imprimer, PDF, HTML, JSON, une image JPG, du texte, ou
-  envoyer le PDF par courriel. Imprimer n'est pas offert dans l'app ouverte
-  depuis l'écran d'accueil d'un iPhone, où iOS n'imprime pas : prenez le PDF
-  ou l'image.
+  envoyer le PDF par courriel. Pas d'Imprimer dans l'app ouverte depuis
+  l'écran d'accueil d'un iPhone, où iOS n'imprime pas.
 
 ### On mange quoi? (facultatif)
 
 Une petite page en lecture seule sur le port 8091 qui choisit une recette
 au hasard parmi vos choix : une puce touchée deux fois exclut ses recettes
-(« souper, pas de poisson »), De saison choisit parmi les produits du
-Québec de ce mois, et **Pas celle-ci** masque une recette sur cet appareil
-(Masquées, sous les choix, la ramène). Activez-la dans Paramètres → On
-mange quoi?.
-**Elle n'a pas de connexion** : quiconque peut joindre le port peut lire
-toutes les recettes qu'elle peut choisir, notes comprises, et les
-télécharger depuis Partager (tout sauf l'envoi du PDF par courriel). Si le
-8091 est pris, publiez un autre port (p. ex. `"9000:8091"`) et réglez
+(« souper, pas de poisson »), De saison garde les produits du Québec de ce
+mois, et **Pas celle-ci** masque une recette sur cet appareil. Activez-la
+dans Paramètres → On mange quoi?. **Elle n'a pas de connexion** : quiconque
+peut joindre le port peut lire toutes les recettes qu'elle peut choisir,
+notes comprises, et les télécharger depuis Partager. Si le 8091 est pris,
+publiez un autre port (p. ex. `"9000:8091"`) et réglez
 `RECIPE_APP_PICKER_PUBLIC_PORT: "9000"`; derrière un mandataire, réglez
 `RECIPE_APP_PICKER_PUBLIC_URL` et `RECIPE_APP_PUBLIC_URL`.
 
@@ -299,18 +267,16 @@ Paramètres → Sauvegarde, restauration et importation :
   adresses de notification et les réglages HTTPS
   ([liste complète](SECURITY.fr.md)), puisque n'importe qui sur
   votre réseau peut en télécharger une. Elles ne sont pas chiffrées :
-  gardez-les là où vous seul pouvez les lire.
-- **Les fils** et leurs règles sont dans une sauvegarde avec les éléments que vous avez
-  écartés (vidés compris); les autres éléments reviennent à la première actualisation après
-  une restauration.
+  gardez-les là où vous seul pouvez les lire. Les fils, les règles et les
+  articles écartés y sont; les autres articles reviennent à la première
+  actualisation.
 - **Restaurer ou importer** : une sauvegarde complète remplace la
   bibliothèque (mot de passe des paramètres; une copie de sécurité est
   d'abord écrite; ce serveur garde ses propres réglages HTTPS, d'horaire et
-  de courriel). Si une restauration échoue en cours de route, l'application
-  reste fermée jusqu'à son redémarrage et la termine au démarrage; si le
-  démarrage ne peut pas savoir quelles photos vont avec la bibliothèque,
-  elle reste fermée et le journal dit quoi faire. Du JSON schema.org, un
-  zip de ceux-ci ou une exportation Paprika ajoute plutôt ses recettes.
+  de courriel). Une restauration qui échoue en cours de route est terminée
+  au démarrage suivant, sinon le journal dit quoi faire. Du JSON
+  schema.org, un zip de ceux-ci ou une exportation Paprika ajoute plutôt
+  ses recettes.
 
 ### HTTPS (facultatif)
 
@@ -358,16 +324,10 @@ courriel, la restauration d'une sauvegarde et l'horaire des sauvegardes.
   système, et elle est lente sur une boîte qui a des centaines de messages
   non lus.
 - **Les fils ne sont lus qu'à l'ouverture de la page** : un article publié
-  puis retiré entre deux visites n'est jamais vu. Un fil sans guid qui
-  change la forme de ses liens fait revenir ces articles comme nouveaux.
-- **Certains blogues refusent les lecteurs de fils** : l'application
-  demande les fils, et les articles qu'elle en prévisualise et ajoute,
-  sous son propre nom, et un site derrière une vérification anti-robots
-  (souvent Cloudflare) peut la refuser (HTTP 403). Le fil ou l'article le
-  dit; un article peut quand même être ajouté par son adresse depuis le
-  menu +, qui demande comme un navigateur. Seule la photo de la recette
-  ajoutée, un fichier public, est redemandée comme un navigateur si elle
-  est refusée.
+  puis retiré entre deux visites n'est jamais vu.
+- **Certains blogues refusent les lecteurs de fils** (souvent une
+  vérification Cloudflare, HTTP 403) : le fil ou l'article le dit, et un
+  article peut quand même être ajouté par son adresse depuis le menu +.
 
 ## Journal
 
