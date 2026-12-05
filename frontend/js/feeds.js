@@ -58,6 +58,7 @@ const view = {
   maxRules: 50,
   ruleChars: 60,
   query: "",             // the search box (0274): both tabs, cleared on leaving the page
+  seasonOnly: false,     // In season only (0276), while Settings' season filter is on; cleared likewise
   searchTicket: 0,
 };
 
@@ -171,6 +172,7 @@ function hidePage() {
   document.title = "Open the Pantry";
   view.generation += 1;
   setQuery("");
+  view.seasonOnly = false;
   if (!settingsOverlay.hidden) closeModal(settingsOverlay);
   if (view.libraryChanged) {
     view.libraryChanged = false;
@@ -208,7 +210,9 @@ async function loadFeeds() {
 
 async function loadTab(tab, more = false) {
   const offset = more ? view.items[tab].length : 0;
-  const q = view.query ? `&q=${encodeURIComponent(view.query)}` : "";
+  let q = view.query ? `&q=${encodeURIComponent(view.query)}` : "";
+  // In season (0276): the device's month, only while its season setting is on.
+  if (state.seasonFilter) q += `&month=${new Date().getMonth() + 1}${view.seasonOnly ? "&in_season=true" : ""}`;
   const r = await call(`${API}/feed-items?tab=${tab}&offset=${offset}${q}`);
   if (!r.ok) {
     if (!more) view.items[tab] = [];
@@ -426,7 +430,7 @@ function render(keep = null, busy = view.refreshing) {
     el("p", { class: "field-hint feeds-progress", id: "feeds-progress", hidden: "" }),
     statusSection(),
     el("div", { class: "feeds-tabs", role: "tablist", "aria-label": tx("Feed items") }, [tabButton("feed"), tabButton("dismissed")]),
-    searchBox(),
+    el("div", { class: "feeds-filters" }, [searchBox(), seasonToggle()]),
     el("div", { class: "feeds-panel", id: "feeds-panel-feed", role: "tabpanel", "aria-labelledby": "feeds-tab-feed",
       tabindex: "0", hidden: view.tab === "feed" ? null : "" }),
     el("div", { class: "feeds-panel", id: "feeds-panel-dismissed", role: "tabpanel", "aria-labelledby": "feeds-tab-dismissed",
@@ -482,6 +486,19 @@ function searchBox() {
   return searchForm;
 }
 
+// In season only (0276): shown while Settings' season filter is on.
+function seasonToggle() {
+  if (!state.seasonFilter) return null;
+  return el("button", { type: "button", class: "btn-secondary btn-small feeds-season", id: "feeds-season",
+    "aria-pressed": String(view.seasonOnly), text: tx("In season only"),
+    title: tx("Posts whose title or summary names produce in season in Quebec this month"),
+    onclick: async (e) => {
+      view.seasonOnly = !view.seasonOnly;
+      e.currentTarget.setAttribute("aria-pressed", String(view.seasonOnly));
+      await reloadFiltered();
+    } });
+}
+
 function clearBox() {
   const input = searchInput();
   input.value = "";
@@ -505,6 +522,12 @@ async function runSearch(text) {
   const q = text.trim();
   if (q === view.query) return;
   view.query = q;
+  await reloadFiltered();
+}
+
+// The search or In season changed: the open tab read again (the other when
+// next opened).
+async function reloadFiltered() {
   const ticket = ++view.searchTicket;
   const generation = view.generation;
   const tab = view.tab;
@@ -515,9 +538,17 @@ async function runSearch(text) {
   announce(searchSummary(tab));
 }
 
+function noMatch() {
+  return view.query ? tx("No item matches your search.") : tx("Nothing in season here.");
+}
+
+function filtered() {
+  return !!view.query || view.seasonOnly;
+}
+
 function searchSummary(tab) {
-  if (!view.query) return tx("Showing every item");
-  return view.total[tab] ? txn(view.total[tab], "{n} item matches", "{n} items match") : tx("No item matches your search.");
+  if (!filtered()) return tx("Showing every item");
+  return view.total[tab] ? txn(view.total[tab], "{n} item matches", "{n} items match") : noMatch();
 }
 
 function renderPanel(tab) {
@@ -535,13 +566,13 @@ function renderPanel(tab) {
     // How long dismissed items stay, and clearing them now (owner, 2026-12-04).
     tab === "dismissed" ? el("p", { class: "field-hint feeds-retention",
       text: tx("Dismissed items are kept, so they don't come back, until 30 days after they were posted (one without a date, while its feed still lists it).") }) : null,
-    view.query && view.items[tab].length ? el("p", { class: "field-hint feeds-matches", text: searchSummary(tab) }) : null,
+    filtered() && view.items[tab].length ? el("p", { class: "field-hint feeds-matches", text: searchSummary(tab) }) : null,
     tab === "dismissed" && view.items.dismissed.length ? el("div", { class: "feeds-tools" }, [
       el("button", { type: "button", class: "btn-secondary btn-small", id: "feeds-clear-dismissed",
         text: tx("Clear dismissed"), onclick: clearDismissed }),
     ]) : null,
-    view.items[tab].length ? list : el("p", { class: "empty-state feeds-none", text: view.query
-      ? tx("No item matches your search.") : tab === "feed"
+    view.items[tab].length ? list : el("p", { class: "empty-state feeds-none", text: filtered()
+      ? noMatch() : tab === "feed"
       ? tx("Nothing from your feeds in the last 30 days.") : tx("Nothing dismissed.") }),
     view.hasMore[tab] ? el("button", { type: "button", class: "btn-secondary feeds-more", text: tx("Show more"),
       onclick: (e) => showMore(tab, e.currentTarget) }) : null,
@@ -581,13 +612,15 @@ function itemRow(item, tab) {
   const open = el("button", { type: "button", class: "feed-item-open", text: item.title,
     onclick: (e) => openPreview(item, e.currentTarget) });
   const meta = [item.feed_name, fmtDate(item.date)].filter(Boolean).join(" · ");
+  // Produce in season this month named in the title or summary (0276).
+  const season = item.in_season ? el("span", { class: "feed-item-season", text: tx("In season") }) : null;
   li.appendChild(el("div", { class: "feed-item-main" }, [
     // Title, source and date stay beside the photo (head: its own block,
     // as wide as what's left of the row); the summary wraps around it and
     // under (owner, 2026-12-04).
     el("div", { class: "feed-item-head" }, [
       el("h2", { class: "feed-item-title" }, [el("span", { class: "feed-item-marker" }), open]),
-      meta ? el("p", { class: "feed-item-meta", text: meta }) : null,
+      meta || season ? el("p", { class: "feed-item-meta" }, [meta ? document.createTextNode(meta) : null, season]) : null,
     ]),
     item.summary ? el("p", { class: "feed-item-summary", text: item.summary }) : null,
     el("div", { class: "feed-item-actions" }),
@@ -685,7 +718,7 @@ async function markAllSeen() {
   const shown = view.items.feed;
   if (!shown.length) return;
   // The whole tab, not only the items the search shows (spec 2, part 1).
-  if (view.query && !confirm(tx("Mark every new item in the Feed tab as seen, not only the ones matching your search?"))) return;
+  if (filtered() && !confirm(tx("Mark every new item in the Feed tab as seen, not only the ones shown?"))) return;
   const upTo = view.maxId || Math.max(...shown.map((i) => i.id));
   const r = await call(`${API}/feed-items/mark-seen`, jsonBody("POST", { up_to_id: upTo }));
   if (!r.ok) { announceError(failureText(r)); return; }
@@ -705,8 +738,8 @@ async function markAllSeen() {
 async function dismissAll() {
   const shown = view.items.feed;
   if (!shown.length) return;
-  if (!confirm(view.query
-    ? tx("Dismiss every item in the Feed tab, not only the ones matching your search? Each can be restored from Dismissed.")
+  if (!confirm(filtered()
+    ? tx("Dismiss every item in the Feed tab, not only the ones shown? Each can be restored from Dismissed.")
     : tx("Dismiss every item in the Feed tab? Each can be restored from Dismissed."))) return;
   const upTo = view.maxId || Math.max(...shown.map((i) => i.id));
   const r = await call(`${API}/feed-items/dismiss-all`, jsonBody("POST", { up_to_id: upTo }));

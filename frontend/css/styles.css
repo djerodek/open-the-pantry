@@ -2584,3 +2584,19 @@ button.feed-item-state {
 .feed-setting-rules summary { cursor: pointer; color: var(--color-ink-muted); font-size: 0.9rem; padding: 0.2rem 0; }
 .feed-setting-rules[open] summary { margin-bottom: 0.4rem; }
 .feed-item-rule { font-size: 0.85rem; color: var(--color-ink-muted); }
+
+/* In season (0276): the toggle beside the search box, the badge after the
+   source and date. */
+.feeds-filters { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.6rem; }
+.feeds-filters .feeds-search { flex: 1; min-width: 0; margin: 0; }
+.feeds-season { white-space: nowrap; }
+.feeds-season[aria-pressed="true"] { background: var(--color-accent); color: var(--color-accent-ink); border-color: var(--color-accent); }
+.feed-item-season {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0 0.4rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--color-ink);
+}

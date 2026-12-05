@@ -93,3 +93,33 @@ def test_the_list_keeps_or_leaves_out_recipes_in_season(client):
         assert client.get("/api/recipes", params={"in_season": "true", "month": 13}).status_code == 422
     finally:
         client.post("/api/recipes/batch-delete", headers={"X-Requested-With": "XMLHttpRequest"}, json={"ids": ids})
+
+
+# ---------------------------------------------------------------------------
+# 0276: prose (a feed item's title and summary)
+# ---------------------------------------------------------------------------
+def text_m(text):
+    m = seasons.text_months(text)
+    return "".join(M[i] if m >> i & 1 else "." for i in range(12))
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Strawberry shortcake", ".....JJASO.."),
+    ("Rhubarb and strawberry crumble", "....MJJASO.."),       # both, past "and"
+    ("Tarte aux fraises et à la rhubarbe", "....MJJASO.."),
+    ("Easy tomato soup, ready in 20 minutes", "........S..."),
+    ("Sweet potato fries", "..........ND"),                 # the longer name
+    ("Chou-fleur rôti", "......JAS..."),
+    ("Apple pie with canned peaches", "........SO.."),      # apple counts, the peaches don't
+    ("A creamy soup for any night.", "............"),
+])
+def test_produce_named_in_prose(text, expected):
+    assert text_m(text) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "Frozen strawberry pops", "Strawberry jam on toast", "Confiture de fraises maison",
+    "Fraises surgelées et crème", "Tomato juice punch", "Roasted garlic", "Herb butter", "",
+])
+def test_prose_not_counted(text):
+    assert seasons.text_months(text) == 0

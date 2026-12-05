@@ -203,6 +203,44 @@ def line_months(line: str) -> int:
     return best[2] if best else 0
 
 
+# Prose (0276, feed items' titles and summaries): a preserved form within
+# three words before the produce or two after it ("frozen strawberries",
+# "strawberry jam", "confiture de fraises", "fraises surgelées").
+_WORDS_BEFORE = re.compile(r"(?:\S+\s+){0,3}$")
+_WORDS_AFTER = re.compile(r"^(?:\s+\S+){0,2}")
+
+
+@lru_cache(maxsize=20000)
+def text_months(text: str) -> int:
+    """The months (bit m-1 for month m) in which produce a piece of prose
+    names is in season: a feed item's title and summary, which have no
+    ingredient lines (line_months cuts a line at its first comma or
+    "and"). Each name found counts unless a preserved form is beside it; a
+    longer name wins over one inside it ("sweet potato" over "potato"), and
+    names the table doesn't count (greenhouse produce, herbs…) count for
+    nothing. A fruit named as a flavour ("strawberry cheesecake") counts:
+    accepted, the badge says only "In season"."""
+    if not text:
+        return 0
+    folded = _fold(text)
+    found = []
+    for pattern, length, mask in _INDEX:
+        for m in pattern.finditer(folded):
+            found.append((m.start(1), -(m.end() - m.start(1)), m.end(), mask))
+    found.sort()
+    taken_end = -1
+    months = 0
+    for start, _, end, mask in found:
+        if start < taken_end:
+            continue                    # inside a longer name already counted
+        taken_end = end
+        before = _WORDS_BEFORE.search(folded[:start]).group(0)
+        after = _WORDS_AFTER.search(folded[end:]).group(0)
+        if mask and not _PRESERVED.search(" " + before) and not _PRESERVED.search(after + " "):
+            months |= mask
+    return months
+
+
 def in_season(lines, month: int) -> bool:
     bit = 1 << (month - 1)
     return any(line_months(line) & bit for line in lines)

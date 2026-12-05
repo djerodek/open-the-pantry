@@ -165,6 +165,10 @@ undated item while the feed lists it).
   rules also dismisses matching posts not yet looked at.
 - The search box under the tabs narrows the open tab to the posts whose
   title, summary or feed name have every word typed (`-word` leaves out).
+- With the "In season in Quebec" filter on (Settings), posts whose title
+  or summary names produce in season this month get an **In season** mark,
+  and **In season only** shows just those. From the title and summary
+  only: a fruit named as a flavour counts.
 - Thumbnails load straight from each blog, which then sees your device's
   address; with the recipe list set to Titles, none are loaded.
 

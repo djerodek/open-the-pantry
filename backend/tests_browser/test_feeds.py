@@ -710,7 +710,7 @@ def test_search_box(server, page, feeds):
     # Dismiss all's confirm says it isn't only the matches.
     pg.evaluate("window.__confirm = window.confirm; window.confirm = (m) => { window.__asked = m; return false; }")
     pg.click("#feeds-dismiss-all")
-    assert "not only the ones matching your search" in pg.evaluate("window.__asked")
+    assert "not only the ones shown" in pg.evaluate("window.__asked")
     pg.evaluate("window.confirm = window.__confirm")
     assert pg.locator("#feeds-panel-feed .feed-item").count() == 1
     # Escape empties the box and shows everything.
@@ -777,3 +777,37 @@ def test_keyword_rules(server, page, feeds):
         con.execute("DELETE FROM feed_settings")
         con.commit()
         con.close()
+
+
+def test_in_season_badge_and_toggle(server, page, feeds):
+    """In season (0276): only while Settings' season filter is on, a badge
+    on posts naming produce in season this month, and In season only."""
+    f = feeds.add()
+    feeds.item(f, "Strawberry tart", 1)
+    feeds.item(f, "Plain rice", 2)
+    p = page()
+    pg = p.page
+    # The device's month is what counts: July, strawberries' (the server's
+    # own clock is left as it is).
+    pg.clock.set_fixed_time(datetime(2026, 7, 15, 12, 0))
+    produce = "Strawberry"
+    _open(pg, server["url"])
+    assert pg.locator(".feed-item-season").count() == 0 and pg.locator("#feeds-season").count() == 0
+    pg.evaluate("localStorage.setItem('recipe-app-season-filter', 'true')")
+    pg.reload()
+    _open(pg, server["url"])
+    wait_until(pg, "document.querySelectorAll('.feed-item-season').length === 1")
+    assert pg.inner_text(".feed-item-season") == "In season"
+    assert f"{produce} tart" in pg.inner_text(".feed-item:has(.feed-item-season)")
+    pg.click("#feeds-season")
+    wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 1")
+    assert pg.get_attribute("#feeds-season", "aria-pressed") == "true"
+    assert pg.inner_text("#feeds-panel-feed .feeds-matches") == "1 item matches"
+    pg.fill("#feeds-search-input", "rice")
+    wait_until(pg, "!!document.querySelector('#feeds-panel-feed .feeds-none')")
+    assert pg.inner_text("#feeds-panel-feed .feeds-none") == "No item matches your search."
+    pg.click(".feeds-search-clear")
+    pg.click("#feeds-season")
+    wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 2")
+    pg.evaluate("localStorage.removeItem('recipe-app-season-filter')")
+    p.check_clean()

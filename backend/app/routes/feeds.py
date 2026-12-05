@@ -5,12 +5,13 @@ Fetching, parsing and retention are in app/feeds.py."""
 import json
 import re
 import uuid
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, case, func, update
 from sqlalchemy.orm import Session
 
-from .. import duplicates, feeds, models, schemas, search
+from .. import duplicates, feeds, models, schemas, search, seasons
 from ..database import get_db, SessionLocal, TMP_DIR
 from ..ingestion.email_processing import _build_result
 from ..ingestion.url_ingest import SiteRefusedError, UrlValidationError, ingest_url, log_url, require_complete
@@ -215,21 +216,38 @@ def _matcher(q: str):
     return matches
 
 
+def _in_season(item: models.FeedItem, month: int) -> bool:
+    """Produce in season this month (Quebec, seasons.py) named in the
+    title or summary: items have no ingredient lines until previewed, so
+    prose is all there is (seasons.text_months)."""
+    return bool((seasons.text_months(item.title) | seasons.text_months(item.summary)) & (1 << (month - 1)))
+
+
 @router.get("/api/feed-items")
 def list_items(tab: str = Query("feed", pattern="^(feed|dismissed)$"), offset: int = Query(0, ge=0, le=1_000_000),
-               q: str | None = Query(default=None, max_length=500), db: Session = Depends(get_db)):
+               q: str | None = Query(default=None, max_length=500),
+               month: int | None = Query(default=None, ge=1, le=12), in_season: bool = False,
+               db: Session = Depends(get_db)):
     """One tab, newest first by the item's date, feeds.PAGE_SIZE at a time
     ("Show more"). Feed: new, seen and added items; Dismissed: the rest.
-    With q, only the items matching it (total and has_more count those)."""
+    With q, only the items matching it; with in_season, only those whose
+    title or summary names produce in season in `month` (total and
+    has_more count those). With month, each item says whether it does
+    (the In season badge, 0276; sent only while the device's season
+    setting is on)."""
     states = FEED_TAB if tab == "feed" else ("dismissed",)
     base = db.query(models.FeedItem, models.Feed.name).join(models.Feed, models.Feed.id == models.FeedItem.feed_id) \
         .filter(models.FeedItem.state.in_(states))
     ordered = base.order_by(models.FeedItem.effective_at.desc(), models.FeedItem.id.desc())
-    if q and q.strip():
+    searched = bool(q and q.strip())
+    if in_season and month is None:
+        month = datetime.now().month
+    if searched or in_season:
         # In Python over the tab's rows: at most 50 feeds of 50 items, with
         # summaries of 500 characters or fewer.
-        matches = _matcher(q)
-        found = [(i, name) for i, name in ordered.all() if matches(i, name)]
+        matches = _matcher(q) if searched else (lambda i, name: True)
+        found = [(i, name) for i, name in ordered.all()
+                 if matches(i, name) and (not in_season or _in_season(i, month))]
         total, rows = len(found), found[offset:offset + feeds.PAGE_SIZE]
     else:
         total = base.count()
@@ -240,10 +258,14 @@ def list_items(tab: str = Query("feed", pattern="^(feed|dismissed)$"), offset: i
     # The newest item stored now, for Mark all seen: what a later refresh
     # adds has a higher id (never reused), and stays new.
     max_id = db.query(func.max(models.FeedItem.id)).scalar() or 0
-    return {"items": [_item_out(i, name, recipes, index) for i, name in rows], "total": total, "offset": offset,
+    out = [_item_out(i, name, recipes, index) for i, name in rows]
+    if month is not None:
+        for o, (i, _) in zip(out, rows):
+            o["in_season"] = _in_season(i, month)
+    return {"items": out, "total": total, "offset": offset,
             "has_more": offset + len(rows) < total, "dismissed": counts.get("dismissed", 0),
             "new": counts.get("new", 0), "feeds": db.query(models.Feed).count(), "max_id": max_id,
-            "searched": bool(q and q.strip())}
+            "searched": searched, "in_season": in_season}
 
 
 @router.post("/api/feed-items/mark-seen")

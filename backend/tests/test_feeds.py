@@ -2006,3 +2006,34 @@ def test_backup_keeps_rules_and_who_dismissed(client, web, no_rules):
         con.close()
     finally:
         os.remove(path)
+
+
+# ---------------------------------------------------------------------------
+# 0276: In season (specs/rss-feeds-2-spec.md, part 3)
+# ---------------------------------------------------------------------------
+def test_in_season_badge_and_filter(client, web):
+    one_feed(web, client, [
+        {"title": "Strawberry shortcake", "link": "https://blog.example/1", "date": recent(1)},
+        {"title": "Lentil soup", "link": "https://blog.example/2", "date": recent(2),
+         "description": "With a fresh tomato salad."},
+        {"title": "Frozen strawberry pops", "link": "https://blog.example/3", "date": recent(3)},
+    ])
+
+    def get(**params):
+        r = client.get("/api/feed-items", params=params)
+        assert r.status_code == 200, r.text
+        return r.json()
+    # July: strawberries, not tomatoes yet (September).
+    july = {i["title"]: i["in_season"] for i in get(month=7)["items"]}
+    assert july == {"Strawberry shortcake": True, "Lentil soup": False, "Frozen strawberry pops": False}
+    september = {i["title"]: i["in_season"] for i in get(month=9)["items"]}
+    assert september["Lentil soup"] is True                     # from the summary
+    # No month: no badge at all (the device's season setting is off).
+    assert "in_season" not in get()["items"][0]
+    only = get(month=7, in_season="true")
+    assert [i["title"] for i in only["items"]] == ["Strawberry shortcake"] and only["total"] == 1
+    assert only["in_season"] is True
+    # With a search, both apply.
+    assert get(month=9, in_season="true", q="soup")["total"] == 1
+    assert get(month=9, in_season="true", q="strawberry")["total"] == 1
+    assert client.get("/api/feed-items", params={"month": 13}).status_code == 422

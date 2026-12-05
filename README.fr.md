@@ -197,6 +197,11 @@ chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
 - La boîte de recherche sous les onglets ne garde, dans l'onglet ouvert,
   que les articles dont le titre, le résumé ou le nom du fil ont tous les
   mots tapés (`-mot` exclut).
+- Avec le filtre « De saison au Québec » activé (Réglages), les articles
+  dont le titre ou le résumé nomme des produits de saison ce mois-ci
+  portent la mention **De saison**, et **De saison seulement** n'affiche
+  qu'eux. D'après le titre et le résumé seulement : un fruit nommé comme
+  saveur compte.
 - Les vignettes viennent directement de chaque blogue, qui voit alors
   l'adresse de votre appareil; avec la liste des recettes en titres,
   aucune n'est chargée.

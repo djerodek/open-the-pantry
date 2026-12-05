@@ -237,6 +237,8 @@
     "\"In season in Quebec\" filter": "Filtre « De saison au Québec »",
     "Recipes with Quebec produce in high season this month, from Mangez Québec's calendar. Not for other regions.":
       "Recettes avec des fruits et légumes du Québec en haute saison ce mois-ci, selon le calendrier de Mangez Québec. Pas pour les autres régions.",
+    "On the Feeds page too, from each post's title and summary only: a fruit named as a flavour counts.":
+      "Aussi dans la page Fils, d'après le titre et le résumé de chaque article seulement : un fruit nommé comme saveur compte.",
     "search": "recherche",
     "{1} active": "{1} actif(s)",
     "No filters active": "Aucun filtre actif",
@@ -1172,8 +1174,12 @@
     "{n} item matches": "{n} élément correspond",
     "{n} items match": "{n} éléments correspondent",
     "No item matches your search.": "Aucun élément ne correspond à votre recherche.",
-    "Mark every new item in the Feed tab as seen, not only the ones matching your search?": "Marquer comme vus tous les nouveaux éléments de l'onglet Fil, pas seulement ceux qui correspondent à votre recherche?",
-    "Dismiss every item in the Feed tab, not only the ones matching your search? Each can be restored from Dismissed.": "Écarter tous les éléments de l'onglet Fil, pas seulement ceux qui correspondent à votre recherche? Chacun peut être restauré depuis Écartés.",
+    "Mark every new item in the Feed tab as seen, not only the ones shown?": "Marquer comme vus tous les nouveaux éléments de l'onglet Fil, pas seulement ceux affichés?",
+    "Dismiss every item in the Feed tab, not only the ones shown? Each can be restored from Dismissed.": "Écarter tous les éléments de l'onglet Fil, pas seulement ceux affichés? Chacun peut être restauré depuis Écartés.",
+    "In season": "De saison",
+    "In season only": "De saison seulement",
+    "Nothing in season here.": "Rien de saison ici.",
+    "Posts whose title or summary names produce in season in Quebec this month": "Les articles dont le titre ou le résumé nomme des produits de saison au Québec ce mois-ci",
     "Refreshing is taking a while: new items will show on your next visit.": "L'actualisation prend du temps : les nouveaux éléments s'afficheront à votre prochaine visite.",
     "Same title in Recently deleted": "Même titre dans Récemment supprimées",
     "A recipe with this title is already in your library.": "Une recette de ce titre est déjà dans votre bibliothèque.",
