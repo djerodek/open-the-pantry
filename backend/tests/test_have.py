@@ -62,6 +62,23 @@ def uses(item, line):
     ("bay leaf", "2 bay leaves"),                      # f/fe → ves
     ("chicken", "1 lb bone-in, skin-on chicken thighs"),
     ("cream", "1 cup milk (or heavy cream)"),
+    # Review-0289 #1: only what a broth is made of takes its product word.
+    ("water", "2 tbsp water or unsalted chicken broth"),
+    ("milk", "1 cup milk or chicken broth"),
+    ("rice", "12 oz cooked rice or udon noodles"),
+    ("sriracha", "1 tbsp Sriracha or chili sauce"),
+    ("tamari", "60 ml tamari or all-purpose soy sauce"),
+    ("lemon", "2 tbsp lemon juice or white wine vinegar"),
+    ("beer", "1 cup beer or beef broth"),
+    ("chicken stock", "3 cups no-salt-added or low-sodium chicken or vegetable stock or broth"),
+    ("vegetable broth", "2 cups low-sodium vegetable or chicken broth"),
+    # Review-0289 #4: a cube is a product only as a bouillon or stock cube.
+    ("sugar", "1 sugar cube"),
+    ("ice", "2 cups ice cubes"),
+    ("bouillon", "1 chicken bouillon cube"),
+    # Review-0289 #3: a French product word first, "de" or not.
+    ("sauce tomate", "1 tasse de sauce tomate"),
+    ("vinaigre", "2 c. à soupe de vinaigre balsamique"),
 ])
 def test_an_ingredient_used(item, line):
     assert uses(item, line)
@@ -102,6 +119,13 @@ def test_an_ingredient_used(item, line):
     ("pepper", "1 tsp white pepper powder"),
     ("diced", "1 yellow onion (peeled and diced)"),     # a note in brackets isn't a name
     ("optional", "1 tsp sugar (optional)"),
+    # Review-0289 #3 and #4.
+    ("tomate", "1 tasse de sauce tomate"),
+    ("soya", "2 c. à soupe de sauce soya"),
+    ("balsamique", "2 c. à soupe de vinaigre balsamique"),
+    ("poulet", "bouillon poulet"),
+    ("chicken", "1 chicken bouillon cube"),
+    ("chicken", "2 chicken cubes"),
 ])
 def test_an_ingredient_not_used(item, line):
     assert not uses(item, line)
@@ -249,6 +273,12 @@ def test_suggestions(client):
         assert get("zorb") == ["zorbleberries"]
         client.delete(f"/api/recipes/{rid}", headers=H)
         assert get("zorb") == []
+        # Not notes (review-0289 N2): describing words alone, sentences,
+        # lists cut at a comma.
+        ids.append(_recipe(client, f"E {sfx}", ["1 cup zibbo cream or zibbo milk will work",
+                                                 "2 zibbo cloves minced or pressed"]))
+        assert set(get("zibbo")) == {"zibbo cloves minced", "zibbo cream"}
+        assert "pressed" not in get("pressed")
     finally:
         client.post("/api/recipes/batch-delete", headers=H, json={"ids": ids})
         for rid in ids:

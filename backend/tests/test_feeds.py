@@ -1917,6 +1917,13 @@ def test_rule_matching():
     assert m(["sélection"], "Notre selection de soupes") == "sélection"  # accents
     assert m(["giveaway", "sponsored"], "Lemon tart (sponsored)") == "sponsored"
     assert m([], "Anything") is None
+    # Review-0289 #2: a word that isn't a plural keeps its "s".
+    assert m(["news"], "New recipes for fall") is None
+    assert m(["news"], "Kitchen news") == "news"
+    assert m(["series"], "A new serie") is None
+    assert m(["hummus"], "Best hummu") is None
+    assert m(["giveaways"], "Big giveaway") == "giveaways"              # a plural still both ways
+    assert m(["sales"], "Big sale on knives") == "sales"
 
 
 def test_clean_rules():
@@ -1927,6 +1934,7 @@ def test_clean_rules():
     with pytest.raises(feeds.FeedError, match="At most 50"):
         feeds.clean_rules([f"word{n}" for n in range(51)])
     assert len(feeds.clean_rules([f"word{n}" for n in range(50)] + ["word1"])) == 50
+    assert feeds.clean_rules(["news", "new", "giveaways", "giveaway"]) == ["news", "new", "giveaways"]
 
 
 def test_a_matching_item_is_stored_dismissed(client, web, no_rules):

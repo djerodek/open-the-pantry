@@ -162,10 +162,10 @@ posts from the last 30 days.
   ingredient) plus your own, suggested from keywords in English and French.
   A tag typed on a recipe goes when no recipe has it any more. Fish and
   Seafood are separate, and Vegetarian is never kept beside a meat, fish
-  or seafood tag (the meat stays). Once at start-up, Fish recipes that
-  only name seafood move to Seafood, a Seafood tag of your own is merged
-  into it, and Vegetarian leaves recipes with a meat tag; the log says how
-  many.
+  or seafood tag (the meat stays). At start-up, a Seafood tag of your own
+  is merged into the built-in one and Vegetarian leaves recipes with a
+  meat tag; the first time, Fish recipes that only name seafood move to
+  Seafood. The log says how many.
 - **Learning** (Settings → Learning) trains two small models on your
   corrected recipes, for reading imports and for tags; Settings shows how
   each scores against the rules.

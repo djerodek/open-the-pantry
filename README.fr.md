@@ -196,11 +196,11 @@ jours.
   mots-clés en anglais et en français. Une étiquette tapée sur une recette
   disparaît quand plus aucune recette ne l'a. Poisson et Fruits de mer sont
   distincts, et Végétarien n'est jamais gardé à côté d'une étiquette de
-  viande, de poisson ou de fruits de mer (la viande reste). Une fois au
-  démarrage, les recettes Poisson qui ne nomment que des fruits de mer
-  passent à Fruits de mer, une étiquette Fruits de mer à vous y est
-  fusionnée, et Végétarien quitte les recettes qui ont une étiquette de
-  viande; le journal dit combien.
+  viande, de poisson ou de fruits de mer (la viande reste). Au démarrage,
+  une étiquette Fruits de mer à vous est fusionnée dans l'intégrée et
+  Végétarien quitte les recettes qui ont une étiquette de viande; la
+  première fois, les recettes Poisson qui ne nomment que des fruits de mer
+  passent à Fruits de mer. Le journal dit combien.
 - **L'apprentissage** (Paramètres → Apprentissage) entraîne deux petits
   modèles sur vos recettes corrigées, pour lire les importations et pour
   les étiquettes; les Paramètres montrent le score de chacun face aux

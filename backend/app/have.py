@@ -116,7 +116,7 @@ def forms(text: str) -> tuple[frozenset, ...]:
 # The head is the last word, or in French the first when "de", "à"… follows
 # ("bouillon de poulet", "poudre d'ail", "pâte de tomate").
 _PRODUCTS = ("broth", "stock", "bouillon", "consommé", "vinegar", "wine", "powder", "paste", "sauce", "soup",
-             "noodle", "salt", "seasoning", "cube",
+             "noodle", "salt", "seasoning",
              "fond", "vinaigre", "vin", "poudre", "pâte", "soupe", "nouille", "sel", "assaisonnement")
 # Folded, as lines are read (review-0280 #10: "pâte" and "consommé" kept
 # their accents and never matched), singular and plural, but not "pâtes",
@@ -125,14 +125,45 @@ PRODUCT_WORDS = frozenset(
     f for w in _PRODUCTS for f in word_forms(search.normalize(w)) | {search.normalize(w) + "s", search.normalize(w) + "x"}
 ) - {"pates"}
 _FRENCH_LINK = frozenset({"de", "d", "du", "des", "a", "au", "aux", "en"})
+# French product words, which come first however the name goes on: "sauce
+# tomate", "vinaigre balsamique", "bouillon poulet" (review-0289 #3). Not
+# English ones: "salt pork" is pork.
+_FRENCH_FIRST = frozenset(
+    f for w in ("bouillon", "consommé", "fond", "vinaigre", "vin", "poudre", "pâte", "sauce", "soupe", "nouille",
+                "sel", "assaisonnement")
+    for f in word_forms(search.normalize(w)) | {search.normalize(w) + "s", search.normalize(w) + "x"}
+) - {"pates"}
+# What a broth, stock or cube is made of: the words an alternative before a
+# product word can take it from ("chicken or vegetable stock": chicken
+# stock), and the words before "cube" that make it one ("chicken cube").
+# Not water, milk, rice, Sriracha… ("water or chicken broth" is water;
+# review-0289 #1). The modifiers carry it on: "no-salt-added or low-sodium
+# chicken stock".
+_KINDS = frozenset(word_key(w) for w in (
+    "chicken", "beef", "vegetable", "veggie", "veal", "fish", "seafood", "shellfish", "mushroom", "bone", "pork",
+    "turkey", "lamb", "shrimp", "duck", "ham", "dashi",
+    "low", "sodium", "reduced", "added", "free", "unsalted", "homemade",
+    "poulet", "boeuf", "légume", "legume", "veau", "poisson", "champignon", "porc", "dinde", "canard",
+))
+_CUBES = frozenset({"cube", "cubes"})
 
 
 def _head(words: tuple[str, ...]) -> str | None:
     """The name's head word (folded), when it's a product word."""
     if not words:
         return None
-    if len(words) > 2 and words[0] in PRODUCT_WORDS and words[1] in _FRENCH_LINK:
+    if len(words) > 1 and (words[0] in _FRENCH_FIRST
+                           or (len(words) > 2 and words[0] in PRODUCT_WORDS and words[1] in _FRENCH_LINK)):
         return words[0]
+    # A cube is a product only as a bouillon or stock cube (its head is the
+    # bouillon) or after what it's made of ("chicken cube"); a sugar cube is
+    # sugar, ice cubes are ice (review-0289 #4).
+    if words[-1] in _CUBES:
+        if len(words) > 1 and words[-2] in PRODUCT_WORDS:
+            return words[-2]
+        if len(words) > 1 and word_key(words[-2]) in _KINDS:
+            return words[-1]
+        return None
     return words[-1] if words[-1] in PRODUCT_WORDS else None
 
 
@@ -200,13 +231,15 @@ def read_line(raw: str) -> Line | None:
         alts = [p.strip(" .-–") for p in _ALTERNATIVES.split(chunk)]
         alts = [p for p in alts if _words(p)]
         # "chicken or vegetable stock": the product word after the last "or"
-        # completes the alternatives before it, which name none: chicken
-        # stock (review-0280 #1).
+        # completes the alternatives before it that name what it's made of:
+        # chicken stock (review-0280 #1); "water or chicken broth" stays
+        # water (review-0289 #1).
         heads = [_head(_words(p)) for p in alts]
         for i, head in enumerate(heads):
             if head:
                 for j in range(i):
-                    if not heads[j]:
+                    last = _words(alts[j])[-1:]
+                    if not heads[j] and last and word_key(last[0]) in _KINDS:
                         alts[j] = f"{alts[j]} {head}"
                         heads[j] = head
         parts.extend(alts)
@@ -325,6 +358,12 @@ _names_lock = threading.Lock()
 _names: dict = {"at": 0.0, "list": []}
 
 
+_NOT_NAMES = frozenset(word_key(w) for w in ("more", "less", "pressed", "plus", "divided", "packed", "needed",
+                                              "about", "extra", "optional"))
+_NOTE_WORDS = frozenset(word_key(w) for w in ("will", "if", "equivalent", "liking", "taste", "work", "works",
+                                              "use", "your", "you"))
+
+
 def _name_list(db: Session) -> list[str]:
     """Each ingredient name in the library (alternatives apart), grouped by
     its stems, in its most common written form, most used first (by how
@@ -348,6 +387,12 @@ def _name_list(db: Session) -> list[str]:
             # bacon", "11b. boneless") or OCR lines run together (review-0278
             # #9: 49 of 522 names).
             if not key or len(label) < 2 or re.search(r"\d", label) or len(key) > 5:
+                continue
+            # Nor a note: only describing words ("minced", "more"), a
+            # sentence ("regular milk will work"), or a list cut at a
+            # comma ("peanut, canola,"; review-0289 N2).
+            if all(w in _DESCRIBING or w in _NOT_NAMES for w in key) or any(w in _NOTE_WORDS for w in key) \
+                    or "," in label:
                 continue
             recipes_with.setdefault(key, set()).add(rid)
             forms.setdefault(key, Counter())[label] += 1

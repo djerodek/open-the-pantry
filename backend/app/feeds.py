@@ -489,6 +489,28 @@ def _rule_words(text: str) -> list[str]:
     return re.findall(r"\w+", search.normalize(text))
 
 
+# Words ending in "s" that aren't plurals, kept whole by the rules: a rule
+# "news" mustn't dismiss "New recipes for fall" (review-0289 #2). Words in
+# -ss, -us and -is aren't plurals either ("hummus", "basis").
+_NOT_PLURALS = frozenset({"news", "series", "species", "means", "always", "sometimes", "perhaps", "whereas",
+                          "lens", "chaos", "canvas", "atlas", "alias", "bias", "gas", "yes", "plus", "fois",
+                          "pas", "dans", "sans", "tres", "apres", "pres", "jus", "repas", "frais", "anglais",
+                          "francais", "mais"})
+
+
+def _rule_singulars(word: str) -> frozenset:
+    """A rule word's singular forms: itself, and for a plural its singular."""
+    from .have import word_forms
+    if word in _NOT_PLURALS or word.endswith(("ss", "us", "is")):
+        return frozenset({word})
+    return word_forms(word)
+
+
+def _rule_key(word: str) -> str:
+    from .have import word_key
+    return word if word in _NOT_PLURALS or word.endswith(("ss", "us", "is")) else word_key(word)
+
+
 def clean_rules(values: list) -> list[str]:
     """The rules as saved: whitespace collapsed, empty ones and repeats
     (case and accents aside) dropped, in the order given. FeedError past
@@ -500,9 +522,9 @@ def clean_rules(values: list) -> list[str]:
             continue
         if len(rule) > RULE_CHARS:
             raise FeedError(RULE_TOO_LONG)
-        # "meal plan" and "meal plans" are one rule (DeepSeek review of 0280).
-        from .have import word_key
-        key = tuple(word_key(w) for w in _rule_words(rule))
+        # "meal plan" and "meal plans" are one rule (DeepSeek review of 0280);
+        # "news" and "new" two (review-0289 #2).
+        key = tuple(_rule_key(w) for w in _rule_words(rule))
         if key in seen:
             continue
         seen.add(key)
@@ -528,15 +550,15 @@ def global_rules(db) -> list[str]:
 def rule_match(rules: list[str], title: str) -> str | None:
     """The first rule the title has, as whole words; the last word in
     either number (s, es, x, ies): "roundup" finds "roundups", and
-    "giveaways" finds "giveaway" (DeepSeek review of 0280)."""
-    from .have import word_forms
+    "giveaways" finds "giveaway" (DeepSeek review of 0280); "news" doesn't
+    find "new" (review-0289 #2)."""
     words = _rule_words(title)
     for rule in rules:
         want = _rule_words(rule)
         if not want:
             continue
         *head, last = want
-        singular = word_forms(last)
+        singular = _rule_singulars(last)
         ends = singular | {f + end for f in singular for end in ("s", "es", "x")} \
             | {f[:-1] + "ies" for f in singular if f.endswith("y")}
         for i in range(len(words) - len(want) + 1):
