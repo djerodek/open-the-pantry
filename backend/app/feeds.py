@@ -490,8 +490,9 @@ def _rule_words(text: str) -> list[str]:
 
 
 # Words ending in "s" that aren't plurals, kept whole by the rules: a rule
-# "news" mustn't dismiss "New recipes for fall" (review-0289 #2). Words in
-# -ss, -us and -is aren't plurals either ("hummus", "basis").
+# "news" mustn't dismiss "New recipes for fall" (review-0289 #2), nor "new"
+# "Kitchen news". A list, not endings: "menus" and "kiwis" are plurals
+# (Perplexity review of 0290). word_forms leaves -ss words alone.
 _NOT_PLURALS = frozenset({"news", "series", "species", "means", "always", "sometimes", "perhaps", "whereas",
                           "lens", "chaos", "canvas", "atlas", "alias", "bias", "gas", "yes", "plus", "fois",
                           "pas", "dans", "sans", "tres", "apres", "pres", "jus", "repas", "frais", "anglais",
@@ -501,14 +502,14 @@ _NOT_PLURALS = frozenset({"news", "series", "species", "means", "always", "somet
 def _rule_singulars(word: str) -> frozenset:
     """A rule word's singular forms: itself, and for a plural its singular."""
     from .have import word_forms
-    if word in _NOT_PLURALS or word.endswith(("ss", "us", "is")):
+    if word in _NOT_PLURALS:
         return frozenset({word})
     return word_forms(word)
 
 
 def _rule_key(word: str) -> str:
     from .have import word_key
-    return word if word in _NOT_PLURALS or word.endswith(("ss", "us", "is")) else word_key(word)
+    return word if word in _NOT_PLURALS else word_key(word)
 
 
 def clean_rules(values: list) -> list[str]:
@@ -559,7 +560,7 @@ def rule_match(rules: list[str], title: str) -> str | None:
             continue
         *head, last = want
         singular = _rule_singulars(last)
-        ends = singular | {f + end for f in singular for end in ("s", "es", "x")} \
+        ends = singular | {f + end for f in singular for end in ("s", "es", "x") if f + end not in _NOT_PLURALS} \
             | {f[:-1] + "ies" for f in singular if f.endswith("y")}
         for i in range(len(words) - len(want) + 1):
             if words[i:i + len(head)] == head and words[i + len(head)] in ends:

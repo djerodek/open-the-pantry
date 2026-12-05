@@ -171,9 +171,9 @@ posts from the last 30 days.
   each scores against the rules.
 - **What can I make with…** (☰ menu): a few ingredients you want to use;
   recipes using the most of them come first. Staples (salt, oil, flour…;
-  Settings → Recipes → Staples) count as on hand unless switched off. "Chicken"
-  doesn't find chicken broth; no synonyms or translation ("scallion" isn't
-  "green onion", "poulet" isn't "chicken").
+  Settings → Recipes → Staples) count as on hand unless switched off.
+  "Chicken" doesn't find chicken broth; no synonyms or translation
+  ("scallion" isn't "green onion", "poulet" isn't "chicken").
 - **Search** covers every field, forgives typos, takes `-word` to leave a
   word out, and puts the best match first (ⓘ beside it). Filters and
   grouping are in the ☰ menu; a filter tapped twice leaves its recipes
@@ -202,7 +202,8 @@ choices: a chip tapped twice leaves its recipes out ("dinner, no fish"),
 In season keeps this month's Quebec produce, and **Not this one** hides a
 recipe on that device. Turn it on in Settings → What to eat?. **It has no
 login**: anyone who can reach the port can read every recipe it can pick,
-notes included, and download it from Share (all but Email PDF). If 8091 is taken, publish another port (e.g. `"9000:8091"`) and set
+notes included, and download it from Share (all but Email PDF). If 8091 is
+taken, publish another port (e.g. `"9000:8091"`) and set
 `RECIPE_APP_PICKER_PUBLIC_PORT: "9000"`; behind a proxy, set
 `RECIPE_APP_PICKER_PUBLIC_URL` and `RECIPE_APP_PUBLIC_URL`.
 

@@ -1921,9 +1921,14 @@ def test_rule_matching():
     assert m(["news"], "New recipes for fall") is None
     assert m(["news"], "Kitchen news") == "news"
     assert m(["series"], "A new serie") is None
-    assert m(["hummus"], "Best hummu") is None
     assert m(["giveaways"], "Big giveaway") == "giveaways"              # a plural still both ways
     assert m(["sales"], "Big sale on knives") == "sales"
+    # Perplexity review of 0290: plurals in -us and -is are plurals; "new"
+    # doesn't find "news".
+    assert m(["menus"], "Fall menu") == "menus"
+    assert m(["kiwis"], "Kiwi tart") == "kiwis"
+    assert m(["new"], "Kitchen news") is None
+    assert m(["new"], "Two new soups") == "new"
 
 
 def test_clean_rules():

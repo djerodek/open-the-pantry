@@ -192,3 +192,18 @@ def test_a_file_of_comments_is_checked_quickly():
     assert not _looks_like_markup("<!--" * 250_000)
     assert _looks_like_markup("<!-- a -->" * 100 + "\n<html>")
     assert time.monotonic() - t < 1.0
+
+
+def test_a_word_file_with_a_dtd_is_refused(tmp_path):
+    """Perplexity review of 0290: the Word body is read with defusedxml, as
+    feeds are, so a DTD or an entity is refused, not expanded."""
+    from app.ingestion.document_read import DocumentError, extract_document_text
+    xml = (f'<?xml version="1.0"?><!DOCTYPE w [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;">]>'
+           f'<w:document xmlns:w="{W_NS}"><w:body>{_p("&b;")}</w:body></w:document>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", xml)
+    path = tmp_path / "dtd.docx"
+    path.write_bytes(buf.getvalue())
+    with pytest.raises(DocumentError, match="can't be read"):
+        extract_document_text(str(path), "docx")

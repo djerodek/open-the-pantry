@@ -79,6 +79,9 @@ def uses(item, line):
     # Review-0289 #3: a French product word first, "de" or not.
     ("sauce tomate", "1 tasse de sauce tomate"),
     ("vinaigre", "2 c. à soupe de vinaigre balsamique"),
+    # Perplexity review of 0290: œ written out.
+    ("boeuf", "500 g de bœuf haché"),
+    ("bœuf broth", "1 cup bœuf or vegetable broth"),
 ])
 def test_an_ingredient_used(item, line):
     assert uses(item, line)

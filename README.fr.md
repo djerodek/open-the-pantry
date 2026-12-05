@@ -135,10 +135,11 @@ courriel et HTTPS.
   bas.
 
 Une recette seule ouvre un écran de vérification à côté du texte lu; les
-lots, courriels, fils et importations sont enregistrés *À vérifier*. Les recettes
-incomplètes (sans étapes, ou sans ingrédients) sont refusées avec une autre
-façon de faire, et un lien ou un titre déjà dans votre bibliothèque est
-signalé. Les recettes en français sont lues comme celles en anglais.
+lots, courriels, fils et importations sont enregistrés *À vérifier*. Les
+recettes incomplètes (sans étapes, ou sans ingrédients) sont refusées avec
+une autre façon de faire, et un lien ou un titre déjà dans votre
+bibliothèque est signalé. Les recettes en français sont lues comme celles en
+anglais.
 
 ### Réception par courriel (facultatif)
 
@@ -159,8 +160,8 @@ n'ont pas pu être envoyés attendent la prochaine.
   désabonnement, et ceux vers le domaine de l'adresse de l'expéditeur, ne
   sont jamais suivis.
 - Le courriel sans le mot-clé n'est jamais lu; « Accepter les courriels
-  seulement de » limite les expéditeurs (une ligne From peut être falsifiée :
-  cela filtre, cela ne prouve rien).
+  seulement de » limite les expéditeurs (une ligne From peut être
+  falsifiée : cela filtre, cela ne prouve rien).
 - **Utilisez une adresse réservée** avec un mot de passe d'application.
   L'application le garde chiffré; **Configurer le chiffrement** dans les
   Paramètres crée la clé.
@@ -205,12 +206,12 @@ jours.
   modèles sur vos recettes corrigées, pour lire les importations et pour
   les étiquettes; les Paramètres montrent le score de chacun face aux
   règles.
-- **Ce que je peux faire avec…** (menu ☰) : quelques ingrédients à
-  utiliser; les recettes qui en utilisent le plus viennent d'abord. Les
-  produits de base (sel, huile, farine…; Paramètres → Recettes → Produits de base) comptent
-  comme disponibles, sauf si c'est désactivé. « Poulet » ne trouve pas le
-  bouillon de poulet; ni synonymes ni traduction (« échalote » n'est pas
-  « oignon vert », « chicken » n'est pas « poulet »).
+- **Ce que je peux faire avec…** (menu ☰) : quelques ingrédients à utiliser;
+  les recettes qui en utilisent le plus viennent d'abord. Les produits de
+  base (sel, huile, farine…; Paramètres → Recettes → Produits de base)
+  comptent comme disponibles, sauf si c'est désactivé. « Poulet » ne trouve
+  pas le bouillon de poulet; ni synonymes ni traduction (« échalote » n'est
+  pas « oignon vert », « chicken » n'est pas « poulet »).
 - **La recherche** couvre tous les champs, pardonne les fautes de frappe,
   accepte `-mot` pour exclure un mot, et met la meilleure correspondance en
   premier (ⓘ à côté). Les filtres et le regroupement sont dans le menu ☰;

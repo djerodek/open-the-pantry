@@ -102,8 +102,9 @@ Son fonctionnement :
     compression que la vérification ne connaît pas, est refusé.
   - **Fichiers Word, texte et Markdown** : la nature d'un fichier vient de
     son contenu, pas de son nom. D'un fichier Word, seul le texte du
-    document est lu (au plus 20 Mo, parmi au plus 2 000 parties), et son
-    XML ne va jamais rien chercher ailleurs. Un fichier texte fait au plus
+    document est lu (au plus 20 Mo, parmi au plus 2 000 parties), avec
+    defusedxml (DTD et entités refusées), et son XML ne va jamais rien
+    chercher ailleurs. Un fichier texte fait au plus
     1 Mo, et une page Web ou un SVG est refusé. Aucun de ces fichiers n'est
     gardé, seulement le texte de la recette.
   - **Minuterie d'OCR** : l'OCR d'une importation s'arrête 10 minutes après

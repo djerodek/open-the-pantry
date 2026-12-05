@@ -99,7 +99,10 @@ def stems(text: str) -> tuple[str, ...]:
 
 
 def _words(text: str) -> tuple[str, ...]:
-    return tuple(re.findall(r"\w+", search.normalize(text or "")))
+    # œ and æ written out, so "bœuf" and "boeuf" are one word (Perplexity
+    # review of 0290); the library's search is left as it is.
+    folded = search.normalize(text or "").replace("œ", "oe").replace("æ", "ae")
+    return tuple(re.findall(r"\w+", folded))
 
 
 def forms(text: str) -> tuple[frozenset, ...]:

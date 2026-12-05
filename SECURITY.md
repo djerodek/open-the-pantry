@@ -86,8 +86,8 @@ How it works:
     measured, or uses a compression the check doesn't know, is refused.
   - **Word, text and Markdown files**: what a file is comes from its bytes,
     not its name. From a Word file only the document's text is read (at
-    most 20 MB of it, from at most 2,000 parts), and its XML never fetches
-    anything. A text file is at most 1 MB, and a web page or SVG is
+    most 20 MB of it, from at most 2,000 parts), with defusedxml (DTDs
+    and entities refused), and its XML never fetches anything. A text file is at most 1 MB, and a web page or SVG is
     refused. None of these files is kept, only the recipe's text.
   - **OCR clock**: an import's OCR stops 10 minutes after it starts, the
     page or photo under way included. It starts at a PDF's first scanned

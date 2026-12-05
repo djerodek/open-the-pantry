@@ -18,6 +18,8 @@ import re
 import zipfile
 import xml.etree.ElementTree as ET
 
+import defusedxml.ElementTree
+
 from ..logging_setup import get_logger
 
 log = get_logger("document")
@@ -118,10 +120,13 @@ def _docx_text(path: str) -> str:
                 xml = f.read(MAX_DOCX_XML_BYTES + 1)    # the size above can lie
             if len(xml) > MAX_DOCX_XML_BYTES:
                 raise DocumentError("This Word file's text is too large to read.")
-        root = ET.fromstring(xml)
+        # defusedxml, as for feeds: no DTD or entities (Perplexity review).
+        root = defusedxml.ElementTree.fromstring(xml, forbid_dtd=True, forbid_entities=True,
+                                                 forbid_external=True)
     except DocumentError:
         raise
-    except (zipfile.BadZipFile, KeyError, ET.ParseError, OSError, RuntimeError) as e:
+    except (zipfile.BadZipFile, KeyError, ET.ParseError, OSError, RuntimeError,
+            defusedxml.DefusedXmlException) as e:
         log.info("_docx_text: unreadable Word file", exc_info=True)
         raise DocumentError("This Word file can't be read.") from e
     lines: list[str] = []

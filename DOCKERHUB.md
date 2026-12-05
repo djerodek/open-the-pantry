@@ -77,8 +77,9 @@ several user accounts.
 
 - **Add recipes** from a link (100+ site parsers, schema.org, the page
   itself), a document (PDF with OCR where needed, Word, text, Markdown),
-  photos or screenshots (several combined), email (optional), or typed in; one at a time with a review
-  screen, or in batches marked *To review*. Already-saved links are flagged.
+  photos or screenshots (several combined), email (optional), or typed in;
+  one at a time with a review screen, or in batches marked *To review*.
+  Already-saved links are flagged.
 - **Feeds**: recipe blogs' RSS and Atom feeds on a page of their own,
   refreshed when you open it; a post's recipe previewed, then added with
   one tap as *To review*. Search, keyword rules, OPML import and export.
@@ -104,8 +105,8 @@ several user accounts.
   the PDF from the Share menu.
 - **What to eat?** (optional, port 8091): a read-only page that picks a
   random recipe from your choices (or leaves some out), with the same
-  scaling, units and Share menu (without Email PDF). It has no login, so anyone who can reach the
-  port can read your recipes.
+  scaling, units and Share menu (without Email PDF). It has no login, so
+  anyone who can reach the port can read your recipes.
 - **HTTPS on your LAN** (optional): a real Let's Encrypt certificate, set
   up from Settings for cPanel-managed domains.
 - **Backups**: full backups (credentials left out) on demand or daily, to
