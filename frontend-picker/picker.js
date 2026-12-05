@@ -31,6 +31,10 @@
   // hidden ids together could pass it behind a proxy). Hidden ids go first;
   // the oldest shown ones are left out past that, so in a long round an
   // early recipe can come back early, as past 500.
+  // Hidden ids alone must fit, so MAX_HIDDEN and MAX_URL go together: 300
+  // × "&hidden=" plus an id is 300 × 13 = 3,900 characters at 5-digit ids,
+  // 300 × 22 = 6,600 at 14 digits (DeepSeek review of 0284). Raising
+  // MAX_HIDDEN means checking that sum again.
   const MAX_URL = 7000;
   const MONTH = new Date().getMonth() + 1;
   // The reel slows down as it stops: about 0.8 s in all.

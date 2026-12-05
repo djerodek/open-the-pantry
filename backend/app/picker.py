@@ -543,6 +543,11 @@ def picker_random(
         query = query.filter(models.Recipe.id.notin_(set(hidden[:MAX_HIDDEN])))
     matches = query.all()
     if in_season is not None and matches:
+        # Worked out on every pick, over the matches only: one query per 500
+        # of them for their ingredient lines, each line's months cached in
+        # seasons.line_months. Fine for a home library of hundreds; a
+        # per-month cache would be the next step for many thousands
+        # (DeepSeek review of 0282).
         lines = _ingredient_lines(db, [rid for rid, _ in matches])
         when = month or datetime.now().month
         matches = [(rid, rating) for rid, rating in matches

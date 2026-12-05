@@ -97,11 +97,13 @@
 --------------------------------------------------------------------- */
 * { box-sizing: border-box; }
 
-html { font-size: var(--base-font-size); }
-/* No double-tap zoom: two quick taps on a chip (off → chosen → left out)
-   zoomed the page on an iPhone. Pinch-zoom still works (the picker keeps
-   it, 5.1), as in the main app's rule. */
-html { touch-action: manipulation; }
+/* touch-action: no double-tap zoom. Two quick taps on a chip (off →
+   chosen → left out) zoomed the page on an iPhone. Pinch-zoom still works
+   (the picker keeps it, 5.1), as in the main app's rule. */
+html {
+  font-size: var(--base-font-size);
+  touch-action: manipulation;
+}
 
 body {
   margin: 0;
