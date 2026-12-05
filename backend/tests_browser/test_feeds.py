@@ -734,6 +734,37 @@ def test_search_box(server, page, feeds):
     assert pg.input_value("#feeds-search-input") == ""
 
 
+def test_a_late_search_answer_changes_nothing(server, page, feeds):
+    """GPT review of 0280: an older search's answer arriving after a newer
+    one's is dropped unwritten, so the tab drawn again from what was read
+    (here, back from Dismissed) still shows the newer search's items."""
+    f = feeds.add()
+    feeds.item(f, "Pea soup", 1)
+    feeds.item(f, "Bean salad", 2)
+    p = page()
+    pg = p.page
+    _open(pg, server["url"])
+    pg.wait_for_selector("#feeds-panel-feed .feed-item")
+    # The "soup" answer held back 1.2 s, so it lands after "salad"'s.
+    pg.evaluate("""() => {
+      const real = window.fetch;
+      window.fetch = (url, options) => String(url).includes('q=soup')
+        ? new Promise((resolve) => setTimeout(() => resolve(real(url, options)), 1200))
+        : real(url, options);
+    }""")
+    pg.fill("#feeds-search-input", "soup")
+    pg.press("#feeds-search-input", "Enter")
+    pg.fill("#feeds-search-input", "salad")
+    pg.press("#feeds-search-input", "Enter")
+    wait_until(pg, "document.querySelector('#feeds-panel-feed .feed-item')?.textContent.includes('Bean salad')")
+    pg.wait_for_timeout(1800)   # the held-back answer has landed
+    pg.click("#feeds-tab-dismissed")
+    pg.click("#feeds-tab-feed")
+    assert pg.locator("#feeds-panel-feed .feed-item").count() == 1
+    assert "Bean salad" in pg.inner_text("#feeds-panel-feed .feed-item")
+    assert pg.inner_text("#feeds-panel-feed .feeds-matches") == "1 item matches"
+
+
 def test_keyword_rules(server, page, feeds):
     """Keyword rules (0275): saved in the feed settings, new items with one
     in their title go to Dismissed, which names the rule; a feed's own

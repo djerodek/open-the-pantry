@@ -208,12 +208,23 @@ async function loadFeeds() {
   return r.ok;
 }
 
+// What a tab's list depends on besides the tab: the search, In season and
+// the page's opening. An answer read under other ones is dropped unwritten
+// (GPT review of 0280: a slow "soup" answer landing after "salad" left its
+// items, total and Show more offset behind); the newer request writes.
+function listKey() {
+  return JSON.stringify([view.query, view.seasonOnly, !!state.seasonFilter, view.generation]);
+}
+
 async function loadTab(tab, more = false) {
+  const key = listKey();
   const offset = more ? view.items[tab].length : 0;
   let q = view.query ? `&q=${encodeURIComponent(view.query)}` : "";
   // In season (0276): the device's month, only while its season setting is on.
   if (state.seasonFilter) q += `&month=${new Date().getMonth() + 1}${view.seasonOnly ? "&in_season=true" : ""}`;
   const r = await call(`${API}/feed-items?tab=${tab}&offset=${offset}${q}`);
+  if (key !== listKey()) return false;
+  if (more && offset !== view.items[tab].length) return false;   // the list was read again meanwhile
   if (!r.ok) {
     if (!more) view.items[tab] = [];
     announceError(failureText(r));
