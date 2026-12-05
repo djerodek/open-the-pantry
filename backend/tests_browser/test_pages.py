@@ -1959,6 +1959,8 @@ def test_picker_leave_out_season_and_not_this_one(server, api, page):
         pg.clock.set_fixed_time(datetime(2026, 7, 15, 12, 0))
         pg.goto(server["picker_url"])
         pg.wait_for_selector("#choices .chip")
+        # Two quick taps on a chip don't zoom the page (owner's recording).
+        assert pg.evaluate("getComputedStyle(document.documentElement).touchAction") == "manipulation"
         pg.locator(".chip", has_text=tag["name"]).click()
         fish_chip = pg.locator("#choices .chip", has_text="Fish")
         fish_chip.click()

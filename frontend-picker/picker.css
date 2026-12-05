@@ -98,6 +98,10 @@
 * { box-sizing: border-box; }
 
 html { font-size: var(--base-font-size); }
+/* No double-tap zoom: two quick taps on a chip (off → chosen → left out)
+   zoomed the page on an iPhone. Pinch-zoom still works (the picker keeps
+   it, 5.1), as in the main app's rule. */
+html { touch-action: manipulation; }
 
 body {
   margin: 0;
@@ -376,7 +380,11 @@ button.stage-card:hover .stage-title { color: var(--color-accent-text); }
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.chip:hover { border-color: var(--color-accent); }
+/* Hover only where there is one: a phone keeps :hover on the last chip
+   tapped, which then looked chosen in the accent colour. */
+@media (hover: hover) {
+  .chip:hover { border-color: var(--color-accent); }
+}
 /* Chosen: inverted like the main app's mode switches (readable in both
    themes), with a tick so the state doesn't rest on colour alone. */
 .chip[aria-pressed="true"] {
