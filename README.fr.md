@@ -189,6 +189,11 @@ chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
   écarté, et garde sa recette. Les articles écartés restent jusqu'à 30
   jours après leur publication, pour ne pas revenir; **Vider les écartés**
   vide cet onglet plus tôt (ils ne reviennent toujours pas).
+- Des **règles**, dans les réglages des fils (une liste pour tous les
+  fils, et une pour chacun) : un nouvel article dont le titre contient un
+  de leurs mots ou expressions, comme « sélection », va directement dans
+  Écartés, qui nomme la règle. Enregistrer des règles écarte aussi les
+  articles correspondants pas encore regardés.
 - La boîte de recherche sous les onglets ne garde, dans l'onglet ouvert,
   que les articles dont le titre, le résumé ou le nom du fil ont tous les
   mots tapés (`-mot` exclut).
@@ -265,7 +270,7 @@ Paramètres → Sauvegarde, restauration et importation :
   ([liste complète](SECURITY.fr.md)), puisque n'importe qui sur
   votre réseau peut en télécharger une. Elles ne sont pas chiffrées :
   gardez-les là où vous seul pouvez les lire.
-- **Les fils** sont dans une sauvegarde avec les éléments que vous avez
+- **Les fils** et leurs règles sont dans une sauvegarde avec les éléments que vous avez
   écartés (vidés compris); les autres éléments reviennent à la première actualisation après
   une restauration.
 - **Restaurer ou importer** : une sauvegarde complète remplace la

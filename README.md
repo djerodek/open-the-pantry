@@ -159,6 +159,10 @@ undated item while the feed lists it).
   keeping its recipe. Dismissed posts stay until 30 days after they were
   posted, so they don't come back; **Clear dismissed** empties that tab
   sooner (they still don't come back).
+- **Rules** in the feed settings (one list for every feed, and each feed's
+  own): a new post whose title has one of their words or phrases, such as
+  "roundup", goes straight to Dismissed, which names the rule. Saving
+  rules also dismisses matching posts not yet looked at.
 - The search box under the tabs narrows the open tab to the posts whose
   title, summary or feed name have every word typed (`-word` leaves out).
 - Thumbnails load straight from each blog, which then sees your device's
@@ -218,7 +222,7 @@ Settings → Backup, restore and import:
   settings ([full list](SECURITY.md)), since anyone on your network can
   download one. They aren't
   encrypted: keep them where only you can read them.
-- **Feeds** are in a backup with the feed items you dismissed (cleared ones too); the other
+- **Feeds** and their rules are in a backup with the feed items you dismissed (cleared ones too); the other
   feed items come back on the first refresh after a restore.
 - **Restore or import**: a full backup replaces the library (settings
   password; a safety copy is written first; this server keeps its own

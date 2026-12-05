@@ -732,3 +732,48 @@ def test_search_box(server, page, feeds):
     pg.wait_for_selector("#feeds-page:not([hidden])")
     wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 2", timeout=20)
     assert pg.input_value("#feeds-search-input") == ""
+
+
+def test_keyword_rules(server, page, feeds):
+    """Keyword rules (0275): saved in the feed settings, new items with one
+    in their title go to Dismissed, which names the rule; a feed's own
+    rules fold under it."""
+    f = feeds.add("Test Kitchen")
+    feeds.item(f, "Friday roundup", 1)
+    feeds.item(f, "Lentil soup", 2)
+    feeds.item(f, "Big giveaway", 3)
+    p = page()
+    pg = p.page
+    try:
+        _open(pg, server["url"])
+        pg.click("#feeds-settings")
+        pg.wait_for_selector("#feed-settings-overlay:not([hidden])")
+        pg.fill("#feed-rules-all", "roundup\n\n  Roundup ")
+        pg.click("#feed-rules-all-section .feed-rules-save")
+        wait_until(pg, "document.querySelector('#status-region').textContent === 'Rules saved: 1 new item dismissed.'")
+        assert pg.input_value("#feed-rules-all") == "roundup"                 # the repeat dropped
+        # This feed's own rules.
+        pg.click(f"#feed-settings-list .feed-setting-rules summary")
+        pg.fill(f"#feed-rules-{f}", "giveaway")
+        pg.click(f"#feed-settings-list .feed-setting-rules .feed-rules-save")
+        wait_until(pg, "document.querySelector('#status-region').textContent === 'Rules saved: 1 new item dismissed.'")
+        assert pg.inner_text(f"#feed-settings-list .feed-setting-rules summary") == "Rules for this feed (1)"
+        # Too long: said in the dialog, nothing sent.
+        pg.fill("#feed-rules-all", "x" * 61)
+        pg.click("#feed-rules-all-section .feed-rules-save")
+        wait_until(pg, "document.querySelector('#feed-rules-all-section .feed-rules-status').textContent"
+                       " === 'A rule is at most 60 characters.'")
+        pg.keyboard.press("Escape")
+        pg.wait_for_selector("#feed-settings-overlay", state="hidden")
+        wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 1", timeout=20)
+        assert "Lentil soup" in pg.inner_text("#feeds-panel-feed")
+        pg.click("#feeds-tab-dismissed")
+        pg.wait_for_selector("#feeds-panel-dismissed .feed-item-rule")
+        rules = pg.locator("#feeds-panel-dismissed .feed-item-rule").all_inner_texts()
+        assert sorted(rules) == ["Dismissed by your rule “giveaway”", "Dismissed by your rule “roundup”"]
+        p.check_clean()
+    finally:
+        con = _db(server)
+        con.execute("DELETE FROM feed_settings")
+        con.commit()
+        con.close()

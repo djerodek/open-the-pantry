@@ -77,6 +77,8 @@ _FR_PATTERNS = [
        r"\1 est occupé ou limite les requêtes (HTTP \2). Réessayez plus tard."),
     _p(r"No RSS or Atom feed found at this address\.", "Aucun fil RSS ou Atom trouvé à cette adresse."),
     _p(r"Already in your feeds\.", "Déjà dans vos fils."),
+    _p(r"At most (\d+) rules in a list\.", r"Au plus \1 règles par liste."),
+    _p(r"A rule is at most (\d+) characters\.", r"Une règle a au plus \1 caractères."),
     _p(r"You have (\d+) feeds, the most there can be\. Remove one to add another\.",
        r"Vous avez \1 fils, le maximum. Retirez-en un pour en ajouter un autre."),
     _p(r"Only http and https addresses can be added\.", "Seules les adresses http et https peuvent être ajoutées."),

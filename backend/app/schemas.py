@@ -498,6 +498,19 @@ class FeedRename(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
 
 
+class FeedRules(BaseModel):
+    # Keyword rules (0275): feeds.clean_rules applies the limits (50 rules
+    # of 60 characters) with their own messages; these only bound the body.
+    rules: list[str] = Field(default_factory=list, max_length=200)
+
+    @field_validator("rules")
+    @classmethod
+    def _short(cls, v):
+        if any(len(r) > 500 for r in v):
+            raise ValueError("A rule is too long.")
+        return v
+
+
 class FeedRefresh(BaseModel):
     # Page open: feeds refreshed in the last 15 minutes are left out.
     skip_recent: bool = False

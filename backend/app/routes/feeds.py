@@ -2,6 +2,7 @@
 removed and refreshed; their items listed, marked seen, dismissed and
 restored, previewed through the URL import, and added as recipes to review.
 Fetching, parsing and retention are in app/feeds.py."""
+import json
 import re
 import uuid
 
@@ -26,13 +27,53 @@ FEED_TAB = ("new", "seen", "added")
 
 def _feed_out(f: models.Feed) -> dict:
     return {"id": f.id, "name": f.name, "url": f.url, "status": f.last_status, "error": f.last_error,
-            "new": f.last_new or 0, "trimmed": bool(f.trimmed), "refreshed_at": _iso_utc(f.last_refreshed_at)}
+            "new": f.last_new or 0, "ruled": f.last_ruled or 0, "trimmed": bool(f.trimmed),
+            "refreshed_at": _iso_utc(f.last_refreshed_at), "rules": feeds.load_rules(f.rules)}
 
 
 @router.get("/api/feeds")
 def list_feeds(db: Session = Depends(get_db)):
     rows = db.query(models.Feed).order_by(func.lower(models.Feed.name), models.Feed.id).all()
-    return {"feeds": [_feed_out(f) for f in rows], "max": feeds.MAX_FEEDS}
+    return {"feeds": [_feed_out(f) for f in rows], "max": feeds.MAX_FEEDS, "rules": feeds.global_rules(db),
+            "max_rules": feeds.MAX_RULES, "rule_chars": feeds.RULE_CHARS}
+
+
+def _clean_rules(payload: schemas.FeedRules) -> list[str]:
+    try:
+        return feeds.clean_rules(payload.rules)
+    except feeds.FeedError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.put("/api/feed-rules")
+def save_global_rules(payload: schemas.FeedRules, db: Session = Depends(get_db)):
+    """Keyword rules for every feed (0275). New items already listed that a
+    rule now matches are dismissed too; seen and added ones are left alone."""
+    rules = _clean_rules(payload)
+    row = db.get(models.FeedSettings, 1)
+    if row is None:
+        row = models.FeedSettings(id=1)
+        db.add(row)
+    row.rules = json.dumps(rules)
+    db.flush()
+    count = feeds.dismiss_by_rules(db)
+    db.commit()
+    return {"rules": rules, "dismissed": count}
+
+
+@router.put("/api/feeds/{feed_id}/rules")
+def save_feed_rules(feed_id: schemas.DbId, payload: schemas.FeedRules, db: Session = Depends(get_db)):
+    """One feed's own keyword rules (0275), checked beside the ones for
+    every feed."""
+    feed = db.get(models.Feed, feed_id)
+    if feed is None:
+        raise HTTPException(status_code=404, detail=FEED_NOT_FOUND)
+    rules = _clean_rules(payload)
+    feed.rules = json.dumps(rules)
+    db.flush()
+    count = feeds.dismiss_by_rules(db, feed_id)
+    db.commit()
+    return {"rules": rules, "dismissed": count}
 
 
 @router.post("/api/feeds")
@@ -147,7 +188,7 @@ def _item_out(item: models.FeedItem, feed_name: str, recipes: dict, index: dupli
     return {"id": item.id, "feed_id": item.feed_id, "feed_name": feed_name, "title": item.title,
             "summary": item.summary, "link": item.link, "thumbnail_url": item.thumbnail_url,
             "date": _iso_utc(item.effective_at), "state": item.state, "recipe": recipe, "in_library": in_library,
-            "same_title": same_title}
+            "same_title": same_title, "dismissed_by": item.dismissed_by if item.state == "dismissed" else None}
 
 
 def _word_stems(text: str) -> list[list[str]]:
@@ -220,7 +261,7 @@ def mark_all_seen(payload: schemas.FeedMarkSeen, db: Session = Depends(get_db)):
 def _move(db: Session, item_id: int, from_states: tuple, to_state: str, refusal: str) -> dict:
     result = db.execute(update(models.FeedItem)
                         .where(models.FeedItem.id == item_id, models.FeedItem.state.in_(from_states))
-                        .values(state=to_state))
+                        .values(state=to_state, dismissed_by=None))
     db.commit()
     if not result.rowcount:
         item = db.get(models.FeedItem, item_id)
@@ -238,7 +279,7 @@ def dismiss_all(payload: schemas.FeedMarkSeen, db: Session = Depends(get_db)):
     refresh added since (owner, 2026-12-04)."""
     result = db.execute(update(models.FeedItem)
                         .where(models.FeedItem.state.in_(FEED_TAB), models.FeedItem.id <= payload.up_to_id)
-                        .values(state="dismissed"))
+                        .values(state="dismissed", dismissed_by=None))
     db.commit()
     return {"count": result.rowcount or 0}
 
@@ -266,7 +307,8 @@ def restore_item(item_id: schemas.DbId, db: Session = Depends(get_db)):
     """Back to the Feed tab: "added" again if it was saved, else seen."""
     result = db.execute(update(models.FeedItem)
                         .where(models.FeedItem.id == item_id, models.FeedItem.state == "dismissed")
-                        .values(state=case((models.FeedItem.recipe_id.isnot(None), "added"), else_="seen")))
+                        .values(state=case((models.FeedItem.recipe_id.isnot(None), "added"), else_="seen"),
+                                dismissed_by=None))
     db.commit()
     item = db.get(models.FeedItem, item_id)
     if item is None:

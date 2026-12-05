@@ -21,6 +21,7 @@ page only ever sets them as text."""
 from __future__ import annotations
 
 import io
+import json
 import ipaddress
 import re
 import threading
@@ -40,7 +41,7 @@ from feedparser.encodings import convert_to_utf8   # what feedparser.parse decod
 from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning
 from sqlalchemy import case, delete, exists, func, insert, literal, or_, select, update, DateTime, Integer, Text, String
 
-from . import duplicates, models
+from . import duplicates, models, search
 from .database import SessionLocal
 from .ingestion.url_ingest import (SiteRefusedError, UrlValidationError, log_url, redact_urls, safe_get,
                                    TOTAL_FETCH_SECONDS)
@@ -473,13 +474,110 @@ def candidates(parsed, feed_url: str, now: datetime) -> Candidates:
 
 
 # ---------------------------------------------------------------------------
+# Keyword rules (0275; specs/rss-feeds-2-spec.md, part 2)
+# ---------------------------------------------------------------------------
+# A word or phrase; an item whose title has it, as whole words (case and
+# accents aside, the last word's plural too), is stored dismissed. Titles
+# only: a regular post mentions a giveaway or a sponsor in passing.
+MAX_RULES = 50
+RULE_CHARS = 60
+TOO_MANY_RULES = f"At most {MAX_RULES} rules in a list."
+RULE_TOO_LONG = f"A rule is at most {RULE_CHARS} characters."
+
+
+def _rule_words(text: str) -> list[str]:
+    return re.findall(r"\w+", search.normalize(text))
+
+
+def clean_rules(values: list) -> list[str]:
+    """The rules as saved: whitespace collapsed, empty ones and repeats
+    (case and accents aside) dropped, in the order given. FeedError past
+    the limits."""
+    out, seen = [], set()
+    for value in values:
+        rule = " ".join(str(value).split())
+        if not rule or not _rule_words(rule):
+            continue
+        if len(rule) > RULE_CHARS:
+            raise FeedError(RULE_TOO_LONG)
+        key = tuple(_rule_words(rule))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(rule)
+    if len(out) > MAX_RULES:
+        raise FeedError(TOO_MANY_RULES)
+    return out
+
+
+def load_rules(text: str | None) -> list[str]:
+    try:
+        value = json.loads(text or "[]")
+    except ValueError:
+        return []
+    return [r for r in value if isinstance(r, str)] if isinstance(value, list) else []
+
+
+def global_rules(db) -> list[str]:
+    row = db.get(models.FeedSettings, 1)
+    return load_rules(row.rules) if row else []
+
+
+def rule_match(rules: list[str], title: str) -> str | None:
+    """The first rule the title has, as whole words; the last word may be
+    plural (s, es, x, as seasons.py reads produce)."""
+    words = _rule_words(title)
+    for rule in rules:
+        want = _rule_words(rule)
+        if not want:
+            continue
+        *head, last = want
+        ends = {last, last + "s", last + "es", last + "x"}
+        for i in range(len(words) - len(want) + 1):
+            if words[i:i + len(head)] == head and words[i + len(head)] in ends:
+                return rule
+    return None
+
+
+def feed_rules(db, feed_id: int) -> list[str]:
+    feed = db.get(models.Feed, feed_id)
+    return global_rules(db) + (load_rules(feed.rules) if feed else [])
+
+
+def dismiss_by_rules(db, feed_id: int | None = None) -> int:
+    """New items (the Feed tab's, not looked at yet) whose title a rule
+    has, dismissed with the rule: rules just saved, for every feed or one.
+    Seen and added items are left alone. The caller commits."""
+    q = db.query(models.FeedItem).filter(models.FeedItem.state == "new")
+    if feed_id is not None:
+        q = q.filter(models.FeedItem.feed_id == feed_id)
+    cache: dict[int, list[str]] = {}
+    count = 0
+    for item in q.all():
+        rules = cache.setdefault(item.feed_id, feed_rules(db, item.feed_id))
+        rule = rule_match(rules, item.title) if rules else None
+        if rule:
+            item.state, item.dismissed_by = "dismissed", rule
+            count += 1
+    return count
+
+
+# ---------------------------------------------------------------------------
 # Storing and retention
 # ---------------------------------------------------------------------------
 _items = models.FeedItem.__table__
 
 
-def store_items(db, feed_id: int, items: list, now: datetime) -> int:
-    """Inserts the items not already stored; returns how many went in.
+@dataclass
+class Stored:
+    new: int = 0          # stored as new
+    ruled: int = 0        # stored dismissed by a keyword rule
+
+
+def store_items(db, feed_id: int, items: list, now: datetime) -> Stored:
+    """Inserts the items not already stored; returns how many went in, new
+    and dismissed by a keyword rule (0275: rules apply only here, when an
+    item is first stored, so a restored one isn't dismissed again).
     Oldest first, so insertion order follows the feed (ties in the effective
     date are broken by it). Each row goes in only if its feed still exists,
     checked in the same statement: a refresh still running for a feed just
@@ -487,25 +585,32 @@ def store_items(db, feed_id: int, items: list, now: datetime) -> int:
     identifier) and (feed, link) keep the first copy stored, whichever way
     the feed identifies it later. Every item given, stored before or not, is
     marked listed now (purge). The caller commits."""
-    added = 0
+    stored = Stored()
+    rules = feed_rules(db, feed_id)
     feed_exists = exists().where(models.Feed.id == feed_id)
     for item in reversed(items):
+        rule = rule_match(rules, item.title) if rules else None
         row = select(
             literal(feed_id, Integer), literal(item.identifier, Text), literal(item.title, Text),
             literal(item.summary, Text), literal(item.link, Text), literal(item.thumbnail_url, Text),
             literal(item.published_at, DateTime), literal(now, DateTime),
-            literal(item.published_at or now, DateTime), literal("new", String), literal(now, DateTime),
+            literal(item.published_at or now, DateTime), literal("dismissed" if rule else "new", String),
+            literal(now, DateTime), literal(rule, Text),
         ).where(feed_exists)
         result = db.execute(insert(_items).prefix_with("OR IGNORE").from_select(
             ["feed_id", "identifier", "title", "summary", "link", "thumbnail_url", "published_at",
-             "first_seen_at", "effective_at", "state", "listed_at"], row))
-        added += max(result.rowcount or 0, 0)
+             "first_seen_at", "effective_at", "state", "listed_at", "dismissed_by"], row))
+        if max(result.rowcount or 0, 0):
+            if rule:
+                stored.ruled += 1
+            else:
+                stored.new += 1
     if items:
         db.execute(update(_items).where(
             _items.c.feed_id == feed_id,
             or_(_items.c.identifier.in_([i.identifier for i in items]), _items.c.link.in_([i.link for i in items])),
         ).values(listed_at=now))
-    return added
+    return stored
 
 
 def purge(db, now: datetime) -> set:
@@ -663,10 +768,10 @@ def _refresh_one(feed: dict, deadline: float, now: datetime) -> Outcome:
                    final_url=(resp.url or feed["url"])[:MAX_URL_CHARS])
 
 
-def _save_outcome(db, outcome: Outcome, now: datetime) -> int:
-    added = store_items(db, outcome.feed_id, outcome.items, now) if outcome.items else 0
+def _save_outcome(db, outcome: Outcome, now: datetime) -> Stored:
+    stored = store_items(db, outcome.feed_id, outcome.items, now) if outcome.items else Stored()
     values = {"last_refreshed_at": now, "last_status": outcome.status, "last_error": outcome.error,
-              "last_new": added, "trimmed": outcome.over_cap}
+              "last_new": stored.new, "last_ruled": stored.ruled, "trimmed": outcome.over_cap}
     if outcome.full:
         values.update(etag=outcome.etag, last_modified=outcome.last_modified)
     if outcome.final_url:
@@ -679,7 +784,7 @@ def _save_outcome(db, outcome: Outcome, now: datetime) -> int:
                    .values(listed_at=now))
     db.execute(update(models.Feed).where(models.Feed.id == outcome.feed_id).values(**values))
     db.commit()
-    return added
+    return stored
 
 
 class Run:
@@ -767,7 +872,7 @@ def _refresh_locked(now: datetime | None, skip_recent: bool = False) -> dict:
         db.close()
     deadline = time.monotonic() + MAX_FEED_REFRESH_SECONDS
     outcomes: dict[int, Outcome] = {}
-    added: dict[int, int] = {}
+    added: dict[int, Stored] = {}
     db = SessionLocal()
 
     def record(outcome: Outcome):
@@ -816,7 +921,8 @@ def _refresh_locked(now: datetime | None, skip_recent: bool = False) -> dict:
                 continue                # removed while this refresh ran
             outcome = outcomes.get(f["id"]) or Outcome(f["id"], "not_reached")
             result.append({"id": row.id, "name": row.name, "status": outcome.status, "error": outcome.error,
-                           "new": added.get(f["id"], 0), "trimmed": bool(row.trimmed)})
+                           "new": added.get(f["id"], Stored()).new, "ruled": added.get(f["id"], Stored()).ruled,
+                           "trimmed": bool(row.trimmed)})
         counts = {}
         for r in result:
             counts[r["status"]] = counts.get(r["status"], 0) + 1
@@ -867,14 +973,14 @@ def add_feed(url: str, name: str | None = None, now: datetime | None = None) -> 
             db.add(feed)
             db.flush()
             got = candidates(found.parsed, found.url, now)
-            new = store_items(db, feed.id, got.items, now)
-            feed.last_refreshed_at, feed.last_new = now, new
+            stored = store_items(db, feed.id, got.items, now)
+            feed.last_refreshed_at, feed.last_new, feed.last_ruled = now, stored.new, stored.ruled
             feed.last_status = "refreshed" if got.items else ("nothing_recent" if got.usable else "empty")
             feed.trimmed = got.over_cap
             db.commit()
             db.refresh(feed)
             db.expunge(feed)
-            log.info("Feeds: added %s (%s), %d item(s)", log_url(feed.url), feed.name, new)
+            log.info("Feeds: added %s (%s), %d item(s)", log_url(feed.url), feed.name, stored.new + stored.ruled)
             return feed
         finally:
             db.close()

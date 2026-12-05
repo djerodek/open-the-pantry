@@ -295,6 +295,21 @@ class Feed(Base):
     last_error = Column(Text, nullable=True)
     last_new = Column(Integer, nullable=False, default=0)
     trimmed = Column(Boolean, nullable=False, default=False)
+    # Keyword rules of this feed's own (0275, a JSON list), beside the ones
+    # for every feed (FeedSettings); and how many new items the latest
+    # refresh dismissed by a rule.
+    rules = Column(Text, nullable=False, default="[]", server_default="[]")
+    last_ruled = Column(Integer, nullable=False, default=0, server_default="0")
+
+
+class FeedSettings(Base):
+    """Singleton row (id=1): the keyword rules for every feed (0275, a JSON
+    list); a database from before it has no table, and create_all() adds
+    one."""
+    __tablename__ = "feed_settings"
+
+    id = Column(Integer, primary_key=True)
+    rules = Column(Text, nullable=False, default="[]", server_default="[]")
 
 
 class FeedItem(Base):
@@ -331,6 +346,9 @@ class FeedItem(Base):
     # stays while its feed lists it, not 30 days from first seen: purged,
     # it would come back as new, a dismissed one undismissed (review-0258).
     listed_at = Column(DateTime, nullable=True)
+    # The keyword rule that dismissed it when it was first stored (0275);
+    # cleared by Restore.
+    dismissed_by = Column(Text, nullable=True)
     # The recipe saved from it (state added). No foreign key: a trigger
     # (init_db.FEED_TRIGGER_SQL) sets the item back to seen when that recipe
     # is deleted for good, by whatever path.

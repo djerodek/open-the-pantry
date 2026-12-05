@@ -170,3 +170,23 @@ def test_problem_columns_are_added_to_an_existing_database(tmp_path):
     with sqlite3.connect(db) as c:
         cols = {r[1] for r in c.execute("PRAGMA table_info(email_ingest_settings)")}
     assert {"last_problem", "last_problem_at"} <= cols
+
+
+def test_feed_rule_columns_are_added_to_an_existing_database(tmp_path):
+    """Keyword rules (0275): a database from 0273 gets feeds.rules,
+    feeds.last_ruled and feed_items.dismissed_by, its rows kept."""
+    import sqlite3
+    from unittest.mock import patch
+
+    from app import init_db
+    db = tmp_path / "recipes.db"
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE feeds (id INTEGER PRIMARY KEY, url VARCHAR NOT NULL, name VARCHAR NOT NULL)")
+        c.execute("CREATE TABLE feed_items (id INTEGER PRIMARY KEY, feed_id INTEGER, title TEXT)")
+        c.execute("INSERT INTO feeds (id, url, name) VALUES (1, 'https://blog.example/feed', 'Blog')")
+        c.execute("INSERT INTO feed_items (id, feed_id, title) VALUES (1, 1, 'Soup')")
+    with patch.object(init_db, "DB_PATH", str(db)):
+        init_db._migrate_and_setup_schema()
+    with sqlite3.connect(db) as c:
+        assert c.execute("SELECT rules, last_ruled FROM feeds").fetchall() == [("[]", 0)]
+        assert c.execute("SELECT dismissed_by FROM feed_items").fetchall() == [(None,)]

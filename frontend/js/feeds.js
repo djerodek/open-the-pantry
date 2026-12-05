@@ -54,6 +54,9 @@ const view = {
   inertBefore: new Map(),
   libraryY: 0,
   generation: 0,         // a page shown again: answers for the last visit are dropped
+  rules: [],             // keyword rules for every feed (0275); each feed has its own in feeds[i].rules
+  maxRules: 50,
+  ruleChars: 60,
   query: "",             // the search box (0274): both tabs, cleared on leaving the page
   searchTicket: 0,
 };
@@ -194,7 +197,12 @@ async function openPage(generation, refresh = true) {
 
 async function loadFeeds() {
   const r = await call(`${API}/feeds`);
-  if (r.ok) view.feeds = r.data.feeds || [];
+  if (r.ok) {
+    view.feeds = r.data.feeds || [];
+    view.rules = r.data.rules || [];
+    view.maxRules = r.data.max_rules || view.maxRules;
+    view.ruleChars = r.data.rule_chars || view.ruleChars;
+  }
   return r.ok;
 }
 
@@ -319,6 +327,7 @@ function statusText(f) {
     case "not_reached": text = tx("Not refreshed: the refresh ran out of time"); break;
     default: text = tx("Not refreshed yet");
   }
+  if (f.ruled) text += `. ${txn(f.ruled, "{n} item dismissed by your rules", "{n} items dismissed by your rules")}`;
   return f.trimmed ? `${text}. ${tx("Showing the newest 50.")}` : text;
 }
 
@@ -627,6 +636,8 @@ function itemActions(item, li) {
   }
   // Added items can be dismissed too, keeping their recipe (owner, 2026-12-04).
   if (li._tab === "dismissed") {
+    // Dismissed when it was first stored, by a keyword rule (0275).
+    if (item.dismissed_by) out.push(el("span", { class: "feed-item-rule", text: tx("Dismissed by your rule “{1}”", { 1: item.dismissed_by }) }));
     out.push(el("button", { type: "button", class: "btn-secondary btn-small feed-item-restore", text: tx("Restore"),
       "aria-label": tx("Restore {1}", { 1: item.title }), onclick: () => moveItem(item, "restore") }));
   } else {
@@ -948,7 +959,76 @@ function openSettings(focusAdd = false) {
   if (focusAdd || !view.feeds.length) addInput.focus();
 }
 
+// -------------------------------------------------------------------
+// Keyword rules (0275; specs/rss-feeds-2-spec.md, part 2): a word or
+// phrase a line; a new item whose title has one is stored dismissed. One
+// list for every feed (above the feeds), and each feed's own.
+// -------------------------------------------------------------------
+function rulesEditor(id, label, rules, save) {
+  const area = el("textarea", { id, class: "feed-rules-input", rows: "3", autocomplete: "off", spellcheck: "false",
+    "aria-describedby": `${id}-hint` });
+  area.value = rules.join("\n");
+  const status = el("p", { class: "field-hint feed-rules-status", role: "status" });
+  const button = el("button", { type: "button", class: "btn-secondary btn-small feed-rules-save", text: tx("Save rules") });
+  button.addEventListener("click", async () => {
+    const lines = area.value.split("\n").map((l) => l.trim()).filter(Boolean);
+    const tooLong = lines.find((l) => l.length > view.ruleChars);
+    if (tooLong) { status.textContent = tx("A rule is at most {1} characters.", { 1: view.ruleChars }); area.focus(); return; }
+    button.disabled = true;
+    const r = await save(lines);
+    button.disabled = false;
+    if (!r.ok) { status.textContent = failureText(r); area.focus(); return; }
+    area.value = r.data.rules.join("\n");
+    settingsChanged = true;
+    const said = r.data.dismissed
+      ? txn(r.data.dismissed, "Rules saved: {n} new item dismissed.", "Rules saved: {n} new items dismissed.")
+      : tx("Rules saved.");
+    status.textContent = said;
+    announce(said);
+  });
+  return [
+    el("label", { for: id, text: label }),
+    area,
+    el("p", { class: "field-hint", id: `${id}-hint`,
+      text: tx("One word or phrase a line, such as roundup or giveaway. New items whose title has one go straight to Dismissed.") }),
+    el("div", { class: "feed-rules-row" }, [button]),
+    status,
+  ];
+}
+
+function renderRulesSection() {
+  let section = $("#feed-rules-all-section");
+  if (!section) {
+    section = el("section", { id: "feed-rules-all-section", class: "feed-rules" });
+    settingsList.before(section);
+  }
+  section.hidden = !view.feeds.length;
+  section.replaceChildren(...rulesEditor("feed-rules-all", tx("Dismiss items whose title has…"), view.rules, async (rules) => {
+    const r = await call(`${API}/feed-rules`, jsonBody("PUT", { rules }));
+    if (r.ok) view.rules = r.data.rules;
+    return r;
+  }));
+}
+
+function feedRules(f) {
+  f.rules = f.rules || [];
+  const details = el("details", { class: "feed-setting-rules" }, [
+    el("summary", { text: f.rules.length ? tx("Rules for this feed ({1})", { 1: f.rules.length }) : tx("Rules for this feed") }),
+    ...rulesEditor(`feed-rules-${f.id}`, tx("Also dismiss, from {1} only:", { 1: f.name }), f.rules, async (rules) => {
+      const r = await call(`${API}/feeds/${f.id}/rules`, jsonBody("PUT", { rules }));
+      if (r.ok) {
+        f.rules = r.data.rules;
+        details.querySelector("summary").textContent = f.rules.length
+          ? tx("Rules for this feed ({1})", { 1: f.rules.length }) : tx("Rules for this feed");
+      }
+      return r;
+    }),
+  ]);
+  return details;
+}
+
 function renderSettingsList() {
+  renderRulesSection();
   settingsList.replaceChildren(...view.feeds.map((f) => {
     const input = el("input", { type: "text", id: `feed-name-${f.id}`, class: "feed-name-input", value: f.name,
       maxlength: "200", autocomplete: "off" });
@@ -974,6 +1054,7 @@ function renderSettingsList() {
       ]),
       el("p", { class: "field-hint feed-setting-url", text: f.url }),
       f.status ? el("p", { class: "field-hint feed-setting-status", text: statusText(f) }) : null,
+      feedRules(f),
     ]);
   }));
 }

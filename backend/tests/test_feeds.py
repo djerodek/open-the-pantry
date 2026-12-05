@@ -508,7 +508,7 @@ def test_the_exact_30_day_boundary():
         db.add(f)
         db.flush()
         item = feeds.Item("b-1", "https://boundary.example/1", "Boundary", "", None, published)
-        assert feeds.store_items(db, f.id, [item], published) == 1
+        assert feeds.store_items(db, f.id, [item], published).new == 1
         db.commit()
         feeds.purge(db, datetime(2026, 12, 1))
         db.commit()
@@ -1890,3 +1890,119 @@ def test_search_in_the_dismissed_tab_and_its_limit(client, web):
     assert [i["title"] for i in _search(client, "alpha", tab="dismissed")["items"]] == ["Alpha"]
     assert _search(client, "alpha")["items"] == []
     assert client.get("/api/feed-items", params={"q": "x" * 501}).status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# 0275: keyword rules (specs/rss-feeds-2-spec.md, part 2)
+# ---------------------------------------------------------------------------
+def _rules(client, rules, feed_id=None):
+    url = f"/api/feeds/{feed_id}/rules" if feed_id else "/api/feed-rules"
+    return client.put(url, headers=H, json={"rules": rules})
+
+
+@pytest.fixture
+def no_rules(client):
+    yield
+    _rules(client, [])
+
+
+def test_rule_matching():
+    from app import feeds
+    m = feeds.rule_match
+    assert m(["roundup"], "Weekly Roundup: 10 soups") == "roundup"
+    assert m(["roundup"], "Two roundups") == "roundup"                  # the last word's plural
+    assert m(["pie"], "Pierogi night") is None                           # whole words
+    assert m(["meal plan"], "My MEAL plans for May") == "meal plan"      # a phrase, case
+    assert m(["meal plan"], "Meal ideas, plan ahead") is None
+    assert m(["sélection"], "Notre selection de soupes") == "sélection"  # accents
+    assert m(["giveaway", "sponsored"], "Lemon tart (sponsored)") == "sponsored"
+    assert m([], "Anything") is None
+
+
+def test_clean_rules():
+    from app import feeds
+    assert feeds.clean_rules(["  meal   plan ", "", "Meal Plan", "-", "roundup"]) == ["meal plan", "roundup"]
+    with pytest.raises(feeds.FeedError, match="at most 60"):
+        feeds.clean_rules(["x" * 61])
+    with pytest.raises(feeds.FeedError, match="At most 50"):
+        feeds.clean_rules([f"word{n}" for n in range(51)])
+    assert len(feeds.clean_rules([f"word{n}" for n in range(50)] + ["word1"])) == 50
+
+
+def test_a_matching_item_is_stored_dismissed(client, web, no_rules):
+    assert _rules(client, ["roundup"]).json() == {"rules": ["roundup"], "dismissed": 0}
+    feed = one_feed(web, client, [
+        {"title": "Friday roundup", "link": "https://blog.example/r", "date": recent(1)},
+        {"title": "Lentil soup", "link": "https://blog.example/l", "date": recent(2)},
+    ])
+    assert feed["new"] == 1 and feed["ruled"] == 1
+    assert [i["title"] for i in items(client)["items"]] == ["Lentil soup"]
+    gone = items(client, "dismissed")["items"]
+    assert [(i["title"], i["dismissed_by"]) for i in gone] == [("Friday roundup", "roundup")]
+    # A feed's own rules count beside the ones for every feed, at refresh.
+    assert _rules(client, ["giveaway"], feed["id"]).json()["rules"] == ["giveaway"]
+    web.page("https://blog.example/feed", rss([
+        {"title": "Big giveaway", "link": "https://blog.example/g", "date": recent(0.5)},
+        {"title": "Bean stew", "link": "https://blog.example/b", "date": recent(0.6)},
+    ]))
+    result = refresh(client)["feeds"][0]
+    assert result["new"] == 1 and result["ruled"] == 1
+    assert client.get("/api/feeds").json()["feeds"][0]["ruled"] == 1
+    assert {i["title"] for i in items(client, "dismissed")["items"]} == {"Friday roundup", "Big giveaway"}
+    # Restored: back as seen, not dismissed again by the next refresh.
+    rid = next(i["id"] for i in items(client, "dismissed")["items"] if i["title"] == "Friday roundup")
+    assert client.post(f"/api/feed-items/{rid}/restore", headers=H).json()["state"] == "seen"
+    web.page("https://blog.example/feed", rss([
+        {"title": "Friday roundup", "link": "https://blog.example/r", "date": recent(1)}]))
+    refresh(client)
+    back = by_title(items(client))
+    assert back["Friday roundup"]["state"] == "seen" and back["Friday roundup"]["dismissed_by"] is None
+
+
+def test_saving_rules_dismisses_new_items_only(client, web, no_rules):
+    got = _three(web, client)
+    client.post(f"/api/feed-items/{got['Beta']['id']}/preview", headers=H)   # seen, preview or not
+    from app import models
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        db.get(models.FeedItem, got["Beta"]["id"]).state = "seen"
+        db.commit()
+    r = _rules(client, ["alpha", "beta"]).json()
+    assert r["dismissed"] == 1                                          # Alpha (new); Beta was seen
+    assert [i["title"] for i in items(client, "dismissed")["items"]] == ["Alpha"]
+    # A feed's rules dismiss only that feed's items.
+    feed_id = got["Gamma"]["feed_id"]
+    assert _rules(client, ["gamma"], feed_id).json()["dismissed"] == 1
+    # Dismissed by hand: no rule shown.
+    beta = got["Beta"]["id"]
+    client.post(f"/api/feed-items/{beta}/dismiss", headers=H)
+    assert by_title(items(client, "dismissed"))["Beta"]["dismissed_by"] is None
+
+
+def test_rules_limits_and_french(client, no_rules):
+    r = _rules(client, ["x" * 61])
+    assert r.status_code == 400 and r.json()["detail"] == "A rule is at most 60 characters."
+    r = client.put("/api/feed-rules", headers={**H, "X-App-Lang": "fr"}, json={"rules": [f"w{n}" for n in range(51)]})
+    assert r.status_code == 400 and r.json()["detail"] == "Au plus 50 règles par liste."
+    assert client.put("/api/feed-rules", headers=H, json={"rules": ["x" * 501]}).status_code == 422
+    assert _rules(client, ["a"], 999999).status_code == 404
+    body = client.get("/api/feeds").json()
+    assert body["rules"] == [] and body["max_rules"] == 50 and body["rule_chars"] == 60
+
+
+def test_backup_keeps_rules_and_who_dismissed(client, web, no_rules):
+    _rules(client, ["roundup"])
+    feed = one_feed(web, client, [{"title": "Roundup", "link": "https://blog.example/r", "date": recent()}])
+    _rules(client, ["soup"], feed["id"])
+    backup = client.get("/api/backup/database.zip").content
+    path = f"/tmp/feeds-backup-{uuid.uuid4().hex}.db"
+    try:
+        with zipfile.ZipFile(io.BytesIO(backup)) as zf:
+            open(path, "wb").write(zf.read("recipes.db"))
+        con = sqlite3.connect(path)
+        assert json.loads(con.execute("SELECT rules FROM feed_settings").fetchone()[0]) == ["roundup"]
+        assert json.loads(con.execute("SELECT rules FROM feeds").fetchone()[0]) == ["soup"]
+        assert con.execute("SELECT dismissed_by FROM feed_items").fetchall() == [("roundup",)]
+        con.close()
+    finally:
+        os.remove(path)

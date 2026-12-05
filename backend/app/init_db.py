@@ -203,9 +203,15 @@ def _migrate_and_setup_schema():
         feed_cols = {row[1] for row in cur.execute("PRAGMA table_info(feeds)")}
         if feed_cols and "final_url" not in feed_cols:
             cur.execute("ALTER TABLE feeds ADD COLUMN final_url VARCHAR")
+        # Keyword rules (0275).
+        for col, decl in (("rules", "TEXT NOT NULL DEFAULT '[]'"), ("last_ruled", "INTEGER NOT NULL DEFAULT 0")):
+            if feed_cols and col not in feed_cols:
+                cur.execute(f"ALTER TABLE feeds ADD COLUMN {col} {decl}")
         feed_item_cols = {row[1] for row in cur.execute("PRAGMA table_info(feed_items)")}
         if feed_item_cols and "listed_at" not in feed_item_cols:
             cur.execute("ALTER TABLE feed_items ADD COLUMN listed_at DATETIME")
+        if feed_item_cols and "dismissed_by" not in feed_item_cols:
+            cur.execute("ALTER TABLE feed_items ADD COLUMN dismissed_by TEXT")
 
         if table_exists:
             for col, decl in NEW_RECIPE_COLUMNS.items():
