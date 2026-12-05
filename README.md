@@ -181,7 +181,9 @@ undated item while the feed lists it).
 - **Tags** in three built-in groups (meal type, cooking style, main
   ingredient) plus your own, suggested from keywords in English and French.
   A tag typed on a recipe goes when no recipe has it any more; built-in
-  tags and those added in Settings stay.
+  tags and those added in Settings stay. Fish and Seafood are separate
+  main ingredients, and Vegetarian is never kept beside a meat, fish or
+  seafood tag: whatever saves both keeps the meat.
 - **Learning** (Settings → Learning) trains two small models on your
   corrected recipes, for reading imports and for tags; Settings shows how
   each scores against the rules.

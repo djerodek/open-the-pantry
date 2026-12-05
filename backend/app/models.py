@@ -379,3 +379,27 @@ def _hide_recently_deleted(state):
             and not state.execution_options.get("include_deleted", False)):
         state.statement = state.statement.options(
             with_loader_criteria(Recipe, lambda cls: cls.deleted_at.is_(None), include_aliases=True))
+
+
+@event.listens_for(Session, "before_flush")
+def _vegetarian_rule(session, flush_context, instances):
+    """Vegetarian is never kept beside a meat or fish tag (owner, 0280),
+    whatever saved the recipe: the edit form, Tags… on selected recipes, a
+    merge, an import, Add suggested tags. The meat or fish tag wins: the
+    tagger's Vegetarian only means "no meat word found"."""
+    from sqlalchemy import inspect as sa_inspect
+    from .ingestion.tagger import meat_tag_names
+    meat = None
+    for obj in list(session.new) + list(session.dirty):
+        if not isinstance(obj, Recipe):
+            continue
+        if obj not in session.new and not sa_inspect(obj).attrs.tags.history.has_changes():
+            continue
+        if meat is None:
+            meat = meat_tag_names()
+        tags = list(obj.tags)
+        veg = [t for t in tags if t.name == "Vegetarian" and t.category == "main_ingredient"]
+        if veg and any(t.rules_out_vegetarian or (t.category == "main_ingredient" and t.name in meat)
+                       for t in tags):
+            obj.tags = [t for t in tags if t not in veg]
+            obj.tags_text = " ".join(t.name for t in obj.tags)

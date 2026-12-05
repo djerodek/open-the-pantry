@@ -217,7 +217,10 @@ chacun gardant ses 50 éléments les plus récents des 30 derniers jours (un
   cuisson, ingrédient principal) plus les vôtres, suggérées d'après des
   mots-clés en anglais et en français. Une étiquette tapée sur une recette
   disparaît quand plus aucune recette ne l'a; les étiquettes intégrées et
-  celles ajoutées dans les Paramètres restent.
+  celles ajoutées dans les Paramètres restent. Poisson et Fruits de mer
+  sont des ingrédients principaux distincts, et Végétarien n'est jamais
+  gardé à côté d'une étiquette de viande, de poisson ou de fruits de mer :
+  ce qui enregistre les deux garde la viande.
 - **L'apprentissage** (Paramètres → Apprentissage) entraîne deux petits
   modèles sur vos recettes corrigées, pour lire les importations et pour
   les étiquettes; les Paramètres montrent le score de chacun face aux

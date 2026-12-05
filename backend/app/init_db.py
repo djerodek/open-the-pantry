@@ -29,6 +29,7 @@ SEED_TAGS = [
     ("Pork", "main_ingredient", None),
     ("Beef", "main_ingredient", None),
     ("Fish", "main_ingredient", None),
+    ("Seafood", "main_ingredient", None),      # apart from Fish since 0280
     ("Vegetarian", "main_ingredient", None),
     ("Game", "main_ingredient", None),
 ]
@@ -317,10 +318,21 @@ def init_db():
     from . import models
     db = SessionLocal()
     try:
+        new_seafood = db.query(models.Tag).filter_by(name="Seafood", category="main_ingredient").first() is None
         for name, category, subgroup in SEED_TAGS:
             existing = db.query(models.Tag).filter_by(name=name, category=category).first()
             if not existing:
                 db.add(models.Tag(name=name, category=category, subgroup=subgroup))
+        db.flush()
+        if new_seafood:
+            # Once, when Seafood first exists (a database from before 0280,
+            # or a backup of one restored): Fish recipes the tagger now calls
+            # Seafood get it, and lose Fish if it finds no fish (owner).
+            _split_fish_from_seafood(db, models)
+        # Vegetarian never beside a meat or fish tag (owner, 0280): the
+        # session's rule (models._vegetarian_rule) keeps it so from now on;
+        # recipes saved with both before lose Vegetarian.
+        _drop_vegetarian_beside_meat(db, models)
         # A tag whose group row is gone (deleted outside the app, or a restored
         # database) would vanish from the sidebar while still on recipes:
         # move it to Custom. (DeepSeek review.)
@@ -345,3 +357,50 @@ def init_db():
         db.commit()
     finally:
         db.close()
+
+
+def _split_fish_from_seafood(db, models):
+    from .ingestion.tagger import keyword_suggestions
+    fish = db.query(models.Tag).filter_by(name="Fish", category="main_ingredient").first()
+    seafood = db.query(models.Tag).filter_by(name="Seafood", category="main_ingredient").first()
+    if fish is None or seafood is None:
+        return
+    moved = added = 0
+    for r in list(fish.recipes):
+        found = {n for n, c, _ in keyword_suggestions(
+            r.title, [i.name or i.raw_line for i in r.ingredients], " ".join(s.text for s in r.steps))
+            if c == "main_ingredient"}
+        if "Seafood" not in found:
+            continue
+        if seafood not in r.tags:
+            r.tags.append(seafood)
+        if "Fish" in found:
+            added += 1
+        else:
+            r.tags.remove(fish)
+            moved += 1
+        r.tags_text = " ".join(t.name for t in r.tags)
+    if moved or added:
+        from .logging_setup import get_logger
+        get_logger("tags").info("Tags: Seafood apart from Fish: %d recipe(s) moved to Seafood, "
+                                      "%d given Seafood beside Fish", moved, added)
+
+
+def _drop_vegetarian_beside_meat(db, models):
+    from .ingestion.tagger import MEAT_FISH_TAGS
+    veg = db.query(models.Tag).filter_by(name="Vegetarian", category="main_ingredient").first()
+    if veg is None:
+        return
+    meat = {t.id for t in db.query(models.Tag).filter(
+        (models.Tag.category == "main_ingredient") & models.Tag.name.in_(MEAT_FISH_TAGS)
+        | models.Tag.rules_out_vegetarian.is_(True))}
+    dropped = 0
+    for r in list(veg.recipes):
+        if any(t.id in meat for t in r.tags):
+            r.tags.remove(veg)
+            r.tags_text = " ".join(t.name for t in r.tags)
+            dropped += 1
+    if dropped:
+        from .logging_setup import get_logger
+        get_logger("tags").info("Tags: Vegetarian removed from %d recipe(s) that also have a meat or fish tag",
+                                      dropped)

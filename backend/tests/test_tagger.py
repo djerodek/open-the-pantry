@@ -138,10 +138,11 @@ def test_stock_and_sauce_are_not_the_main_ingredient(title, ingredients, expect,
 @pytest.mark.parametrize("title", ["Moules de bouchot", "Moules de corde", "Moules en sauce", "Moules de Bretagne",
                                    "Moules à la marinière", "Moules à la crème", "Moules à l'ail", "Moules au beurre",
                                    "Moules au curry", "Moules frites"])
-def test_mussels_are_fish_0134(title):
+def test_mussels_are_seafood_0134(title):
     from app.ingestion.tagger import suggest_tags
     names = {t[0] for t in suggest_tags(title, [])}
-    assert "Fish" in names and "Vegetarian" not in names, (title, names)
+    # Seafood, apart from Fish since 0280 (owner).
+    assert "Seafood" in names and "Fish" not in names and "Vegetarian" not in names, (title, names)
 
 
 @pytest.mark.parametrize("text", ["moule à gâteau", "moule à tarte", "moules à muffins", "moule en silicone",
@@ -184,7 +185,7 @@ def test_suggest_for_the_edit_form(client):
         "title": "Weeknight Clam Pasta", "ingredients": ["1 lb clams", "linguine"], "steps": ["Simmer the sauce."],
         "current_tags": ["Dinner", "stovetop"]})
     got = {t["name"]: t["category"] for t in r.json()}
-    assert got.get("Fish") == "main_ingredient"
+    assert got.get("Seafood") == "main_ingredient"
     assert "Stovetop" not in got           # already listed (case-insensitive)
     assert "Vegetarian" not in got
 

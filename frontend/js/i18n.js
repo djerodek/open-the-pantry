@@ -1252,7 +1252,7 @@
     "Oven": "Four", "Stovetop": "Cuisinière", "Grill": "Gril", "Barbecue/Smoker": "Barbecue/Fumoir",
     "Deep Fryer": "Friteuse", "Pressure Cooker": "Autocuiseur", "Griddle": "Plaque chauffante",
     "Shaken": "Agité", "Stirred": "Remué", "Built": "Monté au verre", "Blended": "Mélangé",
-    "Chicken": "Poulet", "Pork": "Porc", "Beef": "Bœuf", "Fish": "Poisson",
+    "Chicken": "Poulet", "Pork": "Porc", "Beef": "Bœuf", "Fish": "Poisson", "Seafood": "Fruits de mer",
     "Vegetarian": "Végétarien", "Game": "Gibier",
   };
   const FR_GROUPS = {
@@ -1263,7 +1263,7 @@
     meal_type: ["Breakfast", "Brunch", "Lunch", "Dinner", "Snack", "Cocktails"],
     cooking_style: ["Oven", "Stovetop", "Grill", "Barbecue/Smoker", "Deep Fryer", "Pressure Cooker", "Griddle",
       "Shaken", "Stirred", "Built", "Blended"],
-    main_ingredient: ["Chicken", "Pork", "Beef", "Fish", "Vegetarian", "Game"],
+    main_ingredient: ["Chicken", "Pork", "Beef", "Fish", "Seafood", "Vegetarian", "Game"],
   };
 
   // Quebec typography: a non-breaking space before ":" and inside « ».

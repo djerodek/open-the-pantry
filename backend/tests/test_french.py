@@ -14,7 +14,7 @@ import pytest
     ("Soupe aux légumes", ["bouillon de légumes", "carottes"], "Mijoter à feu doux.", {"Vegetarian", "Stovetop"}, set()),
     ("Ragoût de porc", ["2 lb d'épaule de porc", "500 ml de bouillon de poulet"], "", {"Pork"}, {"Chicken"}),
     ("Pad thaï au tofu", ["tofu", "sauce de poisson"], "Faire sauter.", set(), {"Fish", "Vegetarian"}),
-    ("Moules marinières", ["2 lb de moules"], "", {"Fish"}, set()),
+    ("Moules marinières", ["2 lb de moules"], "", {"Seafood"}, {"Fish"}),
     ("Gâteau aux carottes", ["farine", "carottes"], "Beurrer deux moules à gâteau.", {"Vegetarian"}, {"Fish"}),
     ("Gigot d'agneau", ["1 gigot d'agneau", "ail"], "", set(), {"Vegetarian"}),
     ("Déjeuner du dimanche", ["oeufs", "bacon"], "", {"Breakfast", "Pork"}, set()),

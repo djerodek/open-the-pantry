@@ -14,14 +14,19 @@ KEYWORD_MAP = {
                  "pot roast", "prime rib", "ribeye", "rib eye", "sirloin", "flank steak",
                  "boeuf", "bavette", "surlonge", "contre-filet", "faux-filet", "rosbif", "queue de boeuf",
                  "pointe de poitrine"],
-        "Fish": ["salmon", "tuna", "cod", "halibut", "tilapia", "shrimp", "fish", "shellfish", "crab", "lobster",
-                 "trout", "mackerel", "sardine", "sardines", "anchovy", "anchovies", "prawn", "prawns",
-                 "mussel", "mussels", "moules", "clam", "clams", "oyster", "oysters", "scallop", "scallops",
-                 "squid", "calamari", "octopus", "haddock", "sea bass", "snapper",
-                 "poisson", "poissons", "saumon", "thon", "morue", "fletan", "crevette", "crevettes", "crabe",
-                 "homard", "truite", "maquereau", "anchois", "palourde", "palourdes", "huitre", "huitres",
-                 "petoncle", "petoncles", "calmar", "calmars", "pieuvre", "aiglefin", "vivaneau",
-                 "fruits de mer"],   # not "dore" (walleye): "until golden" is "jusqu'a ce que dore"
+        # Fish and Seafood apart (owner, 2026-12-04): shellfish, crustaceans
+        # and cephalopods are Seafood.
+        "Fish": ["salmon", "tuna", "cod", "halibut", "tilapia", "fish",
+                 "trout", "mackerel", "sardine", "sardines", "anchovy", "anchovies",
+                 "haddock", "sea bass", "snapper",
+                 "poisson", "poissons", "saumon", "thon", "morue", "fletan",
+                 "truite", "maquereau", "anchois", "aiglefin", "vivaneau"],
+                 # not "dore" (walleye): "until golden" is "jusqu'a ce que dore"
+        "Seafood": ["seafood", "shrimp", "shellfish", "crab", "lobster", "prawn", "prawns",
+                    "mussel", "mussels", "moules", "clam", "clams", "oyster", "oysters", "scallop", "scallops",
+                    "squid", "calamari", "octopus",
+                    "fruits de mer", "crevette", "crevettes", "crabe", "homard", "palourde", "palourdes",
+                    "huitre", "huitres", "petoncle", "petoncles", "calmar", "calmars", "pieuvre"],
         "Game": ["venison", "elk", "rabbit", "duck", "pheasant", "boar", "bison",
                  "gibier", "chevreuil", "cerf", "wapiti", "orignal", "lapin", "canard", "faisan", "sanglier"],
         "Vegetarian": [],  # handled specially: assigned when no meat/fish keyword matches
@@ -59,7 +64,7 @@ KEYWORD_MAP = {
     },
 }
 
-MEAT_FISH_TAGS = {"Chicken", "Pork", "Beef", "Fish", "Game"}
+MEAT_FISH_TAGS = {"Chicken", "Pork", "Beef", "Fish", "Seafood", "Game"}
 
 # Meat with no main-ingredient tag of its own. Matching one assigns no tag,
 # but does stop the Vegetarian suggestion: "Roast Leg of Lamb" and
@@ -77,7 +82,7 @@ NOT_VEGETARIAN = ["lamb", "mutton", "veal", "goat", "turkey", "quail", "goose", 
 # Stocks, broths and sauces made from an animal flavour a dish; they aren't
 # its main ingredient. Found in real recipes: "chicken stock" tagged an
 # Irish beef stew and a pork noodle dish Chicken, and "oyster sauce" tagged
-# a pork stir-fry Fish. These phrases are taken out before the main
+# a pork stir-fry Fish (Seafood now). These phrases are taken out before the main
 # ingredient is looked for -- but still rule out Vegetarian.
 # 0279 (owner, with review-0278 #1): also gravy, seasoning, powder and salt,
 # "chicken-style broth" and "chicken-flavoured stock", and condensed "cream
@@ -94,7 +99,7 @@ _FLAVOURING = re.compile(
 )
 
 # "un moule a gateau", "deux moules a muffins": in French a moule is also a
-# baking tin. Removed before looking for Fish, only when what follows names
+# baking tin. Removed before looking for Seafood, only when what follows names
 # a tin: "moules de bouchot", "moules en sauce", "moules a la creme" are
 # mussels (DeepSeek and GPT reviews of 0132/0134: any "moules a/de/en ..."
 # was taken for a tin). Text is accent-folded first.
