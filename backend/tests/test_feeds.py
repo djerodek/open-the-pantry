@@ -2208,3 +2208,20 @@ def test_one_item_by_id(client, web):
     r = client.get(f"/api/feed-items/{listed['id']}")
     assert r.status_code == 200 and r.json() == listed
     assert client.get("/api/feed-items/999999").status_code == 404
+
+
+def test_a_cleared_item_stays_gone(client, web):
+    """GPT review of 0299: after Clear dismissed, an item can't be fetched
+    by id (an old #feeds-item-<id> link), previewed or added back; a
+    dismissed one still can, as the Dismissed tab allows."""
+    one_feed(web, client, [{"title": "Cleared cake", "link": "https://blog.example/cleared", "date": recent()}])
+    item = items(client)["items"][0]
+    client.post(f"/api/feed-items/{item['id']}/dismiss", headers=H)
+    assert client.get(f"/api/feed-items/{item['id']}").json()["state"] == "dismissed"
+    assert client.post("/api/feed-items/clear-dismissed", headers=H).json() == {"count": 1}
+    assert client.get(f"/api/feed-items/{item['id']}").status_code == 404
+    for action in ("preview", "add"):
+        r = client.post(f"/api/feed-items/{item['id']}/{action}", headers=H)
+        assert r.status_code == 404, action
+        assert r.json()["detail"] == "This item is no longer in your feeds."
+    assert "https://blog.example/cleared" not in web.urls()       # nothing fetched

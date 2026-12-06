@@ -1032,6 +1032,18 @@ def test_a_link_to_one_post_opens_its_preview(server, page, feeds):
     assert pg.evaluate("location.hash") == "#feeds"
     assert pg.is_visible("#feeds-page")
     pg.keyboard.press("Escape")
-    pg.goto(f"{server['url']}/#feeds-item-999999")
-    wait_until(pg, "document.querySelector('#status-region').textContent.includes('no longer in your feeds')")
+    # Gone (an unknown id), or cleared since the link was made (GPT review
+    # of 0299): the server says so, no preview opens, the page says so.
+    cleared = feeds.item(f, "Cleared since", state="cleared")
+    for gone in (999999, cleared):
+        pg.goto(server["url"])
+        pg.wait_for_selector("#topbar-ref-toggle")
+        pg.evaluate("""() => { window.__said = []; const region = document.querySelector('#status-region');
+          new MutationObserver(() => window.__said.push(region.textContent))
+            .observe(region, { childList: true, characterData: true, subtree: true }); }""")
+        with pg.expect_response(lambda r, gone=gone: r.url.endswith(f"/api/feed-items/{gone}")) as answer:
+            pg.goto(f"{server['url']}/#feeds-item-{gone}")
+        assert answer.value.status == 404
+        wait_until(pg, "window.__said.some((t) => t.includes('no longer in your feeds'))")
+        assert pg.is_hidden("#recipe-detail-overlay")
     p.check_clean()

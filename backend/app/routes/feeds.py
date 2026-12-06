@@ -25,6 +25,10 @@ router = APIRouter()
 ITEM_NOT_FOUND = "This item is no longer in your feeds."
 FEED_NOT_FOUND = "This feed is no longer in your list."
 FEED_TAB = ("new", "seen", "added")
+# What the two tabs show. A cleared item (Clear dismissed) is in neither and
+# stays out: an old link to it (#feeds-item-<id>) finds nothing, and it
+# can't be previewed or added back (GPT review of 0299).
+LISTED = FEED_TAB + ("dismissed",)
 
 
 def _feed_out(f: models.Feed) -> dict:
@@ -248,7 +252,7 @@ def get_item(item_id: schemas.DbId, db: Session = Depends(get_db)):
     """One item, as the list gives it: for a link to it (What to eat?'s
     "Add it from the Feeds page" opens its preview; owner, 2026-12-06)."""
     row = (db.query(models.FeedItem, models.Feed.name).join(models.Feed, models.Feed.id == models.FeedItem.feed_id)
-           .filter(models.FeedItem.id == item_id).first())
+           .filter(models.FeedItem.id == item_id, models.FeedItem.state.in_(LISTED)).first())
     if row is None:
         raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)
     item, name = row
@@ -385,11 +389,12 @@ def _draft(link: str):
 
 def _load_item(item_id: int):
     """(item, feed name) as plain values, the session closed: nothing is held
-    open during a page fetch."""
+    open during a page fetch. A cleared item is gone, as for the tabs; one
+    cleared while an Add runs is the Add's own business (it keeps it)."""
     db = SessionLocal()
     try:
         row = db.query(models.FeedItem, models.Feed.name).join(models.Feed, models.Feed.id == models.FeedItem.feed_id) \
-            .filter(models.FeedItem.id == item_id).first()
+            .filter(models.FeedItem.id == item_id, models.FeedItem.state.in_(LISTED)).first()
         if row is None:
             raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)
         item, name = row
