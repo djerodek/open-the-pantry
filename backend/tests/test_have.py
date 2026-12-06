@@ -96,6 +96,8 @@ def uses(item, line):
     ("cheese", "4 oz cream cheese"),                                 # owner: fine as it is
     ("ramen", "8 oz wheat noodles, lo mein, or ramen noodles"),     # a noodle named by its kind
     ("udon", "1 lb udon noodles"),
+    ("bouillon", "1 cube de bouillon de poulet"),
+    ("peanut butter", "1 cup peanut butter chips"),
     # Perplexity review of 0290: œ written out.
     ("boeuf", "500 g de bœuf haché"),
     ("bœuf broth", "1 cup bœuf or vegetable broth"),
@@ -156,6 +158,10 @@ def test_an_ingredient_used(item, line):
     ("chopped", "1 onion, chopped, or 1 shallot"),
     ("egg", "8 oz egg noodles"),
     ("rice", "8 oz rice noodles"),
+    # review-0300 #3 and N2.
+    ("poulet", "1 cube de bouillon de poulet"),
+    ("butter", "1 cup peanut butter chips"),
+    ("butter", "12 peanut butter cups"),
 ])
 def test_an_ingredient_not_used(item, line):
     assert not uses(item, line)
@@ -309,6 +315,13 @@ def test_suggestions(client):
                                                  "2 zibbo cloves minced or pressed"]))
         assert set(get("zibbo")) == {"zibbo cloves minced", "zibbo cream"}
         assert "pressed" not in get("pressed")
+        # review-0300 N3: comma-list notes, and "of water" is water.
+        ids.append(_recipe(client, f"F {sfx}", ["2 cans zibbo beans, such as lima, or great Northern",
+                                                 "1 tsp zibbo sauce or zibbo flakes, or both!",
+                                                 "3 cups of zibbowater or chicken broth"]))
+        names = get("such") + get("both") + get("of ")
+        assert not any(n.startswith(("such", "both", "of ")) for n in names), names
+        assert "zibbowater" in get("zibbowat")
     finally:
         client.post("/api/recipes/batch-delete", headers=H, json={"ids": ids})
         for rid in ids:

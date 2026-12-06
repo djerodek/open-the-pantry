@@ -431,10 +431,15 @@ def _scan_batch_email(msg, subject: str, handle, known=None) -> None:
                   subject, len(urls), len(found["footer_links"]))
     # The links left out, named in the reply (review-0248 N3): the log was
     # the only place that said.
-    for url in found["footer_links"]:
+    # At most 10, then a count: a forwarded newsletter can hold a hundred
+    # (review-0300 #2).
+    for url in found["footer_links"][:MAX_NOTED_LINKS]:
         why = ("a link to your own email domain" if url in found.get("own_links", [])
                else "a footer or social link")
         handle({"success": False, "note": True, "error": f"link {url} — {why}"}, subject)
+    if len(found["footer_links"]) > MAX_NOTED_LINKS:
+        handle({"success": False, "note": True,
+                "error": f"{len(found['footer_links']) - MAX_NOTED_LINKS} more footer or social link(s)"}, subject)
     for i, url in enumerate(urls):
         if time.monotonic() > deadline:
             handle({"success": False, "error": f"{len(urls) - i} link(s) not tried: the email reached the "
@@ -804,6 +809,8 @@ def scan_inbox_now():
 # sends per hour across the app: enough for sharing with family, and a cap
 # on what anyone who can reach the app could send through your account.
 MAX_EMAIL_RECIPIENTS = 5
+# A batch reply names at most this many links not followed, then counts the rest.
+MAX_NOTED_LINKS = 10
 MAX_RECIPE_EMAILS_PER_HOUR = 10
 MAX_RECENT_RECIPIENTS = 20
 _recipe_email_times: deque = deque()   # (monotonic time, token) per send in the last hour

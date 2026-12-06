@@ -1722,6 +1722,22 @@ def test_the_result_email_lists_links_not_followed_apart(client):
         db.close()
 
 
+def test_a_batch_reply_names_ten_links_left_out_then_counts(client, monkeypatch):
+    """review-0300 #2: a forwarded newsletter's hundred footer links don't
+    make a hundred-line reply: ten named, then how many more."""
+    tag = uuid.uuid4().hex[:6]
+    good = f"https://example.com/r/{tag}"
+    social = "\n".join(f"https://www.instagram.com/p/{tag}{i}" for i in range(25))
+    msg = _make_email(subject="[RECIPES] many", body=f"{good}\n{social}")
+    body, fetched = _scan_batch(client, monkeypatch, msg, _Linked)
+    try:
+        notes = [m for m in body["messages"] if m.startswith("NOT FOLLOWED")]
+        assert len(notes) == 11
+        assert notes[-1] == 'NOT FOLLOWED: "[RECIPES] many": 15 more footer or social link(s)'
+    finally:
+        _cleanup(client, body)
+
+
 def test_notes_alone_get_a_neutral_subject(client):
     """Perplexity review of 0296: a result email with only links not
     followed isn't marked [SUCCESS]; [NOTE], in both languages."""

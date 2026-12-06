@@ -145,6 +145,12 @@
     if (!res.ok) {
       const err = new Error(String(res.status));
       err.status = res.status;
+      // The server's reason, as the Feeds page shows it ("Could not
+      // resolve host.", a blog's refusal); review-0300 N1.
+      try {
+        const body = await res.json();
+        if (body && typeof body.detail === "string") err.detail = body.detail;
+      } catch { /* not JSON */ }
       throw err;
     }
     return res.json();
@@ -152,6 +158,7 @@
 
   function errorText(err) {
     if (err && err.status === 429) return tx("Too many requests just now. Wait a moment and try again.");
+    if (err && err.status === 422 && err.detail) return err.detail;
     if (err && err.status) return tx("The server returned an error ({1}).", { 1: err.status });
     return tx("Couldn't reach Open the Pantry. Check your connection and try again.");
   }

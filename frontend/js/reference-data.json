@@ -1,6 +1,7 @@
 {
   "checked": "2026-11-23",
   "sources": {
+    "kab": {"title": {"en": "The best substitute for brown sugar", "fr": "The best substitute for brown sugar (en anglais)"}, "publisher": {"en": "King Arthur Baking (PJ Hamel)", "fr": "King Arthur Baking (PJ Hamel)"}, "date": {"en": "March 4, 2020", "fr": "4 mars 2020"}, "url": "https://kingarthurbaking.com/blog/2020/03/04/substitute-for-brown-sugar"},
     "sha": {
       "title": {"en": "Ingredient Substitutions (handout)", "fr": "Ingredient Substitutions (document, en anglais)"},
       "publisher": {"en": "Saskatchewan Health Authority", "fr": "Saskatchewan Health Authority"},
@@ -102,11 +103,11 @@
       {
         "item": {"en": "Brown sugar, packed, 1 cup (250 mL)", "fr": "Cassonade tassée, 1 tasse (250 mL)"},
         "use": [
-          {"en": "1 cup (250 mL) white sugar + ¼ cup (60 mL) molasses; use ¼ cup (60 mL) less of the recipe's liquid", "fr": "1 tasse (250 mL) de sucre blanc + ¼ tasse (60 mL) de mélasse; mettez ¼ tasse (60 mL) de moins du liquide de la recette"},
+          {"en": "1 cup (250 mL) white sugar + 2 tsp (10 mL) molasses for light brown, 1 tbsp (15 mL) for dark", "fr": "1 tasse (250 mL) de sucre blanc + 2 c. à thé (10 mL) de mélasse pour de la cassonade dorée, 1 c. à soupe (15 mL) pour de la foncée"},
           {"en": "1 cup (250 mL) white sugar", "fr": "1 tasse (250 mL) de sucre blanc"}
         ],
         "note": {"en": "White sugar alone: less moist, with less caramel taste.", "fr": "Le sucre blanc seul : moins moelleux, avec moins de goût de caramel."},
-        "src": ["sha", "ndsu", "nmsu", "csu"]
+        "src": ["kab", "sha", "ndsu", "nmsu", "csu"]
       },
       {
         "item": {"en": "White sugar, 1 cup (250 mL)", "fr": "Sucre blanc, 1 tasse (250 mL)"},
@@ -231,7 +232,7 @@
         "src": ["ndsu"]
       }
     ],
-    "sources": ["sha", "ndsu", "nmsu", "csu"]
+    "sources": ["sha", "ndsu", "nmsu", "csu", "kab"]
   },
 
   "cooking": {

@@ -172,8 +172,11 @@ def _required(words: tuple[str, ...]) -> str | None:
     if len(words) < 2:
         return None
     last, before = word_key(words[-1]), word_key(words[-2])
-    if last == "butter" and before in _NOT_BUTTER:
-        return words[-2]
+    # Peanut butter anywhere in the name: "peanut butter chips" and "cups"
+    # aren't butter either (review-0300 N2).
+    for mod, word in zip(words, words[1:], strict=False):
+        if word_key(word) == "butter" and word_key(mod) in _NOT_BUTTER:
+            return mod
     if last == "flake" and before in _FLAKY:
         return words[-1]
     # French: "beurre d'arachide", "flocons de piment".
@@ -195,6 +198,12 @@ def _head(words: tuple[str, ...]) -> str | None:
     # A cube is a product only as a bouillon or stock cube (its head is the
     # bouillon) or after what it's made of ("chicken cube"); a sugar cube is
     # sugar, ice cubes are ice (review-0289 #4).
+    # French: "1 cube de bouillon de poulet" is bouillon (review-0300 #3).
+    if len(words) > 2 and words[0] in _CUBES and words[1] in _FRENCH_LINK:
+        if words[2] in PRODUCT_WORDS:
+            return words[2]
+        if word_key(words[2]) in _KINDS:
+            return words[0]
     if words[-1] in _CUBES:
         if len(words) > 1 and words[-2] in PRODUCT_WORDS:
             return words[-2]
@@ -416,9 +425,9 @@ _names: dict = {"at": 0.0, "list": []}
 
 
 _NOT_NAMES = frozenset(word_key(w) for w in ("more", "less", "pressed", "plus", "divided", "packed", "needed",
-                                              "about", "extra", "optional"))
+                                              "about", "extra", "optional", "both"))
 _NOTE_WORDS = frozenset(word_key(w) for w in ("will", "if", "equivalent", "liking", "taste", "work", "works",
-                                              "use", "your", "you"))
+                                              "use", "your", "you", "such"))
 
 
 def _name_list(db: Session) -> list[str]:
@@ -438,7 +447,8 @@ def _name_list(db: Session) -> list[str]:
         if line is None:
             continue
         for name in line.names:
-            label = " ".join(name.lower().split())[:HAVE_CHARS]
+            # "of water" ("3 cups of water or…") is water (review-0300 N3).
+            label = re.sub(r"^(?:of|de|d')\s*", "", " ".join(name.lower().split()))[:HAVE_CHARS]
             key = stems(label)
             # Not a parse's leftovers: an amount the parser left ("180g
             # bacon", "11b. boneless") or OCR lines run together (review-0278
