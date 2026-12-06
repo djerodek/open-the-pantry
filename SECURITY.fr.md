@@ -50,7 +50,8 @@ Son fonctionnement :
   courriel reste dans l'application). En mode Fils, elle montre aussi les
   articles de la page Fils ni écartés ni ajoutés, et en lire un fait
   chercher sa page par le serveur (seulement des adresses déjà dans les
-  fils, avec les protections du lecteur de liens). Elle est en `http://`
+  fils, avec les protections du lecteur de liens; la requête exige
+  `X-Requested-With`, donc la page d'un autre site ne peut pas la lancer). Elle est en `http://`
   seulement, et en lecture seule : rien n'y marque un article comme vu.
 - **Les autres sites Web ne peuvent pas utiliser l'application par votre
   navigateur.**

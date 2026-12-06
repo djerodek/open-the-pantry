@@ -966,3 +966,45 @@ def test_what_to_eat_picks_a_feed_post(server, api, page, feeds):
         p.check_clean()
     finally:
         api.put("/api/picker/settings", json={"enabled": False})
+
+
+def test_what_to_eat_switching_source_drops_what_was_running(server, api, page, feeds):
+    """GPT review of 0296: a Library pick still shuffling when Feeds is
+    chosen doesn't land or put the Library card back; and of two quick
+    switches, a slow answer for the first doesn't redraw the choices."""
+    add_recipe(api, f"Library dish {uuid.uuid4().hex[:6]}", tags=[{"name": "Dinner", "category": "meal_type"}])
+    for i in range(4):
+        add_recipe(api, f"Shuffle filler {uuid.uuid4().hex[:6]} {i}")
+    f = feeds.add("Race Kitchen")
+    feeds.item(f, "Race post")
+    assert api.put("/api/picker/settings", json={"enabled": True}).status_code == 200
+    try:
+        p = page()
+        pg = p.page
+        pg.goto(server["picker_url"])
+        pg.wait_for_selector("#source-switch:not([hidden])")
+        pg.click("#pick-button")
+        wait_until(pg, "!!document.querySelector('.stage-card--shuffling')")          # the reel is playing
+        pg.click("[data-source='feeds']")
+        pg.wait_for_timeout(1500)                                                   # past the reel's end
+        assert pg.locator(".stage-card--result").count() == 0
+        assert pg.locator("#result-card-slot .stage-card--idle").count() == 1
+        assert pg.is_hidden("#hide-button")
+        # Feeds' options held back 1.5 s; Library chosen meanwhile wins.
+        pg.click("[data-source='library']")
+        pg.wait_for_selector("#choices .chip")
+        pg.evaluate("""() => {
+          const real = window.fetch;
+          window.fetch = (url, options) => String(url).includes('source=feeds')
+            ? real(url, options).then((r) => new Promise((ok) => setTimeout(() => ok(r), 1500)))
+            : real(url, options);
+        }""")
+        pg.click("[data-source='feeds']")
+        pg.click("[data-source='library']")
+        pg.wait_for_timeout(2000)
+        assert pg.get_attribute("[data-source='library']", "aria-pressed") == "true"
+        assert pg.is_hidden("#feeds-hint")
+        assert pg.locator("#choices .chip", has_text="Dinner").count() == 1
+        p.check_clean()
+    finally:
+        api.put("/api/picker/settings", json={"enabled": False})

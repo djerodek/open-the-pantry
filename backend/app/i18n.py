@@ -115,6 +115,8 @@ _FR_PATTERNS = [
     # Request guards
     _p(r"This host name isn't allowed\. Add it to RECIPE_APP_ALLOWED_HOSTS in docker-compose\.yml\.",
        "Ce nom d'hôte n'est pas autorisé. Ajoutez-le à RECIPE_APP_ALLOWED_HOSTS dans docker-compose.yml."),
+    _p(r"Missing X-Requested-With header\. This request must come from the What to eat\? page\.",
+       "En-tête X-Requested-With manquant. Cette requête doit venir de la page On mange quoi?."),
     _p(r"Missing X-Requested-With header\. Requests that change data must send it\.",
        "En-tête X-Requested-With manquant. Les requêtes qui modifient des données doivent l'envoyer."),
     _p(r"Missing or invalid X-API-Key header\.", "En-tête X-API-Key manquant ou invalide."),

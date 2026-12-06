@@ -1026,23 +1026,29 @@ def test_a_feed_post_read_on_the_picker_port(client, picker_client, posts, monke
                                total_time=None, ingredients=["2 cups strawberries"], steps=["Hull them."],
                                final_url=link + "?ref=1")
     monkeypatch.setattr(feed_routes, "_draft", draft)
-    r = picker_client.get(f"/api/picker/feed-items/{posts['new']}")
+    xrw = {"X-Requested-With": "XMLHttpRequest"}
+    # GPT review of 0296: it fetches a page, so another site's <img> can't
+    # start it (a cross-site GET has no such header).
+    r = picker_client.get(f"/api/picker/feed-items/{posts['new']}", headers={"Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403 and calls == []
+    r = picker_client.get(f"/api/picker/feed-items/{posts['new']}", headers=xrw)
     assert r.status_code == 200
     got = r.json()
     assert got["kind"] == "feed" and got["title"] == "Strawberry Shortcake" and got["ingredients"] == ["2 cups strawberries"]
     assert got["source_url"].endswith("/new?ref=1") and got["thumbnail_url"] == "https://img.example/s.jpg"
-    picker_client.get(f"/api/picker/feed-items/{posts['new']}")
+    picker_client.get(f"/api/picker/feed-items/{posts['new']}", headers=xrw)
     assert len(calls) == 1                                            # the preview cache, shared with Feeds
     with SessionLocal() as db:
         assert db.get(models.FeedItem, posts["new"]).state == "new"   # read-only: not marked seen
     for key in ("dismissed", "added"):
-        r = picker_client.get(f"/api/picker/feed-items/{posts[key]}", headers={"Accept-Language": "fr"})
+        r = picker_client.get(f"/api/picker/feed-items/{posts[key]}", headers=xrw)
         assert r.status_code == 404, key
-    assert picker_client.get(f"/api/picker/feed-items/{posts['added']}").json()["detail"] == "Feed post not found"
+    assert picker_client.get(f"/api/picker/feed-items/{posts['added']}", headers=xrw).json()["detail"] == \
+        "Feed post not found"
 
     def refused(link):
         raise SiteRefusedError("picker-x.example refused the request (HTTP 403).")
     monkeypatch.setattr(feed_routes, "_draft", refused)
-    r = picker_client.get(f"/api/picker/feed-items/{posts['seen']}")
+    r = picker_client.get(f"/api/picker/feed-items/{posts['seen']}", headers=xrw)
     assert r.status_code == 422                                       # the Feeds page's reason
     assert picker_client.post(f"/api/picker/feed-items/{posts['seen']}").status_code == 404   # GET only there

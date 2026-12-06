@@ -43,7 +43,8 @@ How it works:
   JSON; Email PDF stays in the main app). In its Feeds mode it also shows
   the Feeds page's posts not dismissed or added, and reading one makes the
   server fetch that post's page (only addresses already in the feeds,
-  through the link fetcher's guards). It is plain `http://` and read-only:
+  through the link fetcher's guards; the request needs `X-Requested-With`,
+  so another site's page can't start it). It is plain `http://` and read-only:
   nothing it does marks a post seen.
 - **Other websites can't use the app through your browser.**
   - Requests must use an IP address, `localhost`, or a local name (`.local`,

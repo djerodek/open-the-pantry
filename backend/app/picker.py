@@ -651,11 +651,20 @@ def _random_feed_post(db: Session, in_season: bool | None, month: int | None, hi
 
 
 @router.get("/api/picker/feed-items/{item_id}")
-def picker_feed_item(item_id: schemas.DbId):
+def picker_feed_item(item_id: schemas.DbId, request: Request):
     """A feed post's recipe to read, as the Feeds page's preview reads it
     (the post's page through the URL import, kept in the same preview
     cache), for a post this port can pick (new or seen). Read-only: unlike
-    the Feeds page's preview, it doesn't mark the post seen."""
+    the Feeds page's preview, it doesn't mark the post seen.
+
+    A GET that fetches a page, so it wants X-Requested-With, as the main
+    port's writes do (GPT review of 0296): another site's <img> or link
+    can't send it, and a script from another origin would need a preflight
+    this port never answers. Without it, a page anywhere could make the
+    server fetch feed posts."""
+    if request.headers.get("x-requested-with") != "XMLHttpRequest":
+        raise HTTPException(status_code=403, detail="Missing X-Requested-With header. "
+                                                    "This request must come from the What to eat? page.")
     from .routes import feeds as feed_routes
     from . import feeds
     with SessionLocal() as db:

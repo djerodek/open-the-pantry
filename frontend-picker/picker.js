@@ -138,7 +138,10 @@
   }
 
   async function api(path) {
-    const res = await fetch(path, { headers: { "X-App-Lang": LANG }, cache: "no-store" });
+    // X-Requested-With: a post's preview fetches its page, so that route
+    // wants proof the request comes from this page (GPT review of 0296).
+    const res = await fetch(path, { headers: { "X-App-Lang": LANG, "X-Requested-With": "XMLHttpRequest" },
+      cache: "no-store" });
     if (!res.ok) {
       const err = new Error(String(res.status));
       err.status = res.status;
@@ -868,16 +871,26 @@
       if (b.dataset.source === state.source || !SOURCES.includes(b.dataset.source)) return;
       state.source = b.dataset.source;
       saveChoices();
-      // Another pool, another round; a pick still running is dropped.
+      // Another pool, another round. A pick still running is dropped and,
+      // as after Clear, doesn't put its screen back (GPT review of 0296):
+      // the waiting card stays.
       state.shown = [];
       state.current = null;
       state.generation += 1;
+      state.cleared = true;
       showArea({});
+      showIdle();
       start();
     });
   });
 
+  // Only the latest start() writes: switching twice quickly leaves the
+  // first one's options unused (GPT review of 0296).
+  let startTicket = 0;
+
   async function start() {
+    const ticket = ++startTicket;
+    const stale = () => ticket !== startTicket;
     $("#load-error").hidden = true;
     $("#choices-loading").hidden = false;
     const saved = loadChoices();
@@ -888,12 +901,15 @@
     let options;
     try {
       options = await api(`/api/picker/options?month=${MONTH}${state.source === "feeds" ? "&source=feeds" : ""}`);
+      if (stale()) return;
       if (state.source === "feeds" && !options.total) {
         // The posts have been dismissed or added since: back to the library.
         state.source = "library";
         options = await api(`/api/picker/options?month=${MONTH}`);
+        if (stale()) return;
       }
     } catch (err) {
+      if (stale()) return;
       $("#choices-loading").hidden = true;
       $("#load-error-text").textContent = errorText(err);
       $("#load-error").hidden = false;
