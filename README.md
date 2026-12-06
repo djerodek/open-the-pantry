@@ -200,9 +200,12 @@ posts from the last 30 days.
 A small read-only page on port 8091 that picks a random recipe from your
 choices: a chip tapped twice leaves its recipes out ("dinner, no fish"),
 In season keeps this month's Quebec produce, and **Not this one** hides a
-recipe on that device. Turn it on in Settings → What to eat?. **It has no
-login**: anyone who can reach the port can read every recipe it can pick,
-notes included, and download it from Share (all but Email PDF). If 8091 is
+recipe on that device. A Library / Feeds switch picks instead from the
+posts on the Feeds page not dismissed or added (In season only applies;
+tapping one reads its recipe, added from the Feeds page). Turn it on in
+Settings → What to eat?. **It has no login**: anyone who can reach the port
+can read every recipe it can pick, notes included, and download it from
+Share (all but Email PDF), and read those feed posts. If 8091 is
 taken, publish another port (e.g. `"9000:8091"`) and set
 `RECIPE_APP_PICKER_PUBLIC_PORT: "9000"`; behind a proxy, set
 `RECIPE_APP_PICKER_PUBLIC_URL` and `RECIPE_APP_PUBLIC_URL`.

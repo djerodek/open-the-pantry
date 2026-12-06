@@ -111,7 +111,7 @@ def test_options_list_only_tags_and_paces_on_pickable_recipes(client, pk):
     assert "Cocktails" not in by["meal_type"]
     assert not any(t["subgroup"] == "cocktail" for t in o["cooking_style"])
     assert {"Shaken", "Stirred", "Built", "Blended"}.isdisjoint(by["cooking_style"])
-    assert set(o) == {"meal_type", "cooking_style", "main_ingredient", "pace", "language", "total", "main_url"}
+    assert set(o) == {"meal_type", "cooking_style", "main_ingredient", "pace", "language", "total", "feeds", "main_url"}
     assert all(t["count"] > 0 for cat in by.values() for t in cat.values())
     assert [p["value"] for p in o["pace"]] == [v for v in ("quick", "moderate", "long")
                                                if v in {p["value"] for p in o["pace"]}]
@@ -940,3 +940,109 @@ def test_french_manifest(picker_client):
     assert r.status_code == 200
     body = json.loads(r.content)
     assert body["name"] == "On mange quoi?" and body["start_url"] == "/" and body["lang"] == "fr"
+
+
+# --- Feeds as a source (owner, 2026-12-06) -----------------------------------
+
+@pytest.fixture
+def posts(client):
+    """A feed with a post in each state; the posts removed after."""
+    from datetime import datetime as dt
+
+    from app import feeds, models
+    from app.database import SessionLocal
+    now = dt(2026, 7, 10)
+    tag = uuid.uuid4().hex[:6]
+    with SessionLocal() as db:
+        db.query(models.FeedItem).delete()
+        feed = models.Feed(url=f"https://picker-{tag}.example/feed", name="Picker blog", created_at=now)
+        db.add(feed)
+        db.flush()
+        feed_id = feed.id
+        ids = {}
+        for key, title, summary, state, thumb in (
+                ("new", "Strawberry shortcake", "Fresh strawberries and cream.", "new", "https://img.example/s.jpg"),
+                ("seen", "Braised short ribs", "A winter dish.", "seen", "http://img.example/plain.jpg"),
+                ("dismissed", "Gift guide", "", "dismissed", None),
+                ("added", "Lentil soup", "", "added", None)):
+            item = models.FeedItem(feed_id=feed_id, identifier=f"{tag}-{key}", title=title, summary=summary,
+                                   link=f"https://picker-{tag}.example/{key}", thumbnail_url=thumb,
+                                   first_seen_at=now, effective_at=now, state=state)
+            db.add(item)
+            db.flush()
+            ids[key] = item.id
+        db.commit()
+    feeds.preview_cache.clear()
+    yield ids
+    with SessionLocal() as db:
+        db.query(models.FeedItem).delete()
+        db.query(models.Feed).filter(models.Feed.id == feed_id).delete()
+        db.commit()
+    feeds.preview_cache.clear()
+
+
+def test_feed_posts_as_a_source(client, posts):
+    """New and seen posts can be picked; dismissed and added ones can't. The
+    library's options say how many; source=feeds counts only In season."""
+    assert client.get("/api/picker/options").json()["feeds"] == 2
+    o = client.get("/api/picker/options", params={"source": "feeds", "month": 7}).json()
+    assert o["total"] == 2 and o["in_season"] == 1                   # strawberries in July
+    assert o["meal_type"] == o["cooking_style"] == o["main_ingredient"] == o["pace"] == o["language"] == []
+    picked = set()
+    for _ in range(40):
+        r = client.get("/api/picker/random", params={"source": "feeds"}).json()
+        picked.add(r["recipe"]["id"])
+        assert r["match_count"] == 2 and r["recipe"]["kind"] == "feed" and r["recipe"]["feed"] == "Picker blog"
+    assert picked == {posts["new"], posts["seen"]}
+    r = client.get("/api/picker/random", params={"source": "feeds", "in_season": "true", "month": 7}).json()
+    assert r["recipe"]["id"] == posts["new"] and r["recipe"]["thumbnail_url"] == "https://img.example/s.jpg"
+    r = client.get("/api/picker/random", params={"source": "feeds", "in_season": "false", "month": 7}).json()
+    assert r["recipe"]["id"] == posts["seen"] and r["recipe"]["thumbnail_url"] is None    # http: not loaded
+    # Hidden on this device, and the round's exclusions, are the posts' ids.
+    r = client.get("/api/picker/random", params={"source": "feeds", "hidden": posts["new"]}).json()
+    assert r["recipe"]["id"] == posts["seen"] and r["match_count"] == 1
+    r = client.get("/api/picker/random",
+                   params={"source": "feeds", "exclude": [posts["new"], posts["seen"]]}).json()
+    assert r["exhausted"] and r["recipe"] is None
+    # Library picks never return a post.
+    assert (client.get("/api/picker/random").json()["recipe"] or {}).get("kind") != "feed"
+
+
+def test_a_feed_post_read_on_the_picker_port(client, picker_client, posts, monkeypatch):
+    """The post's recipe, as the Feeds page's preview reads it, on the
+    picker port (GET); the post stays new; a dismissed or added post is a
+    404; a refusal is the Feeds page's message."""
+    from types import SimpleNamespace
+
+    from app import models
+    from app.database import SessionLocal
+    from app.ingestion.url_ingest import SiteRefusedError
+    from app.routes import feeds as feed_routes
+    calls = []
+
+    def draft(link):
+        calls.append(link)
+        return SimpleNamespace(title="Strawberry Shortcake", servings="6", prep_time="20 min", cook_time=None,
+                               total_time=None, ingredients=["2 cups strawberries"], steps=["Hull them."],
+                               final_url=link + "?ref=1")
+    monkeypatch.setattr(feed_routes, "_draft", draft)
+    r = picker_client.get(f"/api/picker/feed-items/{posts['new']}")
+    assert r.status_code == 200
+    got = r.json()
+    assert got["kind"] == "feed" and got["title"] == "Strawberry Shortcake" and got["ingredients"] == ["2 cups strawberries"]
+    assert got["source_url"].endswith("/new?ref=1") and got["thumbnail_url"] == "https://img.example/s.jpg"
+    picker_client.get(f"/api/picker/feed-items/{posts['new']}")
+    assert len(calls) == 1                                            # the preview cache, shared with Feeds
+    with SessionLocal() as db:
+        assert db.get(models.FeedItem, posts["new"]).state == "new"   # read-only: not marked seen
+    for key in ("dismissed", "added"):
+        r = picker_client.get(f"/api/picker/feed-items/{posts[key]}", headers={"Accept-Language": "fr"})
+        assert r.status_code == 404, key
+    assert picker_client.get(f"/api/picker/feed-items/{posts['added']}").json()["detail"] == "Feed post not found"
+
+    def refused(link):
+        raise SiteRefusedError("picker-x.example refused the request (HTTP 403).")
+    monkeypatch.setattr(feed_routes, "_draft", refused)
+    r = picker_client.get(f"/api/picker/feed-items/{posts['seen']}")
+    assert r.status_code == 422                                       # the Feeds page's reason
+    assert picker_client.post(f"/api/picker/feed-items/{posts['seen']}").status_code == 404   # GET only there

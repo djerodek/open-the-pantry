@@ -27,6 +27,11 @@
 <main class="picker-main" id="picker-main">
   <!-- The stage: the shuffle and the picked recipe, first on the page. -->
   <section class="stage" id="action" aria-label="What to eat?" hidden>
+    <!-- Library or Feeds: shown while some feed post can be picked. -->
+    <div class="source-switch" id="source-switch" role="group" aria-label="Pick from" hidden>
+      <button type="button" data-source="library" aria-pressed="true">Library</button>
+      <button type="button" data-source="feeds" aria-pressed="false">Feeds</button>
+    </div>
     <p class="stage-note" id="result-note" hidden></p>
     <div class="stage-card-slot" id="result-card-slot"></div>
     <!-- Not this one (0282): hidden from picks on this device. -->
@@ -42,6 +47,7 @@
       <h2 class="choices-heading" id="choices-heading">Choices</h2>
       <button type="button" class="text-button" id="clear-button">Clear</button>
     </div>
+    <p class="field-hint feeds-hint" id="feeds-hint" hidden>Feed posts have no tags: only In season applies to them.</p>
     <div id="choices"></div>
     <details class="hidden-list" id="hidden-list" hidden>
       <summary id="hidden-summary">Hidden</summary>

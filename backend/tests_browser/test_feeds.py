@@ -916,3 +916,53 @@ def test_opml_export_and_import(server, page, feeds, tmp_path):
     assert pg.locator("#feed-opml-status li").count() == 2
     assert "Same — Already in your feeds." in pg.inner_text("#feed-opml-status")
     p.check_clean()
+
+
+def test_what_to_eat_picks_a_feed_post(server, api, page, feeds):
+    """Owner, 2026-12-06: What to eat?'s Library / Feeds switch. In Feeds,
+    a post not dismissed or added is picked, its blog named under it; only
+    In season shows among the choices; tapping it reads the post's recipe
+    (here supplied by intercepting the request), with "View original" and
+    a link to the Feeds page to add it. The switch is remembered."""
+    add_recipe(api, f"Library dish {uuid.uuid4().hex[:6]}")
+    f = feeds.add("Picker Kitchen")
+    post = feeds.item(f, "Feed-only stew", summary="Slow and warm.")
+    feeds.item(f, "Gone post", state="dismissed")
+    feeds.item(f, "Added post", state="added")
+    assert api.put("/api/picker/settings", json={"enabled": True}).status_code == 200
+    try:
+        p = page()
+        pg = p.page
+        pg.route("**/api/picker/feed-items/*", lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps({
+                "id": post, "kind": "feed", "title": "Feed-only stew", "image_path": None, "thumbnail_url": None,
+                "feed": "Picker Kitchen", "link": "https://blog.example/stew", "tags": [], "servings": "4",
+                "ingredients": ["1 kg beef"], "steps": ["Simmer."], "source_url": "https://blog.example/stew"})))
+        pg.goto(server["picker_url"])
+        pg.wait_for_selector("#source-switch:not([hidden])")
+        assert pg.get_attribute("[data-source='library']", "aria-pressed") == "true"
+        pg.click("[data-source='feeds']")
+        wait_until(pg, "document.querySelector(\"[data-source='feeds']\").getAttribute('aria-pressed') === 'true'"
+                       " && !document.querySelector('#feeds-hint').hidden")
+        wait_until(pg, "![...document.querySelectorAll('#choices .chip-group-label')]"
+                       ".some((n) => /Meal type|Pace/.test(n.textContent))")
+        pg.click("#pick-button")
+        pg.wait_for_selector(".stage-card--result")
+        card = pg.inner_text(".stage-card--result")
+        assert "Feed-only stew" in card and "Picker Kitchen" in card
+        assert pg.inner_text("#result-count") == "1 match"
+        pg.click(".stage-card--result")
+        pg.wait_for_selector("#reader-title")
+        assert "#post-" in pg.url
+        assert pg.inner_text("#reader-title") == "Feed-only stew"
+        assert pg.get_attribute(".reader-edit", "href").endswith("/#feeds")
+        assert pg.get_attribute(".reader-source", "href") == "https://blog.example/stew"
+        assert pg.is_hidden("#reader-share-wrap")                    # Share is for the library's recipes
+        pg.keyboard.press("Escape")
+        pg.wait_for_selector("#reader-overlay", state="hidden")
+        pg.reload()
+        pg.wait_for_selector("#source-switch:not([hidden])")
+        wait_until(pg, "document.querySelector(\"[data-source='feeds']\").getAttribute('aria-pressed') === 'true'")
+        p.check_clean()
+    finally:
+        api.put("/api/picker/settings", json={"enabled": False})

@@ -220,7 +220,7 @@ def test_picker_links_only_to_web_addresses():
     assert "state.mainUrl = webAddress(options.main_url, state.mainUrl)" in js
     # The recipe opens in the picker; the main app is only for editing.
     assert "href: `${state.mainUrl}/#recipe-${recipe.id}`" in js[js.index("function renderReader("):]
-    assert "onclick: () => openReader(recipe.id)" in js[js.index("function resultCard("):js.index("// Picking")]
+    assert "onclick: () => openReader(recipe.id, { kind: recipe.kind })" in js[js.index("function resultCard("):js.index("// Picking")]
     # "View original": http(s) only, new tab, no opener.
     src = js[js.index("function sourceLink("):js.index("function ratingsList(")]
     assert 'url.protocol !== "http:" && url.protocol !== "https:"' in src
@@ -246,8 +246,8 @@ def test_picker_reader_is_read_only_and_closes_every_way():
     assert 'readerOverlay.addEventListener("click", (e) => { if (e.target === readerOverlay) closeReader(); });' in reader
     assert "if (e.key !== \"Tab\") return;" in reader
     assert "back.focus()" in reader
-    # Only a recipe read through the picker's own route.
-    assert "api(`/api/picker/recipes/${id}`)" in reader
+    # Only a recipe or a feed post read through the picker's own routes.
+    assert "api(post ? `/api/picker/feed-items/${id}` : `/api/picker/recipes/${id}`)" in reader
     # An out-of-date answer (closed, or another recipe opened) is dropped.
     assert "if (ticket !== readerTicket || readerOverlay.hidden) return;" in reader
 

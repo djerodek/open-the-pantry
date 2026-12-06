@@ -60,8 +60,15 @@
   // Each language in its own name, in both interfaces.
   const LANGUAGE_NAMES = { en: "English", fr: "Français" };
 
+  // Library or Feeds (owner, 2026-12-06): pick a recipe, or a post from
+  // the Feeds page not dismissed or added yet. Only In season applies to
+  // posts, which have no tags.
+  const SOURCES = ["library", "feeds"];
+
   const state = {
     options: null,
+    source: "library",
+    feedCount: 0,       // posts that can be picked (the switch shows when some can)
     chosen: Object.fromEntries(GROUPS.map((g) => [g.key, new Set()])),
     left: Object.fromEntries(GROUPS.map((g) => [g.key, new Set()])),    // left out
     hidden: loadHidden(),
@@ -104,6 +111,7 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         ...Object.fromEntries(GROUPS.map((g) => [g.key, [...state.chosen[g.key]]])),
         left: Object.fromEntries(GROUPS.map((g) => [g.key, [...state.left[g.key]]])),
+        source: state.source,
       }));
     } catch { /* lasts this page only */ }
   }
@@ -112,6 +120,7 @@
     try {
       const saved = JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]");
       return Array.isArray(saved) ? saved.filter((h) => h && Number.isInteger(h.id) && typeof h.title === "string")
+        .map((h) => (h.kind === "feed" ? { id: h.id, title: h.title, kind: "feed" } : { id: h.id, title: h.title }))
         .slice(-MAX_HIDDEN) : [];
     } catch { return []; }
   }
@@ -181,6 +190,7 @@
   function renderChoices() {
     const wrap = $("#choices");
     wrap.replaceChildren();
+    $("#feeds-hint").hidden = state.source !== "feeds";
     for (const g of GROUPS) {
       const items = groupItems(g.key);
       if (!items.length) continue;
@@ -239,10 +249,19 @@
   // pick, no match), with the photo area always the same size, so nothing
   // on the page jumps when the pick lands.
   // ---------------------------------------------------------------------
+  // A feed post's thumbnail comes from its blog, https only (the server
+  // checks; this page's img-src allows https:).
+  function imageOf(recipe) {
+    if (!recipe) return null;
+    if (recipe.image_path) return photoUrl(recipe.image_path);
+    return recipe.thumbnail_url && /^https:\/\//i.test(recipe.thumbnail_url) ? recipe.thumbnail_url : null;
+  }
+
   function photoArea(recipe) {
     const area = el("span", { class: "stage-photo" });
-    if (recipe && recipe.image_path) {
-      area.appendChild(el("img", { src: photoUrl(recipe.image_path), alt: "", decoding: "async" }));
+    const src = imageOf(recipe);
+    if (src) {
+      area.appendChild(el("img", { src, alt: "", decoding: "async", referrerpolicy: "no-referrer" }));
     } else {
       area.classList.add("stage-photo--plate");
       area.appendChild(el("span", { class: "plate", "aria-hidden": "true" }));
@@ -251,6 +270,7 @@
   }
 
   function tagLine(recipe) {
+    if (recipe.kind === "feed") return recipe.feed || "";
     const parts = (recipe.tags || []).map((t) => tagLabel(t));
     if (recipe.cook_time_rating) parts.push(valueLabel(recipe.cook_time_rating));
     return parts.join(" · ");
@@ -268,7 +288,9 @@
   }
 
   function showIdle() {
-    $("#result-card-slot").replaceChildren(idleCard(tx("Hungry?"), tx("Press the button, or narrow it down with the choices first.")));
+    $("#result-card-slot").replaceChildren(idleCard(tx("Hungry?"), state.source === "feeds"
+      ? tx("Press the button for a post from your feeds.")
+      : tx("Press the button, or narrow it down with the choices first.")));
   }
 
   // The pick: the whole card is the way into the recipe.
@@ -276,7 +298,7 @@
     const line = tagLine(recipe);
     return el("button", {
       type: "button", class: "stage-card stage-card--result",
-      onclick: () => openReader(recipe.id),
+      onclick: () => openReader(recipe.id, { kind: recipe.kind }),
     }, [
       photoArea(recipe),
       el("span", { class: "stage-body" }, [
@@ -310,8 +332,11 @@
 
   function query(exclude) {
     const p = new URLSearchParams();
+    const feeds = state.source === "feeds";
+    if (feeds) p.set("source", "feeds");
     for (const g of GROUPS) {
-      if (g.key === "season") continue;
+      // Posts have no tags, pace or language: only In season applies.
+      if (g.key === "season" || feeds) continue;
       for (const v of state.chosen[g.key]) p.append(g.key, v);
       for (const v of state.left[g.key]) p.append(`not_${g.key}`, v);
     }
@@ -319,7 +344,7 @@
       p.set("in_season", String(state.chosen.season.size > 0));
       p.set("month", String(MONTH));
     }
-    for (const h of state.hidden) p.append("hidden", h.id);
+    for (const h of state.hidden) if ((h.kind === "feed") === feeds) p.append("hidden", h.id);
     let url = `/api/picker/random?${p}`;
     const kept = [];
     for (let i = exclude.length - 1, room = MAX_URL - url.length; i >= 0; i--) {
@@ -424,7 +449,7 @@
         return;
       }
       const recipe = data.recipe;
-      if (recipe.image_path) new Image().src = photoUrl(recipe.image_path);   // load during the shuffle
+      if (imageOf(recipe)) new Image().src = imageOf(recipe);   // load during the shuffle
       restore = snapshotArea();
       $("#result-note").hidden = true;
       $("#result-message").hidden = true;
@@ -454,7 +479,11 @@
   }
 
   function clearAll() {
-    for (const g of GROUPS) { state.chosen[g.key].clear(); state.left[g.key].clear(); }
+    // In Feeds mode, only what's shown: the tag chips wait for the library.
+    for (const g of GROUPS) {
+      if (state.source === "feeds" && g.key !== "season") continue;
+      state.chosen[g.key].clear(); state.left[g.key].clear();
+    }
     saveChoices();
     state.shown = [];
     state.current = null;
@@ -482,15 +511,18 @@
     box.hidden = !state.hidden.length;
     $("#hidden-summary").textContent = tx("Hidden ({1})", { 1: state.hidden.length });
     $("#hidden-items").replaceChildren(...state.hidden.map((h) => el("li", { class: "hidden-item" }, [
-      el("span", { class: "hidden-title", text: h.title }),
+      el("span", { class: "hidden-title", text: h.title },
+        h.kind === "feed" ? [el("span", { class: "hidden-kind", text: ` · ${tx("Feeds")}` })] : []),
       el("button", { type: "button", class: "text-button", text: tx("Show again"),
-        "aria-label": tx("Show {1} again", { 1: h.title }), onclick: () => unhide(h.id) }),
+        "aria-label": tx("Show {1} again", { 1: h.title }), onclick: () => unhide(h) }),
     ])));
   }
 
-  function unhide(id) {
-    const gone = state.hidden.find((h) => h.id === id);
-    state.hidden = state.hidden.filter((h) => h.id !== id);
+  const sameItem = (a, b) => a.id === b.id && (a.kind === "feed") === (b.kind === "feed");
+
+  function unhide(entry) {
+    const gone = state.hidden.find((h) => sameItem(h, entry));
+    state.hidden = state.hidden.filter((h) => !sameItem(h, entry));
     saveHidden();
     renderHidden();
     if (gone) announce(tx("{1} can be picked again.", { 1: gone.title }));
@@ -501,8 +533,9 @@
   hideButton.addEventListener("click", () => {
     const recipe = state.current;
     if (!recipe || state.busy) return;
-    state.hidden = state.hidden.filter((h) => h.id !== recipe.id).concat({ id: recipe.id, title: recipe.title })
-      .slice(-MAX_HIDDEN);
+    const entry = recipe.kind === "feed" ? { id: recipe.id, title: recipe.title, kind: "feed" }
+      : { id: recipe.id, title: recipe.title };
+    state.hidden = state.hidden.filter((h) => !sameItem(h, entry)).concat(entry).slice(-MAX_HIDDEN);
     saveHidden();
     renderHidden();
     state.current = null;
@@ -613,6 +646,7 @@
     shareWrap.hidden = true;
   }
   const RECIPE_HASH = /^#recipe-(\d+)$/;
+  const POST_HASH = /^#post-(\d+)$/;       // a feed post (Feeds mode)
   let readerTicket = 0;
   let readerOpener = null;
   let readerPushed = false;   // opened with a history entry of its own (Back closes it)
@@ -676,6 +710,8 @@
     // skips nulls: hence the filter.
     readerBody.replaceChildren(...[
       recipe.image_path ? el("img", { class: "reader-photo", src: photoUrl(recipe.image_path), alt: "" }) : null,
+      !recipe.image_path && imageOf(recipe)
+        ? el("img", { class: "reader-photo", src: imageOf(recipe), alt: "", referrerpolicy: "no-referrer" }) : null,
       el("div", { class: "reader-content" }, [
         el("h2", { id: "reader-title", class: "reader-title", text: recipe.title }),
         line ? el("p", { class: "reader-tags", text: line }) : null,
@@ -700,12 +736,16 @@
         ]),
         el("div", { class: "reader-footer" }, [
           sourceLink(recipe),
-          el("a", { class: "reader-link reader-edit", href: `${state.mainUrl}/#recipe-${recipe.id}` },
-            [el("span", { text: tx("Edit in Open the Pantry") })]),
+          // A post is added from the Feeds page (this port can't write).
+          recipe.kind === "feed"
+            ? el("a", { class: "reader-link reader-edit", href: `${state.mainUrl}/#feeds` },
+              [el("span", { text: tx("Add it from the Feeds page") })])
+            : el("a", { class: "reader-link reader-edit", href: `${state.mainUrl}/#recipe-${recipe.id}` },
+              [el("span", { text: tx("Edit in Open the Pantry") })]),
         ]),
       ]),
     ].filter(Boolean));
-    showShare(recipe);   // only once there is a recipe to share
+    if (recipe.kind !== "feed") showShare(recipe);   // a recipe of the library's, once it's here
   }
 
   function readerFocusables() {
@@ -729,15 +769,17 @@
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 
-  async function openReader(id, { fromHash = false } = {}) {
+  async function openReader(id, { fromHash = false, kind = null } = {}) {
     const ticket = ++readerTicket;
+    const post = kind === "feed";
+    const hash = post ? `#post-${id}` : `#recipe-${id}`;
     if (readerOverlay.hidden) {
       readerOpener = document.activeElement;
       readerOverlay.hidden = false;
       document.documentElement.classList.add("reader-open");
       document.addEventListener("keydown", onReaderKey);
       if (!fromHash) {
-        history.pushState({ pickerReader: id }, "", `#recipe-${id}`);
+        history.pushState({ pickerReader: id }, "", hash);
         readerPushed = true;
       }
     }
@@ -746,16 +788,27 @@
     $("#reader-close").focus();
     let recipe = null, failure = null;
     try {
-      recipe = await api(`/api/picker/recipes/${id}`);
+      recipe = await api(post ? `/api/picker/feed-items/${id}` : `/api/picker/recipes/${id}`);
     } catch (err) { failure = err; }
     if (ticket !== readerTicket || readerOverlay.hidden) return;   // superseded or closed
     if (!recipe) {
       readerBody.replaceChildren(el("p", { class: "reader-loading", role: "alert",
         text: failure && failure.status === 404 ? tx("Could not load recipe.") : errorText(failure) }));
+      if (post) readerBody.appendChild(postFallback(id));
       return;
     }
     renderReader(recipe);
     reader.scrollTop = 0;
+  }
+
+  // A post whose recipe can't be read here: its page, and the Feeds page.
+  function postFallback(id) {
+    const shown = state.current && state.current.kind === "feed" && state.current.id === id ? state.current : null;
+    return el("div", { class: "reader-footer reader-footer--post" }, [
+      shown ? sourceLink({ source_url: shown.link }) : null,
+      el("a", { class: "reader-link reader-edit", href: `${state.mainUrl}/#feeds` },
+        [el("span", { text: tx("Open the Feeds page") })]),
+    ]);
   }
 
   // Closes the sheet. With its own history entry, going back closes it
@@ -764,7 +817,9 @@
     if (readerOverlay.hidden) return;
     if (readerPushed && history.state && history.state.pickerReader) { history.back(); return; }
     hideReader();
-    if (RECIPE_HASH.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+    if (RECIPE_HASH.test(location.hash) || POST_HASH.test(location.hash)) {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
   }
 
   function hideReader() {
@@ -783,7 +838,9 @@
 
   window.addEventListener("popstate", () => {
     const m = RECIPE_HASH.exec(location.hash);
+    const p = POST_HASH.exec(location.hash);
     if (m) openReader(Number(m[1]), { fromHash: true });
+    else if (p) openReader(Number(p[1]), { fromHash: true, kind: "feed" });
     else if (!readerOverlay.hidden) hideReader();
   });
   $("#reader-close").addEventListener("click", closeReader);
@@ -797,12 +854,45 @@
     $("#empty-library-link").href = `${state.mainUrl}/`;
   }
 
+  // The Library / Feeds switch: shown while some feed post can be picked.
+  function renderSourceSwitch() {
+    const box = $("#source-switch");
+    box.hidden = !state.feedCount;
+    box.querySelectorAll("[data-source]").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.source === state.source));
+    });
+  }
+
+  $("#source-switch").querySelectorAll("[data-source]").forEach((b) => {
+    b.addEventListener("click", () => {
+      if (b.dataset.source === state.source || !SOURCES.includes(b.dataset.source)) return;
+      state.source = b.dataset.source;
+      saveChoices();
+      // Another pool, another round; a pick still running is dropped.
+      state.shown = [];
+      state.current = null;
+      state.generation += 1;
+      showArea({});
+      start();
+    });
+  });
+
   async function start() {
     $("#load-error").hidden = true;
     $("#choices-loading").hidden = false;
+    const saved = loadChoices();
+    if (!start.ran) {
+      state.source = SOURCES.includes(saved.source) ? saved.source : "library";
+      start.ran = true;
+    }
     let options;
     try {
-      options = await api(`/api/picker/options?month=${MONTH}`);
+      options = await api(`/api/picker/options?month=${MONTH}${state.source === "feeds" ? "&source=feeds" : ""}`);
+      if (state.source === "feeds" && !options.total) {
+        // The posts have been dismissed or added since: back to the library.
+        state.source = "library";
+        options = await api(`/api/picker/options?month=${MONTH}`);
+      }
     } catch (err) {
       $("#choices-loading").hidden = true;
       $("#load-error-text").textContent = errorText(err);
@@ -811,17 +901,25 @@
     }
     $("#choices-loading").hidden = true;
     state.options = options;
+    state.feedCount = options.feeds || 0;
     state.mainUrl = webAddress(options.main_url, state.mainUrl);
     setMainLinks();
+    renderSourceSwitch();
+    if (!options.total && state.feedCount) {
+      // No recipes yet, but posts: pick from those.
+      state.source = "feeds";
+      return start();
+    }
     if (!options.total) {
       $("#choices-panel").hidden = true;
       $("#action").hidden = true;
       $("#empty-library").hidden = false;
       return;
     }
-    // Remembered choices, minus any that no longer exist.
-    const saved = loadChoices();
+    // Remembered choices, minus any that no longer exist. In Feeds mode
+    // only In season is checked: the tag chips wait for the library.
     for (const g of GROUPS) {
+      if (state.source === "feeds" && g.key !== "season") continue;
       const valid = new Set(groupItems(g.key).map((i) => i.value));
       state.chosen[g.key] = new Set((Array.isArray(saved[g.key]) ? saved[g.key] : []).filter((v) => valid.has(v)));
       const left = saved.left && Array.isArray(saved.left[g.key]) ? saved.left[g.key] : [];
@@ -840,7 +938,10 @@
   $("#load-retry").addEventListener("click", start);
   setMainLinks();
   start();
-  // Opened at /#recipe-<id> (a shared or reloaded link): that recipe.
+  // Opened at /#recipe-<id> (a shared or reloaded link): that recipe; at
+  // /#post-<id>, that feed post.
   const linked = RECIPE_HASH.exec(location.hash);
+  const linkedPost = POST_HASH.exec(location.hash);
   if (linked) openReader(Number(linked[1]), { fromHash: true });
+  else if (linkedPost) openReader(Number(linkedPost[1]), { fromHash: true, kind: "feed" });
 })();

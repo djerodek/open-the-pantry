@@ -752,3 +752,38 @@ button.stage-card:hover .stage-title { color: var(--color-accent-text); }
 #hidden-items { list-style: none; margin: 0; padding: 0; }
 .hidden-item { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.25rem 0; border-top: 1px solid var(--color-border); }
 .hidden-title { overflow-wrap: anywhere; }
+
+/* Library or Feeds (owner, 2026-12-06): a two-way switch above the stage,
+   shown while some feed post can be picked. The chosen side inverted, as
+   the chips and the language switch are. */
+.source-switch {
+  display: flex;
+  justify-content: center;
+  gap: 0;
+  margin: 0 auto 0.75rem;
+  width: fit-content;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.source-switch[hidden] { display: none; }
+.source-switch button {
+  border: 0;
+  background: var(--color-bg-raised);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.35rem 1rem;
+  min-height: 2.4rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.source-switch button[aria-pressed="true"] {
+  background: var(--color-ink);
+  color: var(--color-bg-raised);
+}
+.source-switch button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.feeds-hint { margin: 0 0 0.5rem; font-size: 0.8rem; color: var(--color-ink-muted); }
+.feeds-hint[hidden] { display: none; }
+.hidden-kind { color: var(--color-ink-muted); }
+.reader-footer--post { margin-top: 1rem; }

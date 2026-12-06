@@ -244,11 +244,14 @@ jours.
 Une petite page en lecture seule sur le port 8091 qui choisit une recette
 au hasard parmi vos choix : une puce touchée deux fois exclut ses recettes
 (« souper, pas de poisson »), De saison garde les produits du Québec de ce
-mois, et **Pas celle-ci** masque une recette sur cet appareil. Activez-la
-dans Paramètres → On mange quoi?. **Elle n'a pas de connexion** : quiconque
-peut joindre le port peut lire toutes les recettes qu'elle peut choisir,
-notes comprises, et les télécharger depuis Partager (sauf l'envoi du PDF
-par courriel). Si le 8091 est pris,
+mois, et **Pas celle-ci** masque une recette sur cet appareil. Un sélecteur
+Bibliothèque / Fils choisit plutôt parmi les articles de la page Fils ni
+écartés ni ajoutés (seul De saison s'applique; toucher un article lit sa
+recette, ajoutée depuis la page Fils). Activez-la dans Paramètres → On
+mange quoi?. **Elle n'a pas de connexion** : quiconque peut joindre le port
+peut lire toutes les recettes qu'elle peut choisir, notes comprises, les
+télécharger depuis Partager (sauf l'envoi du PDF par courriel), et lire ces
+articles. Si le 8091 est pris,
 publiez un autre port (p. ex. `"9000:8091"`) et réglez
 `RECIPE_APP_PICKER_PUBLIC_PORT: "9000"`; derrière un mandataire, réglez
 `RECIPE_APP_PICKER_PUBLIC_URL` et `RECIPE_APP_PUBLIC_URL`.

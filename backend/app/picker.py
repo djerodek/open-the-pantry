@@ -359,13 +359,38 @@ def _ingredient_lines(db: Session, ids: list[int]) -> dict[int, list[str]]:
     return lines
 
 
+# Feeds as a source (owner, 2026-12-06): the posts on the Feeds page not
+# dismissed and not yet added (added ones are recipes, the Library's).
+FEED_STATES = ("new", "seen")
+
+
+def _feed_in_season(title: str, summary: str, month: int) -> bool:
+    """As the Feeds page's In season mark: produce named in the title or
+    the summary (routes.feeds._in_season)."""
+    return bool((seasons.text_months(title) | seasons.text_months(summary)) & (1 << (month - 1)))
+
+
+def _feed_rows(db: Session):
+    return (db.query(models.FeedItem.id, models.FeedItem.title, models.FeedItem.summary)
+            .filter(models.FeedItem.state.in_(FEED_STATES)).all())
+
+
 @router.get("/api/picker/options")
 def picker_options(request: Request, month: int | None = Query(default=None, ge=1, le=12),
-                   db: Session = Depends(get_db)):
+                   source: Literal["library", "feeds"] = "library", db: Session = Depends(get_db)):
     """The tags of the three built-in categories, and the pace values, that
     are on at least one pickable recipe, with how many. With the device's
     month, how many are in season in Quebec (0282: the chip shows only
-    when some are)."""
+    when some are). `feeds`: how many feed posts can be picked (the page's
+    Library / Feeds switch shows when there are some). With source=feeds,
+    the counts are the posts': no tags, pace or language, only In season."""
+    feed_rows = _feed_rows(db)
+    if source == "feeds":
+        out = {c: [] for c in CATEGORIES}
+        out.update(pace=[], language=[], total=len(feed_rows), feeds=len(feed_rows), main_url=main_url(request))
+        if month is not None:
+            out["in_season"] = sum(1 for _, title, summary in feed_rows if _feed_in_season(title, summary, month))
+        return out
     drinks = _drink_recipe_ids()
     rows = (db.query(models.Tag.id, models.Tag.name, models.Tag.category, models.Tag.subgroup,
                      func.count(models.recipe_tags.c.recipe_id))
@@ -389,6 +414,7 @@ def picker_options(request: Request, month: int | None = Query(default=None, ge=
         ids = [rid for (rid,) in db.query(models.Recipe.id).filter(models.Recipe.id.notin_(drinks))]
         lines = _ingredient_lines(db, ids)
         out["in_season"] = sum(1 for rid in ids if seasons.in_season(lines.get(rid, ()), month))
+    out["feeds"] = len(feed_rows)
     out["main_url"] = main_url(request)
     return out
 
@@ -513,13 +539,18 @@ def picker_random(
     in_season: bool | None = None,
     month: int | None = Query(default=None, ge=1, le=12),
     hidden: list[schemas.DbInt] | None = Query(default=None),
+    source: Literal["library", "feeds"] = "library",
     db: Session = Depends(get_db),
 ):
     """One random pickable recipe matching the choices: OR within a
     category, AND across them; none with a left-out tag or pace, nor one
     hidden on this device. `exclude` holds the recipes already shown this
     round; when every match is in it, the answer says exhausted and the
-    page starts a new round."""
+    page starts a new round. source=feeds: a feed post instead (only In
+    season applies; ids are the posts', hidden and exclude included)."""
+    if source == "feeds":
+        return _random_feed_post(db, in_season, month, set((hidden or [])[:MAX_HIDDEN]),
+                                 set((exclude or [])[:MAX_EXCLUDE]))
     selected = _selected_tags(db, {"meal_type": meal_type, "cooking_style": cooking_style,
                                    "main_ingredient": main_ingredient})
     left_out = _selected_tags(db, {"meal_type": not_meal_type, "cooking_style": not_cooking_style,
@@ -578,6 +609,78 @@ def picker_random(
         "remaining": len(left) - 1,
         "exhausted": False,
     }
+
+
+def _https_image(value: Optional[str]) -> Optional[str]:
+    """A feed's thumbnail, loaded by the browser straight from the blog:
+    https only (the page's img-src allows https:, not plain http)."""
+    try:
+        parts = urlsplit(value or "")
+    except ValueError:
+        return None
+    return value if parts.scheme.lower() == "https" and parts.netloc else None
+
+
+def _feed_out(item: models.FeedItem, feed_name: str) -> dict:
+    return {
+        "id": item.id, "kind": "feed", "title": item.title or "", "image_path": None,
+        "thumbnail_url": _https_image(item.thumbnail_url), "feed": feed_name, "link": _web_link(item.link),
+        "cook_time_rating": None, "tags": [],
+    }
+
+
+def _random_feed_post(db: Session, in_season: bool | None, month: int | None, hidden: set, shown: set) -> dict:
+    rows = _feed_rows(db)
+    if in_season is not None:
+        when = month or datetime.now().month
+        rows = [r for r in rows if _feed_in_season(r[1], r[2], when) == in_season]
+    matches = [(fid, title) for fid, title, _ in rows if fid not in hidden]
+    left = [m for m in matches if m[0] not in shown]
+    nothing = {"recipe": None, "shuffle_titles": [], "match_count": len(matches), "remaining": 0}
+    if not matches:
+        return {**nothing, "exhausted": False}
+    if not left:
+        return {**nothing, "exhausted": True}
+    chosen = _rng.choice(left)[0]
+    others = [title for fid, title in matches if fid != chosen and title]
+    item, name = (db.query(models.FeedItem, models.Feed.name)
+                  .join(models.Feed, models.Feed.id == models.FeedItem.feed_id)
+                  .filter(models.FeedItem.id == chosen).one())
+    return {"recipe": _feed_out(item, name), "shuffle_titles": _rng.sample(others, min(SHUFFLE_TITLES, len(others))),
+            "match_count": len(matches), "remaining": len(left) - 1, "exhausted": False}
+
+
+@router.get("/api/picker/feed-items/{item_id}")
+def picker_feed_item(item_id: schemas.DbId):
+    """A feed post's recipe to read, as the Feeds page's preview reads it
+    (the post's page through the URL import, kept in the same preview
+    cache), for a post this port can pick (new or seen). Read-only: unlike
+    the Feeds page's preview, it doesn't mark the post seen."""
+    from .routes import feeds as feed_routes
+    from . import feeds
+    with SessionLocal() as db:
+        row = (db.query(models.FeedItem, models.Feed.name)
+               .join(models.Feed, models.Feed.id == models.FeedItem.feed_id)
+               .filter(models.FeedItem.id == item_id, models.FeedItem.state.in_(FEED_STATES)).first())
+        if row is None:
+            raise HTTPException(status_code=404, detail="Feed post not found")
+        item, name = row
+        db.expunge(item)
+    link = _web_link(item.link)
+    if not link:
+        raise HTTPException(status_code=422, detail="This item has no link to open.")
+    draft = feeds.preview_cache.get(item.id, item.link)
+    if draft is None:
+        try:
+            draft = feed_routes._draft(item.link)
+        except Exception as e:
+            log.info("What to eat?: feed post %s: %s", item.id, e)
+            raise feed_routes._failure(e)
+        feeds.preview_cache.put(item.id, item.link, draft)
+    return {**_feed_out(item, name), "title": draft.title or item.title or "", "servings": draft.servings,
+            "prep_time": draft.prep_time, "cook_time": draft.cook_time, "total_time": draft.total_time,
+            "ingredients": list(draft.ingredients or []), "steps": list(draft.steps or []),
+            "source_url": _web_link(draft.final_url) or link}
 
 
 DIFFICULTIES = ("easy", "medium", "hard")

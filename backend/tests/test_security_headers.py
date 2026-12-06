@@ -48,7 +48,7 @@ def test_picker_port_headers(client):
         r = pc.get(path)
         csp = _csp(r)
         assert csp["connect-src"] == ["'self'"], path
-        assert csp["img-src"] == ["'self'", "data:", "blob:"], path          # no feeds here
+        assert csp["img-src"] == ["'self'", "data:", "blob:", "https:"], path   # feed thumbnails (Feeds mode)
         assert csp["script-src"] == ["'self'"] and csp["frame-ancestors"] == ["'none'"]
         assert r.headers["referrer-policy"] == "no-referrer"
         assert "strict-transport-security" not in r.headers

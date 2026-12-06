@@ -782,7 +782,9 @@ def _security_headers(request: Request, response):
       way to send data out that connect-src otherwise closes. script-src,
       connect-src and the rest are unchanged, Referrer-Policy (below)
       covers such an image too, and SECURITY.md says so. The What to eat?
-      port has no feeds and keeps the strict img-src.
+      port allows https: images too since its Feeds mode (owner,
+      2026-12-06): a picked post's thumbnail comes from its blog. Same
+      trade-off; that page has no connect-src beyond 'self'.
     - frame-ancestors 'none' and X-Frame-Options: DENY: never shown inside
       another site's page, where a hidden frame could start an import
       (/?share_url=) or trick taps (Claude review round 9).
@@ -793,8 +795,8 @@ def _security_headers(request: Request, response):
     name, and the app deliberately keeps plain http:// working beside its
     HTTPS address (8090, and What to eat? on 8091, which has no HTTPS)."""
     connect, images = "'self'", "'self' data: blob:"
+    images += " https:"                 # feed thumbnails (above), on both ports
     if request.scope.get("app") is not picker_app:
-        images += " https:"             # feed thumbnails (above); not the picker's page
         try:
             parts = urlsplit(picker.picker_url(request))
             connect += f" {parts.scheme}://{parts.netloc}"
