@@ -149,6 +149,8 @@ _KINDS = frozenset(word_key(w) for w in (
     "poulet", "boeuf", "légume", "legume", "veau", "poisson", "champignon", "porc", "dinde", "canard",
 ))
 _CUBES = frozenset({"cube", "cubes"})
+_NOODLES = frozenset(word_key(w) for w in ("ramen", "udon", "soba", "somen", "mein", "vermicelli", "lasagna",
+                                           "lasagne", "pho", "glass", "cellophane", "shirataki", "yakisoba"))
 
 
 # Names that are another ingredient than their last word (owner,
@@ -198,6 +200,10 @@ def _head(words: tuple[str, ...]) -> str | None:
             return words[-2]
         if len(words) > 1 and word_key(words[-2]) in _KINDS:
             return words[-1]
+        return None
+    # A noodle named by its kind is that noodle: "ramen" finds ramen
+    # noodles (owner, 2026-12-05); egg or rice noodles aren't egg or rice.
+    if len(words) > 1 and word_key(words[-1]) == "noodle" and word_key(words[-2]) in _NOODLES:
         return None
     return words[-1] if words[-1] in PRODUCT_WORDS else None
 

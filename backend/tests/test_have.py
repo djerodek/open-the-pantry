@@ -94,6 +94,8 @@ def uses(item, line):
     ("shallot", "1 onion, chopped, or 1 shallot"),
     ("onion", "1 onion, chopped, or 1 shallot"),
     ("cheese", "4 oz cream cheese"),                                 # owner: fine as it is
+    ("ramen", "8 oz wheat noodles, lo mein, or ramen noodles"),     # a noodle named by its kind
+    ("udon", "1 lb udon noodles"),
     # Perplexity review of 0290: œ written out.
     ("boeuf", "500 g de bœuf haché"),
     ("bœuf broth", "1 cup bœuf or vegetable broth"),
@@ -152,6 +154,8 @@ def test_an_ingredient_used(item, line):
     ("pepper", "1 tsp red pepper flakes"),
     ("piment", "1 c. à thé de flocons de piment"),
     ("chopped", "1 onion, chopped, or 1 shallot"),
+    ("egg", "8 oz egg noodles"),
+    ("rice", "8 oz rice noodles"),
 ])
 def test_an_ingredient_not_used(item, line):
     assert not uses(item, line)

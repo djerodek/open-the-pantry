@@ -102,9 +102,10 @@
       {
         "item": {"en": "Brown sugar, packed, 1 cup (250 mL)", "fr": "Cassonade tassée, 1 tasse (250 mL)"},
         "use": [
+          {"en": "1 cup (250 mL) white sugar + ¼ cup (60 mL) molasses; use ¼ cup (60 mL) less of the recipe's liquid", "fr": "1 tasse (250 mL) de sucre blanc + ¼ tasse (60 mL) de mélasse; mettez ¼ tasse (60 mL) de moins du liquide de la recette"},
           {"en": "1 cup (250 mL) white sugar", "fr": "1 tasse (250 mL) de sucre blanc"}
         ],
-        "note": {"en": "Less moist, with less caramel taste.", "fr": "Moins moelleux, avec moins de goût de caramel."},
+        "note": {"en": "White sugar alone: less moist, with less caramel taste.", "fr": "Le sucre blanc seul : moins moelleux, avec moins de goût de caramel."},
         "src": ["sha", "ndsu", "nmsu", "csu"]
       },
       {
