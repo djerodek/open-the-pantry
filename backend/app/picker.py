@@ -678,14 +678,15 @@ def picker_feed_item(item_id: schemas.DbId, request: Request):
     link = _web_link(item.link)
     if not link:
         raise HTTPException(status_code=422, detail="This item has no link to open.")
-    draft = feeds.preview_cache.get(item.id, item.link)
+    # The address just checked is the one fetched (Perplexity review).
+    draft = feeds.preview_cache.get(item.id, link)
     if draft is None:
         try:
-            draft = feed_routes._draft(item.link)
+            draft = feed_routes._draft(link)
         except Exception as e:
             log.info("What to eat?: feed post %s: %s", item.id, e)
             raise feed_routes._failure(e)
-        feeds.preview_cache.put(item.id, item.link, draft)
+        feeds.preview_cache.put(item.id, link, draft)
     return {**_feed_out(item, name), "title": draft.title or item.title or "", "servings": draft.servings,
             "prep_time": draft.prep_time, "cook_time": draft.cook_time, "total_time": draft.total_time,
             "ingredients": list(draft.ingredients or []), "steps": list(draft.steps or []),

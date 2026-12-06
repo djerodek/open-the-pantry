@@ -36,7 +36,8 @@ Compared with Mealie and Tandoor, as their documentation stood in November
   how you tag, used only where that beats the built-in rules.
 - **English and Quebec French**, in the interface and in what it reads.
 - **Recipes by email**, sent to an inbox the app checks.
-- **What to eat?**, a read-only page that picks a random recipe.
+- **What to eat?**, a page that picks a random recipe and can't change
+  anything.
 - **Your own measures**: tastiness, pace, difficulty and real cook time,
   all usable as filters.
 - **One container**, SQLite, no accounts.
@@ -197,8 +198,8 @@ posts from the last 30 days.
 
 ### What to eat? (optional)
 
-A small read-only page on port 8091 that picks a random recipe from your
-choices: a chip tapped twice leaves its recipes out ("dinner, no fish"),
+A small page on port 8091 that picks a random recipe from your choices,
+and can't change your recipes or feeds: a chip tapped twice leaves its recipes out ("dinner, no fish"),
 In season keeps this month's Quebec produce, and **Not this one** hides a
 recipe on that device. A Library / Feeds switch picks instead from the
 posts on the Feeds page not dismissed or added (In season only applies;

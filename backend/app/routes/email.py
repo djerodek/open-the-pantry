@@ -117,6 +117,9 @@ def _flush_notifications(db: Session, settings: models.EmailIngestSettings, forc
         return False
 
     notes = [q for q in queued if q.note]
+    # Notes alone (links not followed, nothing saved or failed): a neutral
+    # subject, so a mail filter on [SUCCESS] doesn't take it for one
+    # (Perplexity review of 0296).
     successes = [q for q in queued if q.success and not q.note]
     failures = [q for q in queued if not q.success and not q.note]
     # The [PARTIAL]/[FAILURE]/[SUCCESS] markers stay the same in both
@@ -129,6 +132,9 @@ def _flush_notifications(db: Session, settings: models.EmailIngestSettings, forc
     elif failures:
         subject = (f"[FAILURE] Open the Pantry : impossible de traiter {len(failures)} courriel(s)" if fr else
                    f"[FAILURE] Open the Pantry: unable to parse {len(failures)} email(s)")
+    elif not successes:
+        subject = (f"[NOTE] Open the Pantry : {len(notes)} lien(s) non suivi(s)" if fr else
+                   f"[NOTE] Open the Pantry: {len(notes)} link(s) not followed")
     else:
         subject = (f"[SUCCESS] Open the Pantry : {len(successes)} recette(s) reçue(s)" if fr else
                    f"[SUCCESS] Open the Pantry: {len(successes)} recipe(s) ingested")

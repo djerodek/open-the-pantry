@@ -45,8 +45,8 @@ Par rapport à Mealie et Tandoor, d'après leur documentation en novembre
   lit.
 - **Recettes par courriel**, envoyées à une boîte que l'application
   vérifie.
-- **On mange quoi?**, une page en lecture seule qui choisit une recette au
-  hasard.
+- **On mange quoi?**, une page qui choisit une recette au hasard et ne peut
+  rien changer.
 - **Vos propres mesures** : goût, rythme, difficulté et vrai temps de
   cuisson, tous utilisables comme filtres.
 - **Un seul conteneur**, SQLite, aucun compte.
@@ -241,8 +241,8 @@ jours.
 
 ### On mange quoi? (facultatif)
 
-Une petite page en lecture seule sur le port 8091 qui choisit une recette
-au hasard parmi vos choix : une puce touchée deux fois exclut ses recettes
+Une petite page sur le port 8091 qui choisit une recette au hasard parmi
+vos choix, et ne peut changer ni vos recettes ni vos fils : une puce touchée deux fois exclut ses recettes
 (« souper, pas de poisson »), De saison garde les produits du Québec de ce
 mois, et **Pas celle-ci** masque une recette sur cet appareil. Un sélecteur
 Bibliothèque / Fils choisit plutôt parmi les articles de la page Fils ni

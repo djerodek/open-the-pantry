@@ -103,8 +103,8 @@ several user accounts.
   once, Recently deleted (30 days), and a library check.
 - **Share**: print, PDF, self-contained HTML, JSON, a JPG image, or email
   the PDF from the Share menu.
-- **What to eat?** (optional, port 8091): a read-only page that picks a
-  random recipe from your choices (or leaves some out), or a post from your
+- **What to eat?** (optional, port 8091): a page that picks a random
+  recipe from your choices (or leaves some out), or a post from your
   feeds, with the same scaling, units and Share menu (without Email PDF).
   It has no login, so anyone who can reach the port can read your recipes.
 - **HTTPS on your LAN** (optional): a real Let's Encrypt certificate, set

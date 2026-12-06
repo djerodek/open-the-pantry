@@ -1722,6 +1722,40 @@ def test_the_result_email_lists_links_not_followed_apart(client):
         db.close()
 
 
+def test_notes_alone_get_a_neutral_subject(client):
+    """Perplexity review of 0296: a result email with only links not
+    followed isn't marked [SUCCESS]; [NOTE], in both languages."""
+    from app import models
+    from app.database import SessionLocal
+    from app.routes import email as email_routes
+
+    db = SessionLocal()
+    try:
+        db.query(models.EmailNotificationQueueItem).delete()
+        settings = email_routes._get_email_settings(db)
+        settings.smtp_host, settings.username, settings.notify_email = "smtp.example.com", "me@example.com", "me@example.com"
+        settings.password_encrypted = "x"
+        for lang, expected in (("en", "[NOTE] Open the Pantry: 1 link(s) not followed"),
+                               ("fr", "[NOTE] Open the Pantry : 1 lien(s) non suivi(s)")):
+            settings.language = lang
+            db.commit()
+            email_routes._queue_notification(db, False, '"[RECIPES] x": link https://www.instagram.com/me — a footer '
+                                             "or social link", note=True)
+            with patch.object(email_routes, "_send_with_settings") as send:
+                assert email_routes._flush_notifications(db, settings, force=True) is True
+            with patch("app.routes.email.email_client.send_email") as send_email:
+                send.call_args.args[1](MagicMock())
+            assert send_email.call_args.args[3] == expected
+            db.query(models.EmailNotificationQueueItem).delete()
+            db.commit()
+    finally:
+        settings.smtp_host = settings.username = settings.notify_email = settings.password_encrypted = None
+        settings.language = "en"
+        db.query(models.EmailNotificationQueueItem).delete()
+        db.commit()
+        db.close()
+
+
 def test_batch_reply_lines_in_french():
     from app import i18n
 
