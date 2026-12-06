@@ -132,7 +132,7 @@ the next scan.
   linked recipe is saved, up to 50; the reply lists each link. No new link
   is started after 15 minutes, so Check email inbox can wait that long.
 - Social, mail-app and unsubscribe links, and links to the sender's own
-  email domain, are never followed.
+  email domain, are never followed; a batch reply lists them.
 - Mail without the keyword is never read; "Only accept email from" limits
   senders (a From line can be forged: it filters, it doesn't prove).
 - **Use a dedicated address** with an app-specific password. The app stores

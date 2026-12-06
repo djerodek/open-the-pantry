@@ -1666,6 +1666,62 @@ def test_the_batch_keyword_setting(client):
     assert client.get("/api/email-settings").json()["batch_subject_keyword"] == "[RECIPES]"
 
 
+def test_a_batch_email_names_the_links_it_left_out(client, monkeypatch):
+    """review-0248 N3: a batch reply lists the links not followed, each
+    with why, apart from the saved and failed ones (and not counted in
+    them); before, only the log said."""
+    tag = uuid.uuid4().hex[:6]
+    good = f"https://example.com/r/{tag}"
+    msg = _make_email(subject="[RECIPES] notes",
+                      body=f"{good}\nhttps://www.instagram.com/me\nhttps://www.demers.example/ca-en/")
+    msg.replace_header("From", "Marc Tremblay <marc@demers.example>")
+    body, fetched = _scan_batch(client, monkeypatch, msg, _Linked)
+    try:
+        assert fetched == [good]
+        assert body["succeeded"] == 1 and body["failed"] == 0
+        notes = [m for m in body["messages"] if m.startswith("NOT FOLLOWED")]
+        assert notes == ['NOT FOLLOWED: "[RECIPES] notes": link https://www.instagram.com/me — a footer or social link',
+                         'NOT FOLLOWED: "[RECIPES] notes": link https://www.demers.example/ca-en/ — a link to your '
+                         'own email domain']
+    finally:
+        _cleanup(client, body)
+
+
+def test_the_result_email_lists_links_not_followed_apart(client):
+    """Notes get their own section; the subject counts only what was saved
+    or failed. French too."""
+    from app import models
+    from app.database import SessionLocal
+    from app.routes import email as email_routes
+
+    db = SessionLocal()
+    try:
+        db.query(models.EmailNotificationQueueItem).delete()
+        settings = email_routes._get_email_settings(db)
+        settings.smtp_host, settings.username, settings.notify_email = "smtp.example.com", "me@example.com", "me@example.com"
+        settings.password_encrypted, settings.language = "x", "fr"
+        db.commit()
+        email_routes._queue_notification(db, True, "Stew (from \"[RECIPES] x\", via the link https://example.com/s in the body)")
+        email_routes._queue_notification(db, False, '"[RECIPES] x": link https://www.instagram.com/me — a footer or social '
+                                         "link", note=True)
+        with patch.object(email_routes, "_send_with_settings") as send:
+            assert email_routes._flush_notifications(db, settings, force=True) is True
+        smtp = MagicMock()
+        with patch("app.routes.email.email_client.send_email") as send_email:
+            send.call_args.args[1](smtp)
+        subject, text = send_email.call_args.args[3], send_email.call_args.args[4]
+        assert subject == "[SUCCESS] Open the Pantry : 1 recette(s) reçue(s)"
+        assert "Reçues :" in text and "En échec" not in text
+        assert "lien https://www.instagram.com/me — un lien de bas de courriel ou de réseau social" in \
+            text.split("Non suivis :")[1]
+    finally:
+        settings.smtp_host = settings.username = settings.notify_email = settings.password_encrypted = None
+        settings.language = "en"
+        db.query(models.EmailNotificationQueueItem).delete()
+        db.commit()
+        db.close()
+
+
 def test_batch_reply_lines_in_french():
     from app import i18n
 

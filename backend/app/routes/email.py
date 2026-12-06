@@ -44,8 +44,8 @@ def _get_email_settings(db: Session) -> models.EmailIngestSettings:
     return settings
 
 
-def _queue_notification(db: Session, success: bool, message: str):
-    db.add(models.EmailNotificationQueueItem(success=success, message=message))
+def _queue_notification(db: Session, success: bool, message: str, note: bool = False):
+    db.add(models.EmailNotificationQueueItem(success=success, message=message, note=note))
     db.commit()
 
 
@@ -116,8 +116,9 @@ def _flush_notifications(db: Session, settings: models.EmailIngestSettings, forc
     if not (settings.smtp_host and settings.username and settings.password_encrypted and settings.notify_email):
         return False
 
-    successes = [q for q in queued if q.success]
-    failures = [q for q in queued if not q.success]
+    notes = [q for q in queued if q.note]
+    successes = [q for q in queued if q.success and not q.note]
+    failures = [q for q in queued if not q.success and not q.note]
     # The [PARTIAL]/[FAILURE]/[SUCCESS] markers stay the same in both
     # languages, so a mail filter written for them keeps working.
     lang = settings.language or "en"
@@ -140,6 +141,10 @@ def _flush_notifications(db: Session, settings: models.EmailIngestSettings, forc
     if failures:
         body_lines.append(i18n.t("Failed:", lang))
         body_lines.extend(f"  - {i18n.translate(q.message, lang)}" for q in failures)
+        body_lines.append("")
+    if notes:
+        body_lines.append(i18n.t("Not followed:", lang))
+        body_lines.extend(f"  - {i18n.translate(q.message, lang)}" for q in notes)
 
     try:
         _send_with_settings(settings, lambda smtp: email_client.send_email(
@@ -294,6 +299,10 @@ def _run_email_scan_inner(db: Session, force_notify: bool) -> dict:
                 scan_log.info("Scan: saved recipe %s: %s", recipe_id, redact_urls(line))
                 messages.append(f"OK: {line}")
                 _queue_notification(db, True, line)
+            elif result.get("note"):
+                line = f"\"{subject}\": {result['error']}"
+                messages.append(f"NOT FOLLOWED: {line}")
+                _queue_notification(db, False, line, note=True)
             else:
                 failed += 1
                 line = f"\"{subject}\": {result['error']}"
@@ -414,6 +423,12 @@ def _scan_batch_email(msg, subject: str, handle, known=None) -> None:
     deadline = time.monotonic() + MAX_BATCH_SECONDS
     scan_log.info("Scan: batch email %r: %d link(s), %d footer or social link(s) left out",
                   subject, len(urls), len(found["footer_links"]))
+    # The links left out, named in the reply (review-0248 N3): the log was
+    # the only place that said.
+    for url in found["footer_links"]:
+        why = ("a link to your own email domain" if url in found.get("own_links", [])
+               else "a footer or social link")
+        handle({"success": False, "note": True, "error": f"link {url} — {why}"}, subject)
     for i, url in enumerate(urls):
         if time.monotonic() > deadline:
             handle({"success": False, "error": f"{len(urls) - i} link(s) not tried: the email reached the "

@@ -158,7 +158,7 @@ n'ont pas pu être envoyés attendent la prochaine.
   boîte de courriel peut attendre aussi longtemps.
 - Les liens de réseaux sociaux, d'applications de courriel et de
   désabonnement, et ceux vers le domaine de l'adresse de l'expéditeur, ne
-  sont jamais suivis.
+  sont jamais suivis; la réponse à un envoi groupé les nomme.
 - Le courriel sans le mot-clé n'est jamais lu; « Accepter les courriels
   seulement de » limite les expéditeurs (une ligne From peut être
   falsifiée : cela filtre, cela ne prouve rien).

@@ -219,6 +219,9 @@ class EmailNotificationQueueItem(Base):
     id = Column(Integer, primary_key=True)
     success = Column(Boolean, nullable=False)
     message = Column(Text, nullable=False)
+    # A note, neither saved nor failed: a batch email's links not followed
+    # (review-0248 N3). Listed apart; not counted in the subject.
+    note = Column(Boolean, nullable=False, default=False, server_default="0")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 

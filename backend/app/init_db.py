@@ -186,6 +186,10 @@ def _migrate_and_setup_schema():
         if email_cols and "batch_subject_keyword" not in email_cols:
             cur.execute("ALTER TABLE email_ingest_settings ADD COLUMN batch_subject_keyword VARCHAR NOT NULL DEFAULT '[RECIPES]'")
 
+        queue_cols = {row[1] for row in cur.execute("PRAGMA table_info(email_notification_queue)")}
+        if queue_cols and "note" not in queue_cols:
+            cur.execute("ALTER TABLE email_notification_queue ADD COLUMN note BOOLEAN NOT NULL DEFAULT 0")
+
         tag_cols = {row[1] for row in cur.execute("PRAGMA table_info(tags)")}
         for col, decl in (("keywords", "TEXT NOT NULL DEFAULT ''"),
                           ("rules_out_vegetarian", "INTEGER NOT NULL DEFAULT 0"),

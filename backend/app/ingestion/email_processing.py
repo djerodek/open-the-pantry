@@ -427,7 +427,7 @@ def batch_parts(msg) -> dict:
     out), the footer links, and whether it has an attachment to read as a
     recipe of its own. Raises if the email can't be parsed."""
     parts = extract_email_parts(msg)
-    return {"urls": parts["urls"], "footer_links": parts["footer_links"],
+    return {"urls": parts["urls"], "footer_links": parts["footer_links"], "own_links": parts["own_links"],
             "attachment": bool(parts["pdf_bytes"] or parts.get("doc_bytes") or parts["image_bytes"])}
 
 

@@ -45,6 +45,7 @@ _FR_PHRASES = {
     "Feed": "Fil",
     "Ingested:": "Reçues :",
     "Failed:": "En échec :",
+    "Not followed:": "Non suivis :",
     "(unknown subject)": "(objet inconnu)",
 }
 
@@ -649,6 +650,8 @@ _FR_PATTERNS = [
        r"\1 lien(s) non essayé(s) : le courriel a atteint la limite de \2 minutes. Renvoyez-les."),
     _p(r" To add it, save the page as a PDF and email that as an attachment\.$",
        " Pour l'ajouter, enregistrez la page en PDF et envoyez-la en pièce jointe."),
+    _p(r" — a link to your own email domain$", " — un lien vers le domaine de votre propre adresse courriel"),
+    _p(r" — a footer or social link$", " — un lien de bas de courriel ou de réseau social"),
     _p(r"\blink (\S+) — ", r"lien \1 — "),
     _p(r"body text: no ingredient or step lines", "texte du corps : aucune ligne d'ingrédient ou d'étape"),
     _p(r"body: empty", "corps : vide"),
