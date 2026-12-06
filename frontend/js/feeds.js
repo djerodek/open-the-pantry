@@ -32,6 +32,9 @@ const addInput = $("#feed-add-url");
 const addStatus = $("#feed-add-status");
 const settingsList = $("#feed-settings-list");
 const FEEDS_HASH = "#feeds";
+// One post: the Feeds page with that post's preview open (What to eat?'s
+// "Add it from the Feeds page"; owner, 2026-12-06).
+const ITEM_HASH = /^#feeds-item-(\d+)$/;
 // Pinned out of sight and made inert while the page is shown, never
 // hidden: on the owner's iPhone, showing them again after display:none laid
 // the library out for a moment as if the screen were wide (the tag drawer
@@ -47,6 +50,7 @@ const view = {
   hasMore: { feed: false, dismissed: false },
   loaded: { feed: false, dismissed: false },
   dismissedCount: 0,
+  openItem: null,        // a post's id from #feeds-item-<id>, opened once the page has loaded
   maxId: 0,              // the newest item stored when the Feed tab was read (Mark all seen)
   refreshing: false,
   lastRefresh: null,     // the latest refresh's answer, when there was one this visit
@@ -111,6 +115,14 @@ function originalLink(url, cls = "feed-original") {
 // The page: shown for #feeds, hidden for anything else
 // -------------------------------------------------------------------
 function route() {
+  const linked = ITEM_HASH.exec(location.hash);
+  if (linked) {
+    view.openItem = Number(linked[1]);
+    history.replaceState(null, "", FEEDS_HASH);      // Back leaves the page, as from #feeds
+    if (feedsPageShown()) openLinkedItem(view.generation);
+    else showPage();
+    return;
+  }
   if (location.hash === FEEDS_HASH) showPage();
   else if (feedsPageShown()) hidePage();
 }
@@ -195,7 +207,26 @@ async function openPage(generation, refresh = true) {
   if (view.tab !== "feed") await loadTab("feed");
   if (generation !== view.generation) return;
   render(keep);
+  if (view.openItem) openLinkedItem(generation);
   if (refresh && view.feeds.length) refreshFeeds(true);
+}
+
+// The post a link named: from the list if it's there, else asked for.
+async function openLinkedItem(generation) {
+  const id = view.openItem;
+  view.openItem = null;
+  let item = view.items.feed.find((i) => i.id === id) || view.items.dismissed.find((i) => i.id === id);
+  if (!item) {
+    const r = await call(`${API}/feed-items/${id}`);
+    if (generation !== view.generation) return;
+    if (!r.ok) {
+      announce(tx("That post is no longer in your feeds."));
+      return;
+    }
+    item = r.data;
+  }
+  const row = rowFor(id);
+  openPreview(item, (row && row.querySelector(".feed-item-open")) || $("#feeds-heading"));
 }
 
 async function loadFeeds() {

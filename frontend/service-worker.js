@@ -1,4 +1,4 @@
-const CACHE_NAME = "open-the-pantry-shell-v160";
+const CACHE_NAME = "open-the-pantry-shell-v161";
 const SHELL_ASSETS = [
   "/",
   "/index.html",

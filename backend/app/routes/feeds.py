@@ -243,6 +243,18 @@ def _in_season(item: models.FeedItem, month: int) -> bool:
     return bool((seasons.text_months(item.title) | seasons.text_months(item.summary)) & (1 << (month - 1)))
 
 
+@router.get("/api/feed-items/{item_id}")
+def get_item(item_id: schemas.DbId, db: Session = Depends(get_db)):
+    """One item, as the list gives it: for a link to it (What to eat?'s
+    "Add it from the Feeds page" opens its preview; owner, 2026-12-06)."""
+    row = (db.query(models.FeedItem, models.Feed.name).join(models.Feed, models.Feed.id == models.FeedItem.feed_id)
+           .filter(models.FeedItem.id == item_id).first())
+    if row is None:
+        raise HTTPException(status_code=404, detail=ITEM_NOT_FOUND)
+    item, name = row
+    return _item_out(item, name, _recipes_by_id(db, [item.recipe_id]), _library_index(db))
+
+
 @router.get("/api/feed-items")
 def list_items(tab: str = Query("feed", pattern="^(feed|dismissed)$"), offset: int = Query(0, ge=0, le=1_000_000),
                q: str | None = Query(default=None, max_length=500),

@@ -193,7 +193,9 @@
   function renderChoices() {
     const wrap = $("#choices");
     wrap.replaceChildren();
-    $("#feeds-hint").hidden = state.source !== "feeds";
+    // The hint only while no In season chip says what applies: on a phone
+    // it would push the chip below the screen (owner, 2026-12-06).
+    $("#feeds-hint").hidden = state.source !== "feeds" || groupItems("season").length > 0;
     for (const g of GROUPS) {
       const items = groupItems(g.key);
       if (!items.length) continue;
@@ -741,7 +743,7 @@
           sourceLink(recipe),
           // A post is added from the Feeds page (this port can't write).
           recipe.kind === "feed"
-            ? el("a", { class: "reader-link reader-edit", href: `${state.mainUrl}/#feeds` },
+            ? el("a", { class: "reader-link reader-edit", href: `${state.mainUrl}/#feeds-item-${recipe.id}` },
               [el("span", { text: tx("Add it from the Feeds page") })])
             : el("a", { class: "reader-link reader-edit", href: `${state.mainUrl}/#recipe-${recipe.id}` },
               [el("span", { text: tx("Edit in Open the Pantry") })]),

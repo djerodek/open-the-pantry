@@ -2198,3 +2198,13 @@ def test_an_opml_file_far_over_the_limit_says_so(client):
     "max 0 MB" for OPML's 1,000,000 bytes."""
     r = _import(client, b"<opml>" + b" " * 3_000_000 + b"</opml>")
     assert r.status_code == 413 and r.json()["detail"] == "File too large (max 1 MB)."
+
+
+def test_one_item_by_id(client, web):
+    """GET /api/feed-items/{id} (owner, 2026-12-06): one item as the list
+    gives it, for #feeds-item-<id>; 404 for an unknown id."""
+    one_feed(web, client, [{"title": "Single soup", "link": "https://blog.example/single", "date": recent()}])
+    listed = by_title(items(client))["Single soup"]
+    r = client.get(f"/api/feed-items/{listed['id']}")
+    assert r.status_code == 200 and r.json() == listed
+    assert client.get("/api/feed-items/999999").status_code == 404

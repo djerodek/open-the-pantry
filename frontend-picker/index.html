@@ -34,11 +34,14 @@
     </div>
     <p class="stage-note" id="result-note" hidden></p>
     <div class="stage-card-slot" id="result-card-slot"></div>
-    <!-- Not this one (0282): hidden from picks on this device. -->
-    <button type="button" class="text-button hide-button" id="hide-button" hidden>Not this one</button>
     <p class="stage-message" id="result-message" hidden></p>
     <button type="button" class="pick-button" id="pick-button">Pick one</button>
-    <p class="stage-count" id="result-count" hidden></p>
+    <!-- The count, and Not this one (0282) on the same line: one row less
+         under the button, so the choices start sooner on a phone. -->
+    <div class="stage-foot">
+      <p class="stage-count" id="result-count" hidden></p>
+      <button type="button" class="text-button hide-button" id="hide-button" hidden>Not this one</button>
+    </div>
   </section>
 
   <!-- The choices: all visible, quieter than the stage. -->

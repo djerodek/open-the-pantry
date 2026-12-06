@@ -955,7 +955,7 @@ def test_what_to_eat_picks_a_feed_post(server, api, page, feeds):
         pg.wait_for_selector("#reader-title")
         assert "#post-" in pg.url
         assert pg.inner_text("#reader-title") == "Feed-only stew"
-        assert pg.get_attribute(".reader-edit", "href").endswith("/#feeds")
+        assert pg.get_attribute(".reader-edit", "href").endswith(f"/#feeds-item-{post}")
         assert pg.get_attribute(".reader-source", "href") == "https://blog.example/stew"
         assert pg.is_hidden("#reader-share-wrap")                    # Share is for the library's recipes
         pg.keyboard.press("Escape")
@@ -1008,3 +1008,30 @@ def test_what_to_eat_switching_source_drops_what_was_running(server, api, page, 
         p.check_clean()
     finally:
         api.put("/api/picker/settings", json={"enabled": False})
+
+
+def test_a_link_to_one_post_opens_its_preview(server, page, feeds):
+    """Owner, 2026-12-06: What to eat?'s "Add it from the Feeds page" lands
+    on that post: #feeds-item-<id> opens the Feeds page with the post's
+    preview, Add included, even when the post isn't in the first page of
+    the list; the address becomes #feeds, so Back leaves the page. A post
+    that's gone says so."""
+    f = feeds.add("Deep Kitchen")
+    old = feeds.item(f, "Far down the list", hours_ago=500)
+    for i in range(55):
+        feeds.item(f, f"Newer post {i}", hours_ago=1 + i)
+    p = page()
+    pg = p.page
+    pg.route("**/api/feed-items/*/preview", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps({
+            "title": "Far down the list", "ingredients": ["1 cup rice"], "steps": ["Cook."], "state": "seen",
+            "source_url": "https://blog.example/far", "in_library": None, "same_title": None})))
+    pg.goto(f"{server['url']}/#feeds-item-{old}")
+    pg.wait_for_selector("#recipe-detail-overlay:not([hidden]) .feed-preview-add")
+    assert pg.inner_text("#recipe-detail-heading") == "Far down the list"
+    assert pg.evaluate("location.hash") == "#feeds"
+    assert pg.is_visible("#feeds-page")
+    pg.keyboard.press("Escape")
+    pg.goto(f"{server['url']}/#feeds-item-999999")
+    wait_until(pg, "document.querySelector('#status-region').textContent.includes('no longer in your feeds')")
+    p.check_clean()

@@ -1199,6 +1199,7 @@
     "Feed posts have no tags: only In season applies to them.": "Les articles des fils n'ont pas d'étiquettes : seul De saison s'y applique.",
     "Add it from the Feeds page": "L'ajouter depuis la page Fils",
     "Open the Feeds page": "Ouvrir la page Fils",
+    "That post is no longer in your feeds.": "Cet article n'est plus dans vos fils.",
     "Never picked on this device. Show one again to bring it back.": "Jamais choisies sur cet appareil. Réaffichez-en une pour la ramener.",
     "Show again": "Réafficher",
     "Show {1} again": "Réafficher {1}",
