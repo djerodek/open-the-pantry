@@ -151,6 +151,38 @@ _KINDS = frozenset(word_key(w) for w in (
 _CUBES = frozenset({"cube", "cubes"})
 
 
+# Names that are another ingredient than their last word (owner,
+# 2026-12-05): peanut butter isn't butter, red pepper flakes aren't pepper.
+# The word that makes the difference must be chosen too: "peanut butter"
+# or "peanut" finds peanut butter, "butter" doesn't. Garlic or herb butter
+# is still butter.
+_NOT_BUTTER = frozenset(word_key(w) for w in (
+    "peanut", "almond", "cashew", "apple", "cocoa", "cacao", "nut", "seed", "sunflower", "pumpkin", "hazelnut",
+    "pistachio", "shea", "macadamia", "pecan", "walnut", "soy", "tahini",
+    "arachide", "amande", "cajou", "pomme", "noix", "noisette", "pistache", "karité", "karite",
+))
+_FLAKY = frozenset(word_key(w) for w in ("pepper", "chili", "chile", "chilli", "piment"))
+
+
+def _required(words: tuple[str, ...]) -> str | None:
+    """The word a chosen ingredient must have besides the last one, for a
+    name that is another ingredient than its last word."""
+    if len(words) < 2:
+        return None
+    last, before = word_key(words[-1]), word_key(words[-2])
+    if last == "butter" and before in _NOT_BUTTER:
+        return words[-2]
+    if last == "flake" and before in _FLAKY:
+        return words[-1]
+    # French: "beurre d'arachide", "flocons de piment".
+    if len(words) > 2 and words[1] in _FRENCH_LINK:
+        if words[0] == "beurre" and word_key(words[2]) in _NOT_BUTTER:
+            return words[2]
+        if words[0] == "flocons" and word_key(words[2]) in _FLAKY:
+            return words[0]
+    return None
+
+
 def _head(words: tuple[str, ...]) -> str | None:
     """The name's head word (folded), when it's a product word."""
     if not words:
@@ -208,6 +240,12 @@ def _name_of(name: str) -> tuple[str, list[str]]:
               if _ALTERNATIVES.search(f" {t}") and not re.search(r"\d", t) and not notes.search(t)]
     plain = _BRACKETS.sub(",", name)
     segments = [x for x in _SPLIT.split(plain)]
+    # A list of alternatives: "wheat noodles, lo mein, or ramen noodles"
+    # is each of the three, not wheat noodles alone (owner, 2026-12-05).
+    for k, seg in enumerate(segments[1:], 1):
+        if re.match(r"\s*(?:or|ou)\s", seg, re.I):
+            listed = [re.sub(r"^\s*(?:or|ou)\s+", "", x, flags=re.I) for x in segments[:k + 1]]
+            return " or ".join(x.strip() for x in listed if x.strip()), inside
     kept = segments[0]
     for nxt in segments[1:]:
         words = stems(kept)
@@ -232,7 +270,8 @@ def read_line(raw: str) -> Line | None:
     parts: list[str] = []
     for chunk in [name, *inside]:
         alts = [p.strip(" .-–") for p in _ALTERNATIVES.split(chunk)]
-        alts = [p for p in alts if _words(p)]
+        # Not a describing word alone ("1 onion, chopped, or 1 shallot").
+        alts = [p for p in alts if _words(p) and not all(w in _DESCRIBING for w in stems(p))]
         # "chicken or vegetable stock": the product word after the last "or"
         # completes the alternatives before it that name what it's made of:
         # chicken stock (review-0280 #1); "water or chicken broth" stays
@@ -245,11 +284,20 @@ def read_line(raw: str) -> Line | None:
                     if not heads[j] and last and word_key(last[0]) in _KINDS:
                         alts[j] = f"{alts[j]} {head}"
                         heads[j] = head
+        # "almond or peanut butter", "chili or red pepper flakes": the
+        # compound's last word completes the alternatives that name its kind.
+        for i, alt in enumerate(alts):
+            words = _words(alt)
+            if _required(words):
+                for j in range(i):
+                    if not heads[j] and not _required(_words(alts[j])) and \
+                            _required(_words(f"{alts[j]} {words[-1]}")):
+                        alts[j] = f"{alts[j]} {words[-1]}"
         parts.extend(alts)
     if not parts:
         return None
     return Line(names=tuple(parts), words=tuple(forms(p) for p in parts),
-                heads=tuple(_head(_words(p)) for p in parts), optional=optional)
+                heads=tuple(_head(_words(p)) or _required(_words(p)) for p in parts), optional=optional)
 
 
 def _uses(item: tuple[frozenset, ...], words: tuple[frozenset, ...], head: str | None) -> bool:

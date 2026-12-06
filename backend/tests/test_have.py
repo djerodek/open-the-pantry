@@ -38,7 +38,7 @@ def uses(item, line):
     # Review-0278: plurals by their forms, a name past "boneless, skinless",
     # alternatives in brackets, products chosen as such.
     ("chili", "2 dried chilies"),
-    ("chile", "1 tsp chili flakes"),
+    ("chile flakes", "1 tsp chili flakes"),            # flakes asked for since 0294, as powder is
     ("cookie", "2 cookies"),
     ("berries", "1 cup berry"),
     ("poireau", "2 poireaux"),
@@ -79,6 +79,21 @@ def uses(item, line):
     # Review-0289 #3: a French product word first, "de" or not.
     ("sauce tomate", "1 tasse de sauce tomate"),
     ("vinaigre", "2 c. à soupe de vinaigre balsamique"),
+    # Owner, 2026-12-05: a compound with the word that makes it so; a
+    # comma list's every item.
+    ("peanut butter", "2 tbsp peanut butter"),
+    ("peanut", "2 tbsp peanut butter"),
+    ("butter", "1/4 cup garlic butter"),
+    ("almond butter", "2 tbsp almond or peanut butter"),
+    ("pepper flakes", "1 tsp red pepper flakes"),
+    ("chili flakes", "1 tsp chili or red pepper flakes"),
+    ("arachide", "1 c. à soupe de beurre d'arachide"),
+    ("flocons de piment", "1 c. à thé de flocons de piment"),
+    ("lo mein", "8 oz wheat noodles, lo mein, or ramen noodles"),
+    ("ramen noodles", "8 oz wheat noodles, lo mein, or ramen noodles"),
+    ("shallot", "1 onion, chopped, or 1 shallot"),
+    ("onion", "1 onion, chopped, or 1 shallot"),
+    ("cheese", "4 oz cream cheese"),                                 # owner: fine as it is
     # Perplexity review of 0290: œ written out.
     ("boeuf", "500 g de bœuf haché"),
     ("bœuf broth", "1 cup bœuf or vegetable broth"),
@@ -129,6 +144,14 @@ def test_an_ingredient_used(item, line):
     ("poulet", "bouillon poulet"),
     ("chicken", "1 chicken bouillon cube"),
     ("chicken", "2 chicken cubes"),
+    # Owner, 2026-12-05: another ingredient than the last word.
+    ("butter", "2 tbsp peanut butter"),
+    ("butter", "1 cup apple butter"),
+    ("butter", "2 tbsp almond or peanut butter"),
+    ("beurre", "1 c. à soupe de beurre d'arachide"),
+    ("pepper", "1 tsp red pepper flakes"),
+    ("piment", "1 c. à thé de flocons de piment"),
+    ("chopped", "1 onion, chopped, or 1 shallot"),
 ])
 def test_an_ingredient_not_used(item, line):
     assert not uses(item, line)
