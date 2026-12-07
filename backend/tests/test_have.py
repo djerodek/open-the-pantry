@@ -97,6 +97,7 @@ def uses(item, line):
     ("ramen", "8 oz wheat noodles, lo mein, or ramen noodles"),     # a noodle named by its kind
     ("udon", "1 lb udon noodles"),
     ("bouillon", "1 cube de bouillon de poulet"),
+    ("sucre", "1 cube de sucre"),                                    # DeepSeek review of 0301
     ("peanut butter", "1 cup peanut butter chips"),
     # Perplexity review of 0290: œ written out.
     ("boeuf", "500 g de bœuf haché"),
@@ -322,6 +323,10 @@ def test_suggestions(client):
         names = get("such") + get("both") + get("of ")
         assert not any(n.startswith(("such", "both", "of ")) for n in names), names
         assert "zibbowater" in get("zibbowat")
+        # A name starting with "de" keeps it: "demi-glace" isn't "mi-glace"
+        # (DeepSeek review of 0301).
+        ids.append(_recipe(client, f"G {sfx}", ["2 tbsp demizibbo-glace"]))
+        assert get("demizibbo") == ["demizibbo-glace"]
     finally:
         client.post("/api/recipes/batch-delete", headers=H, json={"ids": ids})
         for rid in ids:

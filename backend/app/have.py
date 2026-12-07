@@ -198,7 +198,10 @@ def _head(words: tuple[str, ...]) -> str | None:
     # A cube is a product only as a bouillon or stock cube (its head is the
     # bouillon) or after what it's made of ("chicken cube"); a sugar cube is
     # sugar, ice cubes are ice (review-0289 #4).
-    # French: "1 cube de bouillon de poulet" is bouillon (review-0300 #3).
+    # French: "1 cube de bouillon de poulet" is bouillon (review-0300 #3);
+    # "cube de poulet" a cube, as "chicken cube" is. Anything else, such as
+    # "1 cube de sucre", has no head and is its own word: sucre, as a sugar
+    # cube is sugar.
     if len(words) > 2 and words[0] in _CUBES and words[1] in _FRENCH_LINK:
         if words[2] in PRODUCT_WORDS:
             return words[2]
@@ -447,8 +450,9 @@ def _name_list(db: Session) -> list[str]:
         if line is None:
             continue
         for name in line.names:
-            # "of water" ("3 cups of water or…") is water (review-0300 N3).
-            label = re.sub(r"^(?:of|de|d')\s*", "", " ".join(name.lower().split()))[:HAVE_CHARS]
+            # "of water" ("3 cups of water or…") is water (review-0300 N3);
+            # "demi-glace" keeps its "de" (DeepSeek review of 0301).
+            label = re.sub(r"^(?:(?:of|de)\b|d')\s*", "", " ".join(name.lower().split()))[:HAVE_CHARS]
             key = stems(label)
             # Not a parse's leftovers: an amount the parser left ("180g
             # bacon", "11b. boneless") or OCR lines run together (review-0278
