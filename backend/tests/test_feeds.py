@@ -1994,10 +1994,13 @@ def test_saving_rules_dismisses_new_items_only(client, web, no_rules):
 
 def test_rules_limits_and_french(client, no_rules):
     r = _rules(client, ["x" * 61])
-    assert r.status_code == 400 and r.json()["detail"] == "A rule is at most 60 characters."
+    assert r.status_code == 400 and r.json()["detail"] == ("A rule is at most 60 characters. "
+                                                           "Separate rules with commas or new lines.")
+    r = client.put("/api/feed-rules", headers={**H, "X-App-Lang": "fr"}, json={"rules": ["x" * 61]})
+    assert r.json()["detail"].startswith("Une règle a au plus 60 caractères. Séparez")
     r = client.put("/api/feed-rules", headers={**H, "X-App-Lang": "fr"}, json={"rules": [f"w{n}" for n in range(51)]})
     assert r.status_code == 400 and r.json()["detail"] == "Au plus 50 règles par liste."
-    assert client.put("/api/feed-rules", headers=H, json={"rules": ["x" * 501]}).status_code == 422
+    assert client.put("/api/feed-rules", headers=H, json={"rules": ["x" * 4001]}).status_code == 422
     assert _rules(client, ["a"], 999999).status_code == 404
     body = client.get("/api/feeds").json()
     assert body["rules"] == [] and body["max_rules"] == 50 and body["rule_chars"] == 60
@@ -2225,3 +2228,119 @@ def test_a_cleared_item_stays_gone(client, web):
         assert r.status_code == 404, action
         assert r.json()["detail"] == "This item is no longer in your feeds."
     assert "https://blog.example/cleared" not in web.urls()       # nothing fetched
+
+
+# ---------------------------------------------------------------------------
+# Readable posts (0303): checked after a refresh; marked; left out of What
+# to eat?
+# ---------------------------------------------------------------------------
+def _checked(**kw):
+    from app import feeds
+    return feeds.check_posts(sleep=lambda s: None, **kw)
+
+
+def _item_row(item_id):
+    from app import models
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        return db.get(models.FeedItem, item_id)
+
+
+def _readable_feed(web, client):
+    web.page("https://blog.example/good", recipe_page("Good soup"), content_type="text/html")
+    web.page("https://blog.example/none", "<html><body><p>Our favourite pans.</p></body></html>",
+             content_type="text/html")
+    web.page("https://blog.example/busy", "busy", status=503, content_type="text/plain")
+    one_feed(web, client, [{"title": t, "link": f"https://blog.example/{k}", "date": recent(n)}
+                           for n, (k, t) in enumerate((("good", "Good soup"), ("none", "Pan review"),
+                                                       ("busy", "Busy site")), 1)])
+    return by_title(items(client))
+
+
+def test_checks_mark_unreadable_posts_with_the_reason(client, web):
+    got = _readable_feed(web, client)
+    assert all(i["unreadable"] is None for i in got.values())          # not checked yet: no mark
+    assert _checked() == 3
+    got = by_title(items(client))
+    assert got["Good soup"]["unreadable"] is None and _item_row(got["Good soup"]["id"]).readable is True
+    assert got["Pan review"]["unreadable"]                              # the import's own reason
+    assert _item_row(got["Pan review"]["id"]).readable is False
+    # A busy site says nothing about the post: not marked, tried a day later.
+    busy = _item_row(got["Busy site"]["id"])
+    assert got["Busy site"]["unreadable"] is None and busy.readable is None and busy.checked_at is not None
+    assert _checked() == 0
+    from app import models
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        db.get(models.FeedItem, busy.id).checked_at = now_utc() - timedelta(days=2)
+        db.commit()
+    web.page("https://blog.example/busy", recipe_page("Busy site"), content_type="text/html")
+    assert _checked() == 1 and _item_row(busy.id).readable is True
+    # Neither the page nor the item's state changes: still new.
+    assert {i["state"] for i in items(client)["items"]} == {"new"}
+
+
+def test_checks_keep_to_their_limits(client, web, monkeypatch):
+    """At most MAX_CHECKS_PER_RUN pages a run, newest first; dismissed posts
+    aren't checked; a run already going makes a second return at once."""
+    from app import feeds
+    got = _readable_feed(web, client)
+    client.post(f"/api/feed-items/{got['Busy site']['id']}/dismiss", headers=H)
+    monkeypatch.setattr(feeds, "MAX_CHECKS_PER_RUN", 1)
+    seen = []
+    assert _checked(draft=lambda link: seen.append(link)) == 1 and seen == ["https://blog.example/good"]
+    assert _checked(draft=lambda link: seen.append(link)) == 1 and seen[-1] == "https://blog.example/none"
+    assert _checked(draft=lambda link: seen.append(link)) == 0             # the dismissed one stays unchecked
+    assert _item_row(got["Busy site"]["id"]).checked_at is None
+    with feeds._check_lock:
+        assert _checked(draft=lambda link: seen.append(link)) == 0
+
+
+def test_a_preview_or_add_stores_the_outcome_and_clears_the_mark(client, web):
+    got = _readable_feed(web, client)
+    _checked()
+    pan = got["Pan review"]["id"]
+    assert client.post(f"/api/feed-items/{pan}/preview", headers=H).status_code == 422
+    assert _item_row(pan).readable is False
+    web.page("https://blog.example/none", recipe_page("Pan review"), content_type="text/html")
+    assert client.post(f"/api/feed-items/{pan}/preview", headers=H).status_code == 200
+    assert _item_row(pan).readable is True and by_title(items(client))["Pan review"]["unreadable"] is None
+    # Add, fetching the page itself, stores it too; an added post shows no mark.
+    from app import models
+    from app.database import SessionLocal
+    good = got["Good soup"]["id"]
+    with SessionLocal() as db:
+        db.get(models.FeedItem, good).readable = False
+        db.commit()
+    assert client.post(f"/api/feed-items/{good}/add", headers=H).json()["result"] == "added"
+    assert _item_row(good).readable is True and by_title(items(client))["Good soup"]["unreadable"] is None
+
+
+def test_the_reason_is_translated(client, web):
+    got = _readable_feed(web, client)
+    _checked()
+    fr = client.get("/api/feed-items?tab=feed", headers={"X-App-Lang": "fr"}).json()
+    en = by_title(items(client))["Pan review"]["unreadable"]
+    assert by_title(fr)["Pan review"]["unreadable"] != en and by_title(fr)["Pan review"]["unreadable"]
+    assert got
+
+
+def test_a_refresh_and_a_new_feed_start_the_checks(client, web, monkeypatch):
+    from app import feeds
+    started = threading.Event()
+    monkeypatch.setattr(feeds, "CHECK_AFTER_REFRESH", True)
+    monkeypatch.setattr(feeds, "check_posts", lambda *a, **k: started.set())
+    one_feed(web, client, [{"title": "Soup", "link": "https://blog.example/soup", "date": recent()}])
+    assert started.wait(5)
+    started.clear()
+    refresh(client)
+    assert started.wait(5)
+
+
+def test_rules_split_at_commas(client, no_rules):
+    r = _rules(client, ["roundup, giveaway ,meal plan", "Roundups"])
+    assert r.status_code == 200 and r.json()["rules"] == ["roundup", "giveaway", "meal plan"]
+    # One line of many short rules is fine; one rule over the limit isn't.
+    assert _rules(client, [", ".join(f"word{n}" for n in range(40))]).status_code == 200
+    r = _rules(client, ["roundup, " + "x" * 61])
+    assert r.status_code == 400 and "Separate rules with commas or new lines." in r.json()["detail"]

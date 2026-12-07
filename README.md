@@ -149,7 +149,12 @@ posts from the last 30 days.
   *To review* with the post's photo (else the feed's thumbnail). A post
   already in your library shows **In library**.
 - Dismissed posts don't come back. **Rules** (for every feed, or one feed)
-  dismiss new posts whose title has a word or phrase such as "roundup".
+  dismiss new posts whose title has a word or phrase such as "roundup";
+  separate them with commas or new lines.
+- After each refresh, posts not yet checked are read in the background,
+  one page at a time (at most 60 a refresh). A post whose page gives no
+  recipe gets a yellow ⚠ before its title (tap it for why) and is left
+  out of What to eat?; previewing it again tries once more.
 - A search box narrows the open tab; with the season filter on (Settings),
   posts naming produce in season get an **In season** mark, read from the
   title and summary only.
@@ -202,7 +207,8 @@ A small page on port 8091 that picks a random recipe from your choices,
 and can't change your recipes or feeds: a chip tapped twice leaves its recipes out ("dinner, no fish"),
 In season keeps this month's Quebec produce, and **Not this one** hides a
 recipe on that device. A Library / Feeds switch picks instead from the
-posts on the Feeds page not dismissed or added (In season only applies;
+posts on the Feeds page not dismissed or added, minus those whose recipe
+couldn't be read (In season only applies;
 tapping one reads its recipe, added from the Feeds page). Turn it on in
 Settings → What to eat?. **It has no login**: anyone who can reach the port
 can read every recipe it can pick, notes included, and download it from

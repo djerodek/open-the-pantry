@@ -113,7 +113,9 @@ How it works:
     slowly the server answers, from public addresses only; every redirect
     is checked again.
   - **Feeds** go through the same fetcher and limits, from the site's page
-    to the feed it names and each post previewed or added; a refresh takes
+    to the feed it names and each post previewed or added, or checked in
+    the background after a refresh (one page at a time, at most 60 a
+    refresh, only links the feeds list); a refresh takes
     at most 2 minutes, 4 feeds at a time (a feed with more than 200,000
     "<" is refused before it is parsed), and at most 50 feeds can be added.
     The feed parser never fetches anything itself. A feed with a document

@@ -179,7 +179,13 @@ jours.
   **Dans la bibliothèque**.
 - Les articles écartés ne reviennent pas. Des **règles** (pour tous les
   fils, ou un seul) écartent les nouveaux articles dont le titre contient
-  un mot ou une expression comme « sélection ».
+  un mot ou une expression comme « sélection »; séparez-les par des
+  virgules ou des retours à la ligne.
+- Après chaque actualisation, les articles pas encore vérifiés sont lus en
+  arrière-plan, une page à la fois (au plus 60 par actualisation). Un
+  article dont la page ne donne pas de recette porte un ⚠ jaune devant son
+  titre (touchez-le pour savoir pourquoi) et est exclu de On mange quoi?;
+  le prévisualiser de nouveau fait un nouvel essai.
 - Une boîte de recherche filtre l'onglet ouvert; avec le filtre de saison
   activé (Paramètres), les articles qui nomment des produits de saison
   portent la mention **De saison**, d'après le titre et le résumé
@@ -246,7 +252,7 @@ vos choix, et ne peut changer ni vos recettes ni vos fils : une puce touchée de
 (« souper, pas de poisson »), De saison garde les produits du Québec de ce
 mois, et **Pas celle-ci** masque une recette sur cet appareil. Un sélecteur
 Bibliothèque / Fils choisit plutôt parmi les articles de la page Fils ni
-écartés ni ajoutés (seul De saison s'applique; toucher un article lit sa
+écartés ni ajoutés, sauf ceux dont la recette n'a pas pu être lue (seul De saison s'applique; toucher un article lit sa
 recette, ajoutée depuis la page Fils). Activez-la dans Paramètres → On
 mange quoi?. **Elle n'a pas de connexion** : quiconque peut joindre le port
 peut lire toutes les recettes qu'elle peut choisir, notes comprises, les

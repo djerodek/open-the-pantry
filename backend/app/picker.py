@@ -371,8 +371,11 @@ def _feed_in_season(title: str, summary: str, month: int) -> bool:
 
 
 def _feed_rows(db: Session):
+    # Not a post whose page gave no recipe (0303): checked after each
+    # refresh (feeds.check_posts); one not checked yet can still be picked.
     return (db.query(models.FeedItem.id, models.FeedItem.title, models.FeedItem.summary)
-            .filter(models.FeedItem.state.in_(FEED_STATES)).all())
+            .filter(models.FeedItem.state.in_(FEED_STATES),
+                    or_(models.FeedItem.readable.is_(None), models.FeedItem.readable.is_(True))).all())
 
 
 @router.get("/api/picker/options")
@@ -685,8 +688,10 @@ def picker_feed_item(item_id: schemas.DbId, request: Request):
             draft = feed_routes._draft(link)
         except Exception as e:
             log.info("What to eat?: feed post %s: %s", item.id, e)
+            feeds.note_check(item.id, item.link, e)
             raise feed_routes._failure(e)
         feeds.preview_cache.put(item.id, link, draft)
+        feeds.note_check(item.id, item.link)
     return {**_feed_out(item, name), "title": draft.title or item.title or "", "servings": draft.servings,
             "prep_time": draft.prep_time, "cook_time": draft.cook_time, "total_time": draft.total_time,
             "ingredients": list(draft.ingredients or []), "steps": list(draft.steps or []),

@@ -687,9 +687,23 @@ function updateRow(li) {
   const item = li._item;
   const marker = li.querySelector(".feed-item-marker");
   marker.replaceChildren(...(item.state === "new"
-    ? [el("span", { class: "badge badge-new", text: tx("New") }), document.createTextNode(" ")] : []));
+    ? [el("span", { class: "badge badge-new", text: tx("New") }), document.createTextNode(" ")] : []),
+    ...(item.unreadable !== null && item.unreadable !== undefined ? [unreadableMark(item), document.createTextNode(" ")] : []));
   li.classList.toggle("is-new", item.state === "new");
   li.querySelector(".feed-item-actions").replaceChildren(...itemActions(item, li));
+}
+
+// Its page gave no recipe when checked (0303; owner, 2026-12-07): a
+// yellow warning sign before the title. A button, so the reason can be read
+// on a phone too: it shows under the row, with the link to the original.
+// What to eat? leaves these posts out.
+function unreadableMark(item) {
+  const label = tx("This post's recipe couldn't be read");
+  const button = el("button", { type: "button", class: "feed-item-unreadable", title: label,
+    "aria-label": tx("Why this post's recipe couldn't be read"),
+    onclick: () => showRowError(item, item.unreadable ? `${label}: ${item.unreadable}` : `${label}.`) });
+  button.appendChild(icon("warning"));
+  return button;
 }
 
 // What a recipe already saved shows: a button that opens it, or (in
@@ -955,6 +969,12 @@ async function openPreview(item, opener) {
     ].filter(Boolean)));
     return;
   }
+  // Read now: the warning sign goes (the server stored it too).
+  if (item.unreadable !== null && item.unreadable !== undefined) {
+    item.unreadable = null;
+    const li = rowFor(item.id);
+    if (li) { updateRow(li); clearRowError(item); }
+  }
   renderPreview(item, r.data);
 }
 
@@ -1051,9 +1071,14 @@ function rulesEditor(id, label, rules, save) {
   const status = el("p", { class: "field-hint feed-rules-status", role: "status" });
   const button = el("button", { type: "button", class: "btn-secondary btn-small feed-rules-save", text: tx("Save rules") });
   button.addEventListener("click", async () => {
-    const lines = area.value.split("\n").map((l) => l.trim()).filter(Boolean);
+    // Commas separate rules as new lines do (owner, 2026-12-07).
+    const lines = area.value.split(/[\n,]/).map((l) => l.trim()).filter(Boolean);
     const tooLong = lines.find((l) => l.length > view.ruleChars);
-    if (tooLong) { status.textContent = tx("A rule is at most {1} characters.", { 1: view.ruleChars }); area.focus(); return; }
+    if (tooLong) {
+      status.textContent = tx("A rule is at most {1} characters. Separate rules with commas or new lines.", { 1: view.ruleChars });
+      area.focus();
+      return;
+    }
     button.disabled = true;
     const r = await save(lines);
     button.disabled = false;
@@ -1066,11 +1091,13 @@ function rulesEditor(id, label, rules, save) {
     status.textContent = said;
     announce(said);
   });
+  // How to separate them, between the label and the box: read before
+  // typing (owner, 2026-12-07).
   return [
     el("label", { for: id, text: label }),
-    area,
     el("p", { class: "field-hint", id: `${id}-hint`,
-      text: tx("One word or phrase a line, such as roundup or giveaway. New items whose title has one go straight to Dismissed.") }),
+      text: tx("Separate words or phrases with commas or new lines, such as: roundup, giveaway, meal plan. Each is a rule of its own (up to {1} characters); new items whose title has any of them go straight to Dismissed.", { 1: view.ruleChars }) }),
+    area,
     el("div", { class: "feed-rules-row" }, [button]),
     status,
   ];

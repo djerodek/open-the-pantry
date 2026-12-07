@@ -1052,3 +1052,42 @@ def test_a_feed_post_read_on_the_picker_port(client, picker_client, posts, monke
     r = picker_client.get(f"/api/picker/feed-items/{posts['seen']}", headers=xrw)
     assert r.status_code == 422                                       # the Feeds page's reason
     assert picker_client.post(f"/api/picker/feed-items/{posts['seen']}").status_code == 404   # GET only there
+
+
+def test_a_post_whose_recipe_couldnt_be_read_isnt_picked(client, posts):
+    """0303: a post checked unreadable is left out of the count and the
+    picks; one readable, or not checked yet, stays."""
+    from app import models
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        db.get(models.FeedItem, posts["new"]).readable = False
+        db.get(models.FeedItem, posts["seen"]).readable = True
+        db.commit()
+    assert client.get("/api/picker/options").json()["feeds"] == 1
+    assert client.get("/api/picker/options", params={"source": "feeds", "month": 7}).json()["in_season"] == 0
+    for _ in range(10):
+        r = client.get("/api/picker/random", params={"source": "feeds"}).json()
+        assert r["recipe"]["id"] == posts["seen"] and r["match_count"] == 1
+    with SessionLocal() as db:
+        db.get(models.FeedItem, posts["seen"]).readable = None
+        db.commit()
+    assert client.get("/api/picker/options").json()["feeds"] == 1
+
+
+def test_the_picker_stores_a_posts_outcome(client, posts, monkeypatch):
+    """Reading a post on What to eat? records whether it gave a recipe, as
+    the Feeds page's preview does (0303)."""
+    from app import models
+    from app.database import SessionLocal
+    from app.ingestion.url_ingest import NoRecipeFoundError
+    from app.routes import feeds as feed_routes
+
+    def no_recipe(link):
+        raise NoRecipeFoundError("No recipe was found on this page.")
+    monkeypatch.setattr(feed_routes, "_draft", no_recipe)
+    hdr = {"X-Requested-With": "XMLHttpRequest"}
+    assert client.get(f"/api/picker/feed-items/{posts['new']}", headers=hdr).status_code == 422
+    with SessionLocal() as db:
+        item = db.get(models.FeedItem, posts["new"])
+        assert item.readable is False and item.unreadable_reason == "No recipe was found on this page."
+    assert client.get("/api/picker/options").json()["feeds"] == 1

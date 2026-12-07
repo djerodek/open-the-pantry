@@ -21,6 +21,9 @@ const PATHS = {
   // The Feeds page's search box (0274): clear.
   clear: ["M6 6l12 12", "M18 6L6 18"],
   feed: ["M6 16.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z", "M4.5 11a8.5 8.5 0 0 1 8.5 8.5", "M4.5 4.5a15 15 0 0 1 15 15"],
+  // A feed post whose recipe couldn't be read (0303): a triangle (filled
+  // yellow by the stylesheet) and an exclamation point.
+  warning: ["M12 3L2 20.5h20z", "M12 9.5v5", "M12 17.6v.1"],
 };
 
 const NS = "http://www.w3.org/2000/svg";

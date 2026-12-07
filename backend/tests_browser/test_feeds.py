@@ -820,10 +820,14 @@ def test_keyword_rules(server, page, feeds):
         _open(pg, server["url"])
         pg.click("#feeds-settings")
         pg.wait_for_selector("#feed-settings-overlay:not([hidden])")
-        pg.fill("#feed-rules-all", "roundup\n\n  Roundup ")
+        # How to separate them, between the label and the box (0303).
+        hint = pg.locator("#feed-rules-all-hint")
+        assert "commas or new lines" in hint.inner_text()
+        assert pg.evaluate("document.querySelector('#feed-rules-all-hint').nextElementSibling.id") == "feed-rules-all"
+        pg.fill("#feed-rules-all", "roundup, sponsored\n\n  Roundup ")
         pg.click("#feed-rules-all-section .feed-rules-save")
         wait_until(pg, "document.querySelector('#status-region').textContent === 'Rules saved: 1 new item dismissed.'")
-        assert pg.input_value("#feed-rules-all") == "roundup"                 # the repeat dropped
+        assert pg.input_value("#feed-rules-all") == "roundup\nsponsored"      # commas split; the repeat dropped
         # This feed's own rules.
         pg.click(f"#feed-settings-list .feed-setting-rules summary")
         pg.fill(f"#feed-rules-{f}", "giveaway")
@@ -838,7 +842,7 @@ def test_keyword_rules(server, page, feeds):
         pg.fill("#feed-rules-all", "x" * 61)
         pg.click("#feed-rules-all-section .feed-rules-save")
         wait_until(pg, "document.querySelector('#feed-rules-all-section .feed-rules-status').textContent"
-                       " === 'A rule is at most 60 characters.'")
+                       " === 'A rule is at most 60 characters. Separate rules with commas or new lines.'")
         pg.keyboard.press("Escape")
         pg.wait_for_selector("#feed-settings-overlay", state="hidden")
         wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 1", timeout=20)
@@ -1046,4 +1050,41 @@ def test_a_link_to_one_post_opens_its_preview(server, page, feeds):
         assert answer.value.status == 404
         wait_until(pg, "window.__said.some((t) => t.includes('no longer in your feeds'))")
         assert pg.is_hidden("#recipe-detail-overlay")
+    p.check_clean()
+
+
+def test_a_post_whose_recipe_couldnt_be_read_is_marked(server, page, feeds):
+    """0303: a yellow warning sign before the title of a post checked
+    unreadable; pressed, it says why under the row. A readable or unchecked
+    post has none; a preview that reads it takes the sign away."""
+    f = feeds.add()
+    bad = feeds.item(f, "Pan review", 1, readable=0, unreadable_reason="No recipe was found on this page.")
+    good = feeds.item(f, "Good soup", 2, readable=1)
+    fresh = feeds.item(f, "Fresh post", 3)
+    p = page()
+    pg = p.page
+    _open(pg, server["url"])
+    mark = f".feed-item[data-id='{bad}'] .feed-item-title .feed-item-unreadable"
+    pg.wait_for_selector(mark)
+    for other in (good, fresh):
+        assert pg.locator(f".feed-item[data-id='{other}'] .feed-item-unreadable").count() == 0
+    assert pg.get_attribute(mark, "aria-label") == "Why this post's recipe couldn't be read"
+    fill = pg.evaluate(f"getComputedStyle(document.querySelector(\"{mark} path\")).fill")
+    assert fill == "rgb(242, 194, 48)"
+    box = pg.locator(mark).bounding_box()
+    assert 14 <= box["height"] <= 24
+    pg.click(mark)
+    line = f".feed-item[data-id='{bad}'] .feed-item-error"
+    pg.wait_for_selector(f"{line}:not([hidden])")
+    assert "No recipe was found on this page." in pg.inner_text(line)
+    # Read now: the sign goes.
+    pg.route(f"**/api/feed-items/{bad}/preview", lambda route: route.fulfill(
+        status=200, content_type="application/json",
+        body=json.dumps({"item_id": bad, "title": "Pan review", "servings": None, "prep_time": None,
+                         "cook_time": None, "total_time": None, "ingredients": ["1 pan"], "steps": ["Cook."],
+                         "source_url": "https://blog.example/pan", "state": "seen", "recipe": None,
+                         "in_library": None, "same_title": None})))
+    pg.click(f".feed-item[data-id='{bad}'] .feed-item-open")
+    pg.wait_for_selector(".feed-preview-add")
+    assert pg.locator(mark).count() == 0
     p.check_clean()

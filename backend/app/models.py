@@ -368,6 +368,14 @@ class FeedItem(Base):
     # (init_db.FEED_TRIGGER_SQL) sets the item back to seen when that recipe
     # is deleted for good, by whatever path.
     recipe_id = Column(Integer, nullable=True)
+    # Whether the post's page gave a recipe (0303): checked after each
+    # refresh, and by every preview. None: not known yet. False keeps it out
+    # of What to eat? and marks it on the Feeds page, with the reason.
+    readable = Column(Boolean, nullable=True)
+    unreadable_reason = Column(Text, nullable=True)
+    # The last check, whatever its outcome: a site that didn't answer is
+    # tried again a day later, not at every refresh.
+    checked_at = Column(DateTime, nullable=True)
 
 
 @event.listens_for(Session, "do_orm_execute")

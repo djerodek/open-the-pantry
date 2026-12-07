@@ -53,7 +53,7 @@ def server():
         made_link = True
     data = tempfile.mkdtemp(prefix="pantry-browser-")
     port, picker_port = _free_port(), _free_port()
-    env = {**os.environ, "RECIPE_APP_DATA_DIR": data, "RECIPE_APP_LEARNING_AUTOTRAIN": "0",
+    env = {**os.environ, "RECIPE_APP_DATA_DIR": data, "RECIPE_APP_LEARNING_AUTOTRAIN": "0", "RECIPE_APP_FEED_CHECKS": "0",
            "RECIPE_APP_PICKER_PORT": str(picker_port), "RECIPE_APP_PICKER_PUBLIC_PORT": str(picker_port),
            "RECIPE_APP_MAIN_PUBLIC_PORT": str(port),
            # Every page load fetches a dozen things; the tests load many.

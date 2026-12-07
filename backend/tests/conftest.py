@@ -18,6 +18,9 @@ def data_dir(tmp_path_factory):
     # No background retraining mid-suite: it would change what other
     # tests' imports return. Learning tests train explicitly.
     os.environ["RECIPE_APP_LEARNING_AUTOTRAIN"] = "0"
+    # No post checks after a refresh: they'd fetch the test feeds' links in
+    # the background. test_feeds.py runs feeds.check_posts itself.
+    os.environ["RECIPE_APP_FEED_CHECKS"] = "0"
     return d
 
 

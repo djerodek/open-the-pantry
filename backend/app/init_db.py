@@ -217,6 +217,10 @@ def _migrate_and_setup_schema():
             cur.execute("ALTER TABLE feed_items ADD COLUMN listed_at DATETIME")
         if feed_item_cols and "dismissed_by" not in feed_item_cols:
             cur.execute("ALTER TABLE feed_items ADD COLUMN dismissed_by TEXT")
+        # Readable posts (0303).
+        for col, decl in (("readable", "BOOLEAN"), ("unreadable_reason", "TEXT"), ("checked_at", "DATETIME")):
+            if feed_item_cols and col not in feed_item_cols:
+                cur.execute(f"ALTER TABLE feed_items ADD COLUMN {col} {decl}")
 
         if table_exists:
             for col, decl in NEW_RECIPE_COLUMNS.items():

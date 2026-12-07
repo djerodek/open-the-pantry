@@ -88,7 +88,8 @@ _FR_PATTERNS = [
     _p(r"Not an http or https address\.", "Pas une adresse http ou https."),
     _p(r"In the file twice\.", "Deux fois dans le fichier."),
     _p(r"Its address couldn't be checked in time; add it by hand\.", "Son adresse n'a pas pu être vérifiée à temps; ajoutez-le à la main."),
-    _p(r"A rule is at most (\d+) characters\.", r"Une règle a au plus \1 caractères."),
+    _p(r"A rule is at most (\d+) characters\. Separate rules with commas or new lines\.",
+       r"Une règle a au plus \1 caractères. Séparez les règles par des virgules ou des retours à la ligne."),
     _p(r"You have (\d+) feeds, the most there can be\. Remove one to add another\.",
        r"Vous avez \1 fils, le maximum. Retirez-en un pour en ajouter un autre."),
     _p(r"Only http and https addresses can be added\.", "Seules les adresses http et https peuvent être ajoutées."),
@@ -686,7 +687,8 @@ def translate(text, lang: str | None = None):
 # error's "detail" goes through here, whatever its status (400, 413, the
 # 429 for a second batch...): an HTTPException(detail="...") in English is
 # translated by these patterns on the way out (DeepSeek review of 0192).
-MESSAGE_FIELDS = {"detail", "message", "messages", "error", "last_problem", "step", "last_error", "last_message"}
+MESSAGE_FIELDS = {"detail", "message", "messages", "error", "last_problem", "step", "last_error", "last_message",
+                  "unreadable"}
 
 
 def _translate_validation_error(item: dict, lang: str) -> dict:

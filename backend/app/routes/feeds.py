@@ -93,6 +93,7 @@ def add_feed(payload: schemas.FeedCreate):
     except (feeds.FeedError, UrlValidationError) as e:
         log.info("Feeds: %s not added: %s", log_url(payload.url), e)
         raise HTTPException(status_code=400, detail=str(e))
+    feeds.start_checks()        # its posts, as after a refresh (0303)
     return _feed_out(feed)
 
 
@@ -213,7 +214,10 @@ def _item_out(item: models.FeedItem, feed_name: str, recipes: dict, index: dupli
     return {"id": item.id, "feed_id": item.feed_id, "feed_name": feed_name, "title": item.title,
             "summary": item.summary, "link": item.link, "thumbnail_url": item.thumbnail_url,
             "date": _iso_utc(item.effective_at), "state": item.state, "recipe": recipe, "in_library": in_library,
-            "same_title": same_title, "dismissed_by": item.dismissed_by if item.state == "dismissed" else None}
+            "same_title": same_title, "dismissed_by": item.dismissed_by if item.state == "dismissed" else None,
+            # Its page gave no recipe (0303): the reason, for the mark; not
+            # once a recipe was saved from it.
+            "unreadable": (item.unreadable_reason or "") if item.readable is False and recipe is None else None}
 
 
 def _word_stems(text: str) -> list[list[str]]:
@@ -434,8 +438,10 @@ def preview_item(item_id: schemas.DbId):
         except Exception as e:
             log.info("Feeds: item %s (%s): %s", item.id, log_url(item.link), e,
                      exc_info=not isinstance(e, UrlValidationError))
+            feeds.note_check(item.id, item.link, e)
             raise _failure(e)
         feeds.preview_cache.put(item.id, item.link, draft)
+        feeds.note_check(item.id, item.link)
     with SessionLocal() as db:
         current = db.get(models.FeedItem, item_id)
         state = current.state if current else item.state
@@ -501,7 +507,9 @@ def add_item(item_id: schemas.DbId):
             except Exception as e:
                 log.info("Feeds: item %s (%s): %s", item.id, log_url(item.link), e,
                          exc_info=not isinstance(e, UrlValidationError))
+                feeds.note_check(item.id, item.link, e)
                 raise _failure(e)
+            feeds.note_check(item.id, item.link)
         source_url = (draft.final_url or item.link)[:feeds.MAX_URL_CHARS]
         detail = f"from the feed {feed_name}"
         image_path = None

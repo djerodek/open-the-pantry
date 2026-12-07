@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import ipaddress
 import re
 import threading
@@ -482,7 +483,7 @@ def candidates(parsed, feed_url: str, now: datetime) -> Candidates:
 MAX_RULES = 50
 RULE_CHARS = 60
 TOO_MANY_RULES = f"At most {MAX_RULES} rules in a list."
-RULE_TOO_LONG = f"A rule is at most {RULE_CHARS} characters."
+RULE_TOO_LONG = f"A rule is at most {RULE_CHARS} characters. Separate rules with commas or new lines."
 
 
 def _rule_words(text: str) -> list[str]:
@@ -513,12 +514,13 @@ def _rule_key(word: str) -> str:
 
 
 def clean_rules(values: list) -> list[str]:
-    """The rules as saved: whitespace collapsed, empty ones and repeats
-    (case and accents aside) dropped, in the order given. FeedError past
-    the limits."""
+    """The rules as saved: split at commas as well as lines ("roundup,
+    giveaway" is two rules; owner, 2026-12-07), whitespace collapsed, empty
+    ones and repeats (case and accents aside) dropped, in the order given.
+    FeedError past the limits."""
     out, seen = [], set()
-    for value in values:
-        rule = " ".join(str(value).split())
+    for value in (part for v in values for part in str(v).split(",")):
+        rule = " ".join(value.split())
         if not rule or not _rule_words(rule):
             continue
         if len(rule) > RULE_CHARS:
@@ -873,6 +875,7 @@ def start_refresh(skip_recent: bool = False, now: datetime | None = None) -> Run
         finally:
             _refresh_lock.release()
             run.done.set()
+        start_checks()
     try:
         threading.Thread(target=work, name="feed-refresh", daemon=True).start()
     except Exception:
@@ -1114,6 +1117,117 @@ def item_lock(item_id: int):
             entry[1] -= 1
             if entry[1] == 0 and _item_locks.get(item_id) is entry:
                 del _item_locks[item_id]
+
+
+# ---------------------------------------------------------------------------
+# Readable posts (0303; owner, 2026-12-07)
+# ---------------------------------------------------------------------------
+# After each refresh, the posts on the Feeds tab not checked yet go through
+# the URL import one at a time, as a preview would: a post whose page gives
+# no recipe is left out of What to eat? and marked on the Feeds page. One
+# heavy-job slot at most (the others stay free for previews and imports), a
+# pause between pages, and at most 60 pages or 15 minutes a run: the rest
+# wait for the next refresh. Every preview stores its outcome the same way.
+CHECK_AFTER_REFRESH = os.environ.get("RECIPE_APP_FEED_CHECKS", "1") != "0"
+CHECK_STATES = ("new", "seen")
+MAX_CHECKS_PER_RUN = 60
+MAX_CHECK_SECONDS = 15 * 60
+CHECK_PAUSE_SECONDS = 1.0
+# A site that didn't answer, or was busy, says nothing about the post: tried
+# again after a day, not at every refresh.
+RECHECK_AFTER = timedelta(days=1)
+REASON_CHARS = 300
+_check_lock = threading.Lock()
+
+
+def failure_is_final(e: Exception) -> bool:
+    """Whether a page's failure says the post has no recipe to read: no
+    recipe or half of one, too large, refused (a bot check included). Not a
+    site that didn't answer or is busy (429, 503), nor anything unexpected."""
+    from .ingestion.url_ingest import SiteUnreachableError
+    if isinstance(e, SiteRefusedError):
+        return e.challenge or e.status not in (429, 503)
+    return isinstance(e, UrlValidationError) and not isinstance(e, SiteUnreachableError)
+
+
+def unreadable_reason(e: Exception) -> str:
+    text = refused_message(e, "post") if isinstance(e, SiteRefusedError) else str(e)
+    return text[:REASON_CHARS]
+
+
+def note_check(item_id: int, link: str, error: Exception | None = None, now: datetime | None = None) -> None:
+    """A post's page outcome: readable with no error; unreadable, with the
+    reason, for a final failure; only the time for any other. Stored only
+    while the item still has that link."""
+    values = {"checked_at": now or utc_now()}
+    if error is None:
+        values.update(readable=True, unreadable_reason=None)
+    elif failure_is_final(error):
+        values.update(readable=False, unreadable_reason=unreadable_reason(error))
+    try:
+        with SessionLocal() as db:
+            db.execute(update(models.FeedItem)
+                       .where(models.FeedItem.id == item_id, models.FeedItem.link == link).values(**values))
+            db.commit()
+    except Exception:
+        log.exception("Feeds: couldn't store the check of item %s", item_id)
+
+
+def _due(db, now: datetime, tried: set):
+    return (db.query(models.FeedItem.id, models.FeedItem.link)
+            .filter(models.FeedItem.state.in_(CHECK_STATES), models.FeedItem.readable.is_(None),
+                    models.FeedItem.link.isnot(None), models.FeedItem.id.notin_(tried),
+                    or_(models.FeedItem.checked_at.is_(None), models.FeedItem.checked_at < now - RECHECK_AFTER))
+            .order_by(models.FeedItem.effective_at.desc(), models.FeedItem.id.desc()).first())
+
+
+def check_posts(draft=None, sleep=time.sleep) -> int:
+    """Checks the posts due, newest first, within the limits above; returns
+    how many pages it fetched. draft(link): the recipe on a page, or raises
+    (routes.feeds._draft). One run at a time: a second returns 0 at once."""
+    if draft is None:
+        from .routes.feeds import _draft as draft
+    if not _check_lock.acquire(blocking=False):
+        return 0
+    try:
+        deadline = time.monotonic() + MAX_CHECK_SECONDS
+        fetched, tried = 0, set()
+        while fetched < MAX_CHECKS_PER_RUN and time.monotonic() < deadline:
+            with SessionLocal() as db:
+                row = _due(db, utc_now(), tried)
+            if row is None:
+                break
+            item_id, link = row
+            tried.add(item_id)
+            if preview_cache.get(item_id, link) is not None:      # just previewed
+                note_check(item_id, link)
+                continue
+            error = None
+            try:
+                draft(link)
+            except Exception as e:
+                error = e
+                log.info("Feeds: check of item %s (%s): %s", item_id, log_url(link), e,
+                         exc_info=not isinstance(e, UrlValidationError))
+            note_check(item_id, link, error)
+            fetched += 1
+            sleep(CHECK_PAUSE_SECONDS)
+        if fetched:
+            log.info("Feeds: checked %d post(s)", fetched)
+        return fetched
+    finally:
+        _check_lock.release()
+
+
+def start_checks() -> None:
+    """check_posts in a thread of its own, after a refresh: the refresh
+    reports done without waiting for it."""
+    if not CHECK_AFTER_REFRESH:
+        return
+    try:
+        threading.Thread(target=check_posts, name="feed-checks", daemon=True).start()
+    except Exception:
+        log.exception("Feeds: couldn't start the post checks")
 
 
 # ---------------------------------------------------------------------------

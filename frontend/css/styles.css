@@ -2601,6 +2601,19 @@ button.feed-item-state {
   color: var(--color-ink);
 }
 
+/* A post whose recipe couldn't be read (0303): the warning sign, a button. */
+.feed-item-unreadable {
+  display: inline-flex;
+  vertical-align: -0.2em;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  line-height: 0;
+}
+.feed-item-unreadable .line-icon { width: 1.15rem; height: 1.15rem; stroke: #22201B; stroke-width: 2.2; }
+.feed-item-unreadable .line-icon path:first-child { fill: #F2C230; stroke: #8A6A00; stroke-width: 1.5; }
+
 /* OPML (0277): export and import under the feeds. */
 .feed-opml { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--color-border); }
 .feed-opml-title { font-size: 1rem; margin: 0 0 0.4rem; }
