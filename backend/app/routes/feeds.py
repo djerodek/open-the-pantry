@@ -212,7 +212,10 @@ def _item_out(item: models.FeedItem, feed_name: str, recipes: dict, index: dupli
     if item.state != "added" and item.recipe_id is None and index is not None:
         in_library, same_title = map(_match_out, _library_match(index, [item.link], [item.title]))
     return {"id": item.id, "feed_id": item.feed_id, "feed_name": feed_name, "title": item.title,
-            "summary": item.summary, "link": item.link, "thumbnail_url": item.thumbnail_url,
+            "summary": item.summary, "link": item.link,
+            # Checked again on the way out: a restored backup or an older
+            # database may hold one the refresh would refuse (Mistral review).
+            "thumbnail_url": feeds.safe_thumbnail(item.thumbnail_url),
             "date": _iso_utc(item.effective_at), "state": item.state, "recipe": recipe, "in_library": in_library,
             "same_title": same_title, "dismissed_by": item.dismissed_by if item.state == "dismissed" else None,
             # Its page gave no recipe (0303): the reason, for the mark; not

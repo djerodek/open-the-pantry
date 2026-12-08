@@ -2344,3 +2344,80 @@ def test_rules_split_at_commas(client, no_rules):
     assert _rules(client, [", ".join(f"word{n}" for n in range(40))]).status_code == 200
     r = _rules(client, ["roundup, " + "x" * 61])
     assert r.status_code == 400 and "Separate rules with commas or new lines." in r.json()["detail"]
+
+
+# GPT and Perplexity reviews of 0303: only what answers for the post marks it.
+@pytest.mark.parametrize("status,challenge,final", [
+    (401, False, True), (403, False, True), (404, False, True), (410, False, True),
+    (408, False, False), (429, False, False), (500, False, False), (502, False, False),
+    (503, False, False), (504, False, False), (400, False, False),
+    (503, True, True), (429, True, True)])
+def test_which_refusals_mark_a_post(status, challenge, final):
+    from app import feeds
+    from app.ingestion.url_ingest import SiteRefusedError
+    e = SiteRefusedError("x", host="blog.example", status=status, challenge=challenge)
+    assert feeds.failure_is_final(e) is final
+
+
+def test_which_other_failures_mark_a_post():
+    from app import feeds
+    from app.ingestion.url_ingest import (FetchTooLargeError, IncompleteRecipeError, NoRecipeFoundError,
+                                          SiteUnreachableError, UrlValidationError)
+    for e in (NoRecipeFoundError("none"), IncompleteRecipeError("half", None), FetchTooLargeError("big")):
+        assert feeds.failure_is_final(e), e
+    for e in (UrlValidationError("Could not resolve host."),
+              UrlValidationError("https://blog.example/x took longer than 30 seconds to download."),
+              UrlValidationError("Too many redirects, or a redirect with no Location header."),
+              SiteUnreachableError("blog.example couldn't be reached."), RuntimeError("boom")):
+        assert not feeds.failure_is_final(e), e
+
+
+def test_a_502_marks_nothing_and_keeps_an_earlier_verdict(client, web):
+    got = _readable_feed(web, client)
+    web.page("https://blog.example/none", "bad gateway", status=502, content_type="text/plain")
+    _checked()
+    pan = _item_row(got["Pan review"]["id"])
+    assert pan.readable is None and pan.checked_at is not None
+    assert by_title(items(client))["Pan review"]["unreadable"] is None
+    # A marked post previewed while its site is down keeps its mark.
+    from app import models
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        row = db.get(models.FeedItem, pan.id)
+        row.readable, row.unreadable_reason = False, "No recipe was found on this page."
+        db.commit()
+    assert client.post(f"/api/feed-items/{pan.id}/preview", headers=H).status_code >= 400
+    assert _item_row(pan.id).readable is False
+
+
+def test_checks_take_newest_and_oldest_in_turn(client, web, monkeypatch):
+    """GPT review of 0303: a backlog shrinks from its old end too, so new
+    posts arriving faster than a run checks can't leave old ones unchecked."""
+    from app import feeds
+    one_feed(web, client, [{"title": f"Post {n}", "link": f"https://blog.example/p{n}", "date": recent(n)}
+                           for n in range(1, 6)])
+    monkeypatch.setattr(feeds, "MAX_CHECKS_PER_RUN", 2)
+    seen = []
+    _checked(draft=lambda link: seen.append(link))
+    assert seen == ["https://blog.example/p1", "https://blog.example/p5"]
+    _checked(draft=lambda link: seen.append(link))
+    assert seen[2:] == ["https://blog.example/p2", "https://blog.example/p4"]
+
+
+def test_a_stored_thumbnail_is_checked_again_on_the_way_out(client, web):
+    """Mistral review: a restored backup may hold a thumbnail the refresh
+    would refuse; neither the Feeds page nor What to eat? passes it on."""
+    from app import models
+    from app.database import SessionLocal
+    one_feed(web, client, [{"title": "Soup", "link": "https://blog.example/soup", "date": recent()}])
+    item_id = items(client)["items"][0]["id"]
+    for bad in ("https://192.168.1.10/x.jpg", "https://localhost/x.jpg", "https://nas.local/x.jpg"):
+        with SessionLocal() as db:
+            db.get(models.FeedItem, item_id).thumbnail_url = bad
+            db.commit()
+        assert items(client)["items"][0]["thumbnail_url"] is None, bad
+        assert client.get("/api/picker/random", params={"source": "feeds"}).json()["recipe"]["thumbnail_url"] is None
+    with SessionLocal() as db:
+        db.get(models.FeedItem, item_id).thumbnail_url = "https://img.example/x.jpg"
+        db.commit()
+    assert items(client)["items"][0]["thumbnail_url"] == "https://img.example/x.jpg"

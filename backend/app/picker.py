@@ -616,12 +616,10 @@ def picker_random(
 
 def _https_image(value: Optional[str]) -> Optional[str]:
     """A feed's thumbnail, loaded by the browser straight from the blog:
-    https only (the page's img-src allows https:, not plain http)."""
-    try:
-        parts = urlsplit(value or "")
-    except ValueError:
-        return None
-    return value if parts.scheme.lower() == "https" and parts.netloc else None
+    the refresh's own check (https, no IP address, local name or odd port)
+    again, as a restored backup may hold anything (Mistral review)."""
+    from .feeds import safe_thumbnail
+    return safe_thumbnail(value)
 
 
 def _feed_out(item: models.FeedItem, feed_name: str) -> dict:

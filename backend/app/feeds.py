@@ -1140,14 +1140,23 @@ REASON_CHARS = 300
 _check_lock = threading.Lock()
 
 
+# The statuses that answer for the post itself: it needs a login, is
+# refused, or is gone. Any other status (408, 500, 502, 504…) is the
+# site's trouble, not the post's (GPT and Perplexity reviews of 0303).
+FINAL_STATUSES = (401, 403, 404, 410)
+
+
 def failure_is_final(e: Exception) -> bool:
     """Whether a page's failure says the post has no recipe to read: no
-    recipe or half of one, too large, refused (a bot check included). Not a
-    site that didn't answer or is busy (429, 503), nor anything unexpected."""
-    from .ingestion.url_ingest import SiteUnreachableError
+    recipe or half of one, too large, refused for good (401, 403, 404, 410)
+    or a bot check. Everything else is tried again a day later: a site that
+    didn't answer, a host that didn't resolve, a download past its time,
+    too many redirects, another error status (429, 503, 5xx, 408), and
+    anything unexpected (GPT and Perplexity reviews of 0303)."""
+    from .ingestion.url_ingest import FetchTooLargeError, IncompleteRecipeError, NoRecipeFoundError
     if isinstance(e, SiteRefusedError):
-        return e.challenge or e.status not in (429, 503)
-    return isinstance(e, UrlValidationError) and not isinstance(e, SiteUnreachableError)
+        return e.challenge or e.status in FINAL_STATUSES
+    return isinstance(e, (NoRecipeFoundError, IncompleteRecipeError, FetchTooLargeError))
 
 
 def unreadable_reason(e: Exception) -> str:
@@ -1158,7 +1167,9 @@ def unreadable_reason(e: Exception) -> str:
 def note_check(item_id: int, link: str, error: Exception | None = None, now: datetime | None = None) -> None:
     """A post's page outcome: readable with no error; unreadable, with the
     reason, for a final failure; only the time for any other. Stored only
-    while the item still has that link."""
+    while the item still has that link. A failure that isn't final leaves
+    an earlier verdict as it was: a marked post previewed while its site is
+    down keeps its mark until a read succeeds (DeepSeek review of 0303)."""
     values = {"checked_at": now or utc_now()}
     if error is None:
         values.update(readable=True, unreadable_reason=None)
@@ -1173,18 +1184,27 @@ def note_check(item_id: int, link: str, error: Exception | None = None, now: dat
         log.exception("Feeds: couldn't store the check of item %s", item_id)
 
 
-def _due(db, now: datetime, tried: set):
+def _due(db, now: datetime, tried: set, oldest: bool = False):
+    """The next post to check: the newest due, or with oldest the oldest.
+    check_posts takes them in turn, so a backlog shrinks from its old end
+    even when each refresh brings more new posts than a run checks (GPT
+    review of 0303: newest-first alone could leave old posts unchecked)."""
+    order = ((models.FeedItem.effective_at.asc(), models.FeedItem.id.asc()) if oldest
+             else (models.FeedItem.effective_at.desc(), models.FeedItem.id.desc()))
     return (db.query(models.FeedItem.id, models.FeedItem.link)
             .filter(models.FeedItem.state.in_(CHECK_STATES), models.FeedItem.readable.is_(None),
                     models.FeedItem.link.isnot(None), models.FeedItem.id.notin_(tried),
                     or_(models.FeedItem.checked_at.is_(None), models.FeedItem.checked_at < now - RECHECK_AFTER))
-            .order_by(models.FeedItem.effective_at.desc(), models.FeedItem.id.desc()).first())
+            .order_by(*order).first())
 
 
 def check_posts(draft=None, sleep=time.sleep) -> int:
-    """Checks the posts due, newest first, within the limits above; returns
-    how many pages it fetched. draft(link): the recipe on a page, or raises
-    (routes.feeds._draft). One run at a time: a second returns 0 at once."""
+    """Checks the posts due, newest and oldest in turn, within the limits
+    above; returns how many pages it fetched. draft(link): the recipe on a
+    page, or raises (routes.feeds._draft). One run at a time: a second
+    returns 0 at once. A daemon thread: a shutdown mid-run drops the page
+    being read, while each verdict before it is already stored, and the
+    posts left are due at the next refresh (DeepSeek review of 0303)."""
     if draft is None:
         from .routes.feeds import _draft as draft
     if not _check_lock.acquire(blocking=False):
@@ -1194,7 +1214,7 @@ def check_posts(draft=None, sleep=time.sleep) -> int:
         fetched, tried = 0, set()
         while fetched < MAX_CHECKS_PER_RUN and time.monotonic() < deadline:
             with SessionLocal() as db:
-                row = _due(db, utc_now(), tried)
+                row = _due(db, utc_now(), tried, oldest=len(tried) % 2 == 1)
             if row is None:
                 break
             item_id, link = row
