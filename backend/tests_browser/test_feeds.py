@@ -820,29 +820,44 @@ def test_keyword_rules(server, page, feeds):
         _open(pg, server["url"])
         pg.click("#feeds-settings")
         pg.wait_for_selector("#feed-settings-overlay:not([hidden])")
-        # How to separate them, between the label and the box (0303).
-        hint = pg.locator("#feed-rules-all-hint")
-        assert "commas or new lines" in hint.inner_text()
-        assert pg.evaluate("document.querySelector('#feed-rules-all-hint').nextElementSibling.id") == "feed-rules-all"
-        pg.fill("#feed-rules-all", "roundup, sponsored\n\n  Roundup ")
-        pg.click("#feed-rules-all-section .feed-rules-save")
+        # Three groups, in order (owner, 2026-12-11).
+        titles = pg.locator("#feed-settings-modal .feed-settings-title").all_inner_texts()
+        assert titles == ["Feeds", "Rules", "Import and export"]
+        assert "commas" in pg.inner_text("#feed-rules-all-hint")
+        # Rules are chips, typed in a box of their own; commas add several,
+        # a repeat is dropped, and each add saves at once (owner, 2026-12-11).
+        chips = "#feed-rules-all-section .feed-rule-chip span"
+        pg.fill("#feed-rules-all", "roundup, sponsored, Roundup ")
+        pg.press("#feed-rules-all", "Enter")
         wait_until(pg, "document.querySelector('#status-region').textContent === 'Rules saved: 1 new item dismissed.'")
-        assert pg.input_value("#feed-rules-all") == "roundup\nsponsored"      # commas split; the repeat dropped
+        assert pg.locator(chips).all_inner_texts() == ["roundup", "sponsored"]
+        assert pg.input_value("#feed-rules-all") == ""
+        pg.fill("#feed-rules-all", "Sponsored")
+        pg.click("#feed-rules-all-section .feed-rules-add")
+        wait_until(pg, "document.querySelector('#feed-rules-all-section .feed-rules-status').textContent"
+                       " === 'Already in your rules.'")
+        # The inline × removes one, and says so.
+        pg.click("#feed-rules-all-section .feed-rule-remove[aria-label='Remove the rule sponsored']")
+        wait_until(pg, "document.querySelector('#status-region').textContent === 'Removed the rule sponsored.'")
+        assert pg.locator(chips).all_inner_texts() == ["roundup"]
+        assert pg.evaluate("document.activeElement.id") == "feed-rules-all"
         # This feed's own rules.
         pg.click(f"#feed-settings-list .feed-setting-rules summary")
         pg.fill(f"#feed-rules-{f}", "giveaway")
-        pg.click(f"#feed-settings-list .feed-setting-rules .feed-rules-save")
+        pg.click(f"#feed-settings-list .feed-setting-rules .feed-rules-add")
         # Waited on what this save changes: the status region already read
         # the same words after the first save (review-0278 #7).
         wait_until(pg, "document.querySelector('#feed-settings-list .feed-setting-rules summary').textContent"
                        " === 'Rules for this feed (1)'")
         assert pg.inner_text(f"#feed-settings-list .feed-setting-rules .feed-rules-status") == \
             "Rules saved: 1 new item dismissed."
-        # Too long: said in the dialog, nothing sent.
+        # Too long: said in the dialog, nothing sent, the text kept.
         pg.fill("#feed-rules-all", "x" * 61)
-        pg.click("#feed-rules-all-section .feed-rules-save")
+        pg.press("#feed-rules-all", "Enter")
         wait_until(pg, "document.querySelector('#feed-rules-all-section .feed-rules-status').textContent"
-                       " === 'A rule is at most 60 characters. Separate rules with commas or new lines.'")
+                       " === 'A rule is at most 60 characters.'")
+        assert pg.input_value("#feed-rules-all") == "x" * 61
+        assert pg.locator(chips).all_inner_texts() == ["roundup"]
         pg.keyboard.press("Escape")
         pg.wait_for_selector("#feed-settings-overlay", state="hidden")
         wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 1", timeout=20)

@@ -2528,8 +2528,8 @@ button.feed-item-state {
 .feed-preview .recipe-meta { margin-top: 0.6rem; }
 
 /* Feed settings. */
-.feed-add-form { margin-top: 0.75rem; }
-.feed-add-form label { display: block; font-weight: 600; margin-bottom: 0.3rem; }
+.feed-add-form { margin-top: 0; }
+.feed-add-form label { display: block; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; color: var(--color-ink-muted); margin-bottom: 0.4rem; }
 .feed-add-row { display: flex; gap: 0.5rem; }
 .feed-add-row input { flex: 1; min-width: 0; padding: 0.5rem 0.75rem; border-radius: var(--radius); font-size: 1rem; }
 .feed-settings-list { list-style: none; padding: 0; margin: 0.75rem 0 0; }
@@ -2574,10 +2574,13 @@ button.feed-item-state {
 
 /* Keyword rules (0275): one list for every feed above the feeds, each
    feed's own folded under it. */
-.feed-rules { margin-top: 0.9rem; }
-.feed-rules label, .feed-setting-rules label { display: block; font-weight: 600; margin-bottom: 0.3rem; }
-.feed-rules-input { width: 100%; box-sizing: border-box; font-size: 1rem; font-family: var(--font-body); padding: 0.45rem 0.6rem; border-radius: var(--radius); resize: vertical; }
-.feed-rules-row { display: flex; justify-content: flex-end; margin-top: 0.3rem; }
+/* The feed settings' three groups look like Settings' own (owner,
+   2026-12-11): .settings-group and .settings-group-title. */
+.feed-rule-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; list-style: none; margin: 0.4rem 0; padding: 0; }
+.feed-rule-chip { max-width: 100%; }
+.feed-rule-chip > span { overflow-wrap: anywhere; }
+.feed-rules-row { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.3rem; }
+.feed-rules-input { flex: 1 1 auto; min-width: 0; box-sizing: border-box; font-size: 1rem; font-family: var(--font-body); padding: 0.45rem 0.6rem; border-radius: var(--radius); }
 .feed-rules-status { margin: 0.2rem 0 0; }
 .feed-rules-status:empty { display: none; }
 .feed-setting-rules { margin-top: 0.4rem; }
@@ -2615,8 +2618,6 @@ button.feed-item-state {
 .feed-item-unreadable .line-icon path:first-child { fill: #F2C230; stroke: #8A6A00; stroke-width: 1.5; }
 
 /* OPML (0277): export and import under the feeds. */
-.feed-opml { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--color-border); }
-.feed-opml-title { font-size: 1rem; margin: 0 0 0.4rem; }
 .feed-opml-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .feed-opml-import { cursor: pointer; }
 .feed-opml-row:has(#feed-opml-file:focus-visible) .feed-opml-import { outline: 2px solid var(--color-accent); outline-offset: 2px; }

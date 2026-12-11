@@ -100,11 +100,11 @@ def test_settings_groups_and_hidden_buttons(server, page):
     password existed (a class's display beat the hidden attribute)."""
     p = page()
     _open_settings(p, server["url"])
-    titles = p.page.locator(".settings-group-title").all_inner_texts()
+    titles = p.page.locator("#settings-modal .settings-group-title").all_inner_texts()
     assert titles == ["This device", "Recipes", "Server"]
     # 2026-11-26 regrouping (owner): each group's sections, in order.
     sections = p.page.evaluate(
-        "[...document.querySelectorAll('.settings-group')].map(g => [...g.querySelectorAll("
+        "[...document.querySelectorAll('#settings-modal .settings-group')].map(g => [...g.querySelectorAll("
         "':scope > .filter-section > .filter-section-title')].map(t => t.textContent.trim()))")
     assert sections == [
         ["Language", "Theme", "Text size", "Recipe list", "Recipe view", "Quick reference", "Filters"],
@@ -123,7 +123,7 @@ def test_settings_groups_and_hidden_buttons(server, page):
 def test_french(server, page):
     p = page(locale="fr")
     _open_settings(p, server["url"])
-    assert p.page.locator(".settings-group-title").all_inner_texts() == ["Cet appareil", "Recettes", "Serveur"]
+    assert p.page.locator("#settings-modal .settings-group-title").all_inner_texts() == ["Cet appareil", "Recettes", "Serveur"]
     assert p.page.inner_text("#settings-heading") == "Paramètres"
 
 

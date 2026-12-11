@@ -483,7 +483,7 @@ def candidates(parsed, feed_url: str, now: datetime) -> Candidates:
 MAX_RULES = 50
 RULE_CHARS = 60
 TOO_MANY_RULES = f"At most {MAX_RULES} rules in a list."
-RULE_TOO_LONG = f"A rule is at most {RULE_CHARS} characters. Separate rules with commas or new lines."
+RULE_TOO_LONG = f"A rule is at most {RULE_CHARS} characters."
 
 
 def _rule_words(text: str) -> list[str]:

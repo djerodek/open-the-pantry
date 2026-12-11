@@ -1994,10 +1994,9 @@ def test_saving_rules_dismisses_new_items_only(client, web, no_rules):
 
 def test_rules_limits_and_french(client, no_rules):
     r = _rules(client, ["x" * 61])
-    assert r.status_code == 400 and r.json()["detail"] == ("A rule is at most 60 characters. "
-                                                           "Separate rules with commas or new lines.")
+    assert r.status_code == 400 and r.json()["detail"] == "A rule is at most 60 characters."
     r = client.put("/api/feed-rules", headers={**H, "X-App-Lang": "fr"}, json={"rules": ["x" * 61]})
-    assert r.json()["detail"].startswith("Une règle a au plus 60 caractères. Séparez")
+    assert r.json()["detail"] == "Une règle a au plus 60 caractères."
     r = client.put("/api/feed-rules", headers={**H, "X-App-Lang": "fr"}, json={"rules": [f"w{n}" for n in range(51)]})
     assert r.status_code == 400 and r.json()["detail"] == "Au plus 50 règles par liste."
     assert client.put("/api/feed-rules", headers=H, json={"rules": ["x" * 4001]}).status_code == 422
@@ -2343,7 +2342,7 @@ def test_rules_split_at_commas(client, no_rules):
     # One line of many short rules is fine; one rule over the limit isn't.
     assert _rules(client, [", ".join(f"word{n}" for n in range(40))]).status_code == 200
     r = _rules(client, ["roundup, " + "x" * 61])
-    assert r.status_code == 400 and "Separate rules with commas or new lines." in r.json()["detail"]
+    assert r.status_code == 400 and r.json()["detail"] == "A rule is at most 60 characters."
 
 
 # GPT and Perplexity reviews of 0303: only what answers for the post marks it.

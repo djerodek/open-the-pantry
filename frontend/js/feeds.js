@@ -1060,76 +1060,111 @@ function openSettings(focusAdd = false) {
 }
 
 // -------------------------------------------------------------------
-// Keyword rules (0275; specs/rss-feeds-2-spec.md, part 2): a word or
-// phrase a line; a new item whose title has one is stored dismissed. One
-// list for every feed (above the feeds), and each feed's own.
+// Keyword rules (0275; specs/rss-feeds-2-spec.md, part 2): a new item whose
+// title has one is stored dismissed. One list for every feed, and each
+// feed's own. Shown as chips with an × each, typed in a box of their own
+// (owner, 2026-12-11: one textarea for both was clunky); every add or
+// removal saves at once. Commas add several.
 // -------------------------------------------------------------------
-function rulesEditor(id, label, rules, save) {
-  const area = el("textarea", { id, class: "feed-rules-input", rows: "3", autocomplete: "off", spellcheck: "false",
-    "aria-describedby": `${id}-hint` });
-  area.value = rules.join("\n");
+function rulesEditor(id, name, rules, save, onSaved) {
+  let current = rules.slice();
+  let busy = false;
+  const list = el("ul", { class: "feed-rule-chips", role: "list", "aria-label": name });
+  const input = el("input", { type: "text", id, class: "feed-rules-input", autocomplete: "off", spellcheck: "false",
+    enterkeyhint: "done", placeholder: tx("roundup, giveaway…"), maxlength: "500" });
+  const addButton = el("button", { type: "button", class: "btn-secondary btn-small feed-rules-add", text: tx("Add") });
   const status = el("p", { class: "field-hint feed-rules-status", role: "status" });
-  const button = el("button", { type: "button", class: "btn-secondary btn-small feed-rules-save", text: tx("Save rules") });
-  button.addEventListener("click", async () => {
-    // Commas separate rules as new lines do (owner, 2026-12-07).
-    const lines = area.value.split(/[\n,]/).map((l) => l.trim()).filter(Boolean);
-    const tooLong = lines.find((l) => l.length > view.ruleChars);
-    if (tooLong) {
-      status.textContent = tx("A rule is at most {1} characters. Separate rules with commas or new lines.", { 1: view.ruleChars });
-      area.focus();
+
+  const draw = () => {
+    list.replaceChildren(...current.map((rule) => el("li", { class: "have-chip feed-rule-chip" }, [
+      el("span", { text: rule }),
+      el("button", { type: "button", class: "have-chip-remove feed-rule-remove",
+        "aria-label": tx("Remove the rule {1}", { 1: rule }), onclick: () => remove(rule) }, [icon("clear")]),
+    ])));
+    list.hidden = !current.length;
+  };
+
+  const send = async (next) => {
+    busy = true;
+    addButton.disabled = true;
+    const r = await save(next);
+    busy = false;
+    addButton.disabled = false;
+    if (!r.ok) { status.textContent = failureText(r); return null; }
+    current = r.data.rules.slice();
+    draw();
+    settingsChanged = true;
+    if (onSaved) onSaved(current);
+    return r;
+  };
+
+  async function add() {
+    if (busy) return;
+    const typed = input.value.split(",").map((w) => w.trim()).filter(Boolean);
+    if (!typed.length) { input.focus(); return; }
+    if (typed.some((w) => w.length > view.ruleChars)) {
+      status.textContent = tx("A rule is at most {1} characters.", { 1: view.ruleChars });
+      input.focus();
       return;
     }
-    button.disabled = true;
-    const r = await save(lines);
-    button.disabled = false;
-    if (!r.ok) { status.textContent = failureText(r); area.focus(); return; }
-    area.value = r.data.rules.join("\n");
-    settingsChanged = true;
-    const said = r.data.dismissed
-      ? txn(r.data.dismissed, "Rules saved: {n} new item dismissed.", "Rules saved: {n} new items dismissed.")
-      : tx("Rules saved.");
+    const before = current.length;
+    const r = await send([...current, ...typed]);
+    input.focus();
+    if (!r) return;
+    input.value = "";
+    const said = current.length === before ? tx("Already in your rules.")
+      : r.data.dismissed ? txn(r.data.dismissed, "Rules saved: {n} new item dismissed.", "Rules saved: {n} new items dismissed.")
+        : tx("Rules saved.");
     status.textContent = said;
     announce(said);
-  });
-  // How to separate them, between the label and the box: read before
-  // typing (owner, 2026-12-07).
+  }
+
+  async function remove(rule) {
+    if (busy) return;
+    const r = await send(current.filter((x) => x !== rule));
+    input.focus();
+    if (!r) return;
+    const said = tx("Removed the rule {1}.", { 1: rule });
+    status.textContent = said;
+    announce(said);
+  }
+
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+  addButton.addEventListener("click", add);
+  draw();
   return [
-    el("label", { for: id, text: label }),
-    el("p", { class: "field-hint", id: `${id}-hint`,
-      text: tx("Separate words or phrases with commas or new lines, such as: roundup, giveaway, meal plan. Each is a rule of its own (up to {1} characters); new items whose title has any of them go straight to Dismissed.", { 1: view.ruleChars }) }),
-    area,
-    el("div", { class: "feed-rules-row" }, [button]),
+    list,
+    el("label", { class: "visually-hidden", for: id, text: tx("Add a rule to {1}", { 1: name }) }),
+    el("div", { class: "feed-rules-row" }, [input, addButton]),
     status,
   ];
 }
 
 function renderRulesSection() {
-  let section = $("#feed-rules-all-section");
-  if (!section) {
-    section = el("section", { id: "feed-rules-all-section", class: "feed-rules" });
-    settingsList.before(section);
-  }
+  const section = $("#feed-rules-all-section");
   section.hidden = !view.feeds.length;
-  section.replaceChildren(...rulesEditor("feed-rules-all", tx("Dismiss items whose title has…"), view.rules, async (rules) => {
-    const r = await call(`${API}/feed-rules`, jsonBody("PUT", { rules }));
-    if (r.ok) view.rules = r.data.rules;
-    return r;
-  }));
+  section.replaceChildren(
+    el("h3", { class: "settings-group-title feed-settings-title", id: "feed-rules-all-title", text: tx("Rules") }),
+    el("p", { class: "field-hint", id: "feed-rules-all-hint",
+      text: tx("New posts whose title has one of these go straight to Dismissed. Separate several with commas.") }),
+    ...rulesEditor("feed-rules-all", tx("Rules for every feed"), view.rules, async (rules) => {
+      const r = await call(`${API}/feed-rules`, jsonBody("PUT", { rules }));
+      if (r.ok) view.rules = r.data.rules;
+      return r;
+    }),
+  );
 }
 
 function feedRules(f) {
   f.rules = f.rules || [];
+  const summary = () => (f.rules.length ? tx("Rules for this feed ({1})", { 1: f.rules.length }) : tx("Rules for this feed"));
   const details = el("details", { class: "feed-setting-rules" }, [
-    el("summary", { text: f.rules.length ? tx("Rules for this feed ({1})", { 1: f.rules.length }) : tx("Rules for this feed") }),
-    ...rulesEditor(`feed-rules-${f.id}`, tx("Also dismiss, from {1} only:", { 1: f.name }), f.rules, async (rules) => {
+    el("summary", { text: summary() }),
+    ...rulesEditor(`feed-rules-${f.id}`, tx("Rules for {1}", { 1: f.name }), f.rules, async (rules) => {
       const r = await call(`${API}/feeds/${f.id}/rules`, jsonBody("PUT", { rules }));
-      if (r.ok) {
-        f.rules = r.data.rules;
-        details.querySelector("summary").textContent = f.rules.length
-          ? tx("Rules for this feed ({1})", { 1: f.rules.length }) : tx("Rules for this feed");
-      }
+      if (r.ok) f.rules = r.data.rules;
       return r;
-    }),
+    }, () => { details.querySelector("summary").textContent = summary(); }),
   ]);
   return details;
 }
@@ -1142,21 +1177,20 @@ function feedRules(f) {
 function renderOpmlSection() {
   const existing = $("#feed-opml-export");
   if (existing) { existing.disabled = !view.feeds.length; return; }   // its status kept
-  const section = el("section", { id: "feed-opml-section", class: "feed-opml" });
-  settingsList.after(section);
+  const section = $("#feed-opml-section");
   const status = el("p", { class: "field-hint feed-opml-status", id: "feed-opml-status", role: "status" });
   const file = el("input", { type: "file", id: "feed-opml-file", class: "visually-hidden",
     accept: ".opml,.xml,text/x-opml,text/xml,application/xml" });
   file.addEventListener("change", () => importOpml(file, status));
   section.replaceChildren(
-    el("h3", { class: "feed-opml-title", text: tx("Move your feeds") }),
+    el("h3", { class: "settings-group-title feed-settings-title", id: "feed-opml-title", text: tx("Import and export") }),
     el("div", { class: "feed-opml-row" }, [
       el("button", { type: "button", class: "btn-secondary btn-small", id: "feed-opml-export", text: tx("Export feeds (OPML)"),
         disabled: view.feeds.length ? null : "", onclick: (e) => exportOpml(e.currentTarget, status) }),
       el("label", { class: "btn-secondary btn-small feed-opml-import", for: "feed-opml-file", text: tx("Import feeds (OPML)") }),
       file,
     ]),
-    el("p", { class: "field-hint", text: tx("OPML is the list of feeds other readers export and import. Rules aren't in it; they're in backups.") }),
+    el("p", { class: "field-hint", text: tx("OPML is the feed list other readers use. Rules aren't in it; backups keep them.") }),
     status,
   );
 }

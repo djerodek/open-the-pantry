@@ -346,7 +346,11 @@
     aria-modal="true"
     aria-labelledby="feed-settings-heading">
     <button class="modal-close" id="feed-settings-close" type="button" aria-label="Close dialog">&times;</button>
-    <h2 id="feed-settings-heading">Your feeds</h2>
+    <h2 id="feed-settings-heading">Feed settings</h2>
+    <!-- Three groups (owner, 2026-12-11): the feeds and their own rules,
+         the rules for every feed, then moving the list in and out. -->
+    <section class="settings-group feed-settings-group" aria-labelledby="feed-settings-feeds-title">
+    <h3 class="settings-group-title feed-settings-title" id="feed-settings-feeds-title">Feeds</h3>
     <form id="feed-add-form" class="feed-add-form" novalidate>
       <label for="feed-add-url">Add a feed</label>
       <div class="feed-add-row">
@@ -357,6 +361,9 @@
       <p class="field-hint" id="feed-add-status" role="status"></p>
     </form>
     <ul id="feed-settings-list" class="feed-settings-list"><!-- populated by feeds.js --></ul>
+    </section>
+    <section id="feed-rules-all-section" class="settings-group feed-settings-group feed-rules" aria-labelledby="feed-rules-all-title" hidden><!-- populated by feeds.js --></section>
+    <section id="feed-opml-section" class="settings-group feed-settings-group feed-opml" aria-labelledby="feed-opml-title"><!-- populated by feeds.js --></section>
   </div>
 </div>
 
