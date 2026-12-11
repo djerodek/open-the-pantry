@@ -3,13 +3,15 @@ ranking and the excerpt that shows where a recipe matched.
 
 The query is split into words. A word starting with "-" (e.g. "-nuts")
 leaves out recipes containing it; every other word must match, from its
-start ("chick" finds chicken), in the title, original text, ingredients,
-steps, notes or tags.
+start ("chick" finds chicken), in the title, ingredients, steps, notes or
+tags. Not in the original imported text (owner, 2026-12-11: a saved web
+page's sidebar links made "chicken" find cod); it stays in the index, as
+FTS5 columns can't be dropped without rebuilding it, but no query reads it.
 
 Typo tolerance: a word that nothing in the library starts with is
 matched to the closest words that are in it ("chiken" -> chicken,
 "tomatoe" -> tomato), taken from the full-text index's own vocabulary
-(the fts5vocab table recipes_fts_vocab). Words under four letters aren't
+(the fts5vocab table recipes_fts_vocab_col, its searched columns). Words under four letters aren't
 corrected; four to seven letters allow one edit (a letter added, missing,
 changed, or two swapped), eight and more allow two. The page is told what
 was corrected, to show "Showing results for ...".
@@ -31,12 +33,12 @@ from .logging_setup import get_logger
 
 log = get_logger("search")
 
-TEXT_COLUMNS = "{title raw_text content_text notes}"
+TEXT_COLUMNS = "{title content_text notes}"
 TAG_COLUMNS = "{tags_text}"
-ALL_COLUMNS = "{title raw_text content_text notes tags_text}"
+ALL_COLUMNS = "{title content_text notes tags_text}"
 # bm25 weights, in the table's column order: title, raw_text, tags_text,
 # content_text (ingredients and steps), notes. A word in the title counts
-# most; the original text least (it repeats the rest, with page noise).
+# most. raw_text is never matched (above), so its weight changes nothing.
 BM25_WEIGHTS = "10.0, 1.0, 5.0, 3.0, 2.0"
 MARK_START, MARK_END = "\u0002", "\u0003"   # around matched words in an excerpt
 MAX_WORDS = 12
@@ -113,7 +115,11 @@ def _vocabulary(db: Session) -> Vocabulary:
         if time.monotonic() - _vocab["at"] < VOCAB_TTL_SECONDS:
             return _vocab["index"]
     try:
-        rows = db.execute(text("SELECT term, doc FROM recipes_fts_vocab")).fetchall()
+        # Words of the searched columns only, so a typo isn't "corrected"
+        # to a word only the original text has (0312). doc per column; the
+        # largest stands for the recipe count.
+        rows = db.execute(text("SELECT term, MAX(doc) FROM recipes_fts_vocab_col "
+                               "WHERE col != 'raw_text' GROUP BY term")).fetchall()
         terms = {t: d for t, d in rows}
     except Exception:
         log.warning("Search: couldn't read the index vocabulary; no typo tolerance", exc_info=True)
@@ -249,11 +255,10 @@ def run(db: Session, q: str) -> dict:
 
         def with_excerpts(columns):
             # Score, the title highlighted, and excerpts around the words
-            # found: ingredients and steps, notes, then the original text.
+            # found: ingredients and steps, then notes.
             return db.execute(text(
                 f"SELECT rowid, bm25(recipes_fts, {BM25_WEIGHTS}), highlight(recipes_fts, 0, :a, :b), "
-                f"snippet(recipes_fts, 3, :a, :b, '…', 10), snippet(recipes_fts, 4, :a, :b, '…', 10), "
-                f"snippet(recipes_fts, 1, :a, :b, '…', 10) "
+                f"snippet(recipes_fts, 3, :a, :b, '…', 10), snippet(recipes_fts, 4, :a, :b, '…', 10) "
                 f"FROM recipes_fts WHERE recipes_fts MATCH :m"),
                 {"m": f"{columns} : ({built['include']})", "a": MARK_START, "b": MARK_END}).fetchall()
 

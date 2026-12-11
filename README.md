@@ -183,7 +183,8 @@ posts from the last 30 days.
   switched off, or one at a time.
   "Chicken" doesn't find chicken broth; no synonyms or translation
   ("scallion" isn't "green onion", "poulet" isn't "chicken").
-- **Search** covers every field, forgives typos, takes `-word` to leave a
+- **Search** covers titles, ingredients, steps, notes and tags (not the
+  original imported text), forgives typos, takes `-word` to leave a
   word out, and puts the best match first (ⓘ beside it). Filters and
   grouping are in the ☰ menu; a filter tapped twice leaves its recipes
   out. **In season in Quebec** (turned on in Settings) keeps recipes with

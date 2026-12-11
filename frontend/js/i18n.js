@@ -538,8 +538,8 @@
     "Search tips": "Conseils de recherche",
     "Every word must match, from its start: ": "Chaque mot doit correspondre, depuis son début : ",
     " finds chicken.": " trouve chicken.",
-    "It looks in titles, ingredients, steps, notes, tags and the original text.":
-      "Elle cherche dans les titres, les ingrédients, les étapes, les notes, les étiquettes et le texte original.",
+    "It looks in titles, ingredients, steps, notes and tags, not the original imported text.":
+      "Elle cherche dans les titres, les ingrédients, les étapes, les notes et les étiquettes, pas dans le texte original importé.",
     " leaves out recipes with that word: ": " exclut les recettes qui contiennent ce mot : ",
     "chicken -curry": "poulet -cari",
     "Small typos are corrected, in words of four letters or more.":

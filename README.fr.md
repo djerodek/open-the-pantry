@@ -221,7 +221,8 @@ jours.
   comptent comme disponibles : tous peuvent être désactivés, ou un à la
   fois. « Poulet » ne trouve pas le bouillon de poulet; ni synonymes ni traduction (« échalote » n'est
   pas « oignon vert », « chicken » n'est pas « poulet »).
-- **La recherche** couvre tous les champs, pardonne les fautes de frappe,
+- **La recherche** couvre titres, ingrédients, étapes, notes et étiquettes
+  (pas le texte original importé), pardonne les fautes de frappe,
   accepte `-mot` pour exclure un mot, et met la meilleure correspondance en
   premier (ⓘ à côté). Les filtres et le regroupement sont dans le menu ☰;
   un filtre touché deux fois exclut ses recettes. **De saison au Québec**

@@ -1286,7 +1286,7 @@ $("#search-clear").addEventListener("click", clearSearch);
   box.appendChild(el("h2", { text: tx("Search tips") }));
   box.appendChild(el("ul", {}, [
     tip(tx("Every word must match, from its start: "), code("chick"), tx(" finds chicken.")),
-    tip(tx("It looks in titles, ingredients, steps, notes, tags and the original text.")),
+    tip(tx("It looks in titles, ingredients, steps, notes and tags, not the original imported text.")),
     tip(code("-word"), tx(" leaves out recipes with that word: "), code(tx("chicken -curry")), "."),
     tip(tx("Small typos are corrected, in words of four letters or more.")),
     tip(tx("Filters can leave recipes out too: tap a tag or filter twice.")),

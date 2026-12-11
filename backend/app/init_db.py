@@ -65,6 +65,8 @@ _NEW = ", ".join("new." + c for c in FTS_COLUMNS)
 _OLD = ", ".join("old." + c for c in FTS_COLUMNS)
 FTS_CREATE_SQL = f"CREATE VIRTUAL TABLE IF NOT EXISTS recipes_fts USING fts5({_COLS}, content='recipes', content_rowid='id')"
 FTS_VOCAB_SQL = "CREATE VIRTUAL TABLE IF NOT EXISTS recipes_fts_vocab USING fts5vocab('recipes_fts', 'row')"
+# Per column (0312): search's typo vocabulary leaves the original text out.
+FTS_VOCAB_COL_SQL = "CREATE VIRTUAL TABLE IF NOT EXISTS recipes_fts_vocab_col USING fts5vocab('recipes_fts', 'col')"
 
 # The index holds live recipes only (0119): one in Recently deleted leaves
 # it and comes back on Put back. Otherwise its words were still offered as
@@ -314,6 +316,7 @@ def init_db():
         conn.execute(text(FTS_CREATE_SQL))
         # The index's own word list, for search's typo tolerance (search.py).
         conn.execute(text(FTS_VOCAB_SQL))
+        conn.execute(text(FTS_VOCAB_COL_SQL))
         for stmt in FTS_TRIGGER_SQL + CONTENT_TRIGGER_SQL:
             conn.execute(text(stmt))
         for stmt in INDEX_SQL:

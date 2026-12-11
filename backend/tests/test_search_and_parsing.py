@@ -219,3 +219,21 @@ def test_a_binned_recipe_offers_no_corrections(client):
         client.delete(f"/api/recently-deleted/{r['id']}")
     # Deleted for good from the bin: the index stays consistent.
     assert _search(client, "zanzibarquinoa") == ([], {})
+
+
+def test_the_original_imported_text_isnt_searched(client):
+    """Owner, 2026-12-11: a saved web page's sidebar ("Honey Garlic Chicken")
+    made "chicken" find a cod recipe. Neither a match, a word left out, an
+    excerpt nor a typo correction reads the original text any more."""
+    side = f"sidebarx{uuid.uuid4().hex[:6]}"
+    rid = client.post("/api/recipes", headers=H, json={
+        "title": "Baked Cod", "source_type": "url", "ingredients": [{"raw_line": "1 lb cod"}], "steps": ["Bake."],
+        "raw_text": f"Baked Cod\n1 lb cod\nBake.\nYou may also like: Honey Garlic {side}"}).json()["id"]
+    try:
+        assert _search(client, side) == ([], {})
+        assert _search(client, side[:-1] + "q") == ([], {})              # not offered as a correction
+        assert "Baked Cod" in _search(client, "cod")[0]
+        assert "Baked Cod" in _search(client, f"cod -{side}")[0]          # leaving it out leaves nothing out
+    finally:
+        client.delete(f"/api/recipes/{rid}")
+        client.delete(f"/api/recently-deleted/{rid}")
