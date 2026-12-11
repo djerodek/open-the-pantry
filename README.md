@@ -150,8 +150,8 @@ posts from the last 30 days.
   already in your library shows **In library**.
 - Dismissed posts don't come back. **Rules** (for every feed, or one feed)
   dismiss new posts whose title has a word or phrase such as "roundup".
-  Each rule is a chip with an × to remove it; commas add several at once
-  (so a rule can't contain a comma).
+  Each rule has a switch to turn it off without deleting it and an × to
+  delete it; commas add several at once (so a rule can't contain a comma).
 - After each refresh, posts not yet checked are read in the background,
   one page at a time (at most 60 a refresh). A post whose page gives no
   recipe gets a yellow ⚠ before its title (tap it for why) and is left

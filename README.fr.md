@@ -179,9 +179,10 @@ jours.
   **Dans la bibliothèque**.
 - Les articles écartés ne reviennent pas. Des **règles** (pour tous les
   fils, ou un seul) écartent les nouveaux articles dont le titre contient
-  un mot ou une expression comme « sélection ». Chaque règle est une puce
-  avec un × pour la retirer; des virgules en ajoutent plusieurs à la fois
-  (une règle ne peut donc pas contenir de virgule).
+  un mot ou une expression comme « sélection ». Chaque règle a un
+  interrupteur pour la désactiver sans la supprimer et un × pour la
+  supprimer; des virgules en ajoutent plusieurs à la fois (une règle ne
+  peut donc pas contenir de virgule).
 - Après chaque actualisation, les articles pas encore vérifiés sont lus en
   arrière-plan, une page à la fois (au plus 60 par actualisation). Un
   article dont la page ne donne pas de recette porte un ⚠ jaune devant son

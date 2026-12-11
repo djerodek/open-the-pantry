@@ -545,9 +545,23 @@ def load_rules(text: str | None) -> list[str]:
     return [r for r in value if isinstance(r, str)] if isinstance(value, list) else []
 
 
+def clean_off(off: list, rules: list[str]) -> list[str]:
+    """The rules switched off (0308; owner, 2026-12-11), as spelled in
+    rules, in their order; anything not a rule there dropped."""
+    keys = {tuple(_rule_key(w) for w in _rule_words(str(r))) for r in off}
+    return [r for r in rules if tuple(_rule_key(w) for w in _rule_words(r)) in keys]
+
+
+def active_rules(row) -> list[str]:
+    """A row's rules (FeedSettings or Feed) that are switched on."""
+    if row is None:
+        return []
+    off = set(load_rules(row.rules_off))
+    return [r for r in load_rules(row.rules) if r not in off]
+
+
 def global_rules(db) -> list[str]:
-    row = db.get(models.FeedSettings, 1)
-    return load_rules(row.rules) if row else []
+    return active_rules(db.get(models.FeedSettings, 1))
 
 
 def rule_match(rules: list[str], title: str) -> str | None:
@@ -571,8 +585,7 @@ def rule_match(rules: list[str], title: str) -> str | None:
 
 
 def feed_rules(db, feed_id: int) -> list[str]:
-    feed = db.get(models.Feed, feed_id)
-    return global_rules(db) + (load_rules(feed.rules) if feed else [])
+    return global_rules(db) + active_rules(db.get(models.Feed, feed_id))
 
 
 def dismiss_by_rules(db, feed_id: int | None = None) -> int:

@@ -302,6 +302,9 @@ class Feed(Base):
     # for every feed (FeedSettings); and how many new items the latest
     # refresh dismissed by a rule.
     rules = Column(Text, nullable=False, default="[]", server_default="[]")
+    # The ones switched off (0308, a JSON list of rules from `rules`): kept,
+    # not applied.
+    rules_off = Column(Text, nullable=False, default="[]", server_default="[]")
     last_ruled = Column(Integer, nullable=False, default=0, server_default="0")
 
 
@@ -325,6 +328,7 @@ class FeedSettings(Base):
 
     id = Column(Integer, primary_key=True)
     rules = Column(Text, nullable=False, default="[]", server_default="[]")
+    rules_off = Column(Text, nullable=False, default="[]", server_default="[]")      # 0308, as Feed's
 
 
 class FeedItem(Base):

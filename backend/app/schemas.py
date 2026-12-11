@@ -509,8 +509,10 @@ class FeedRules(BaseModel):
     # of 60 characters) with their own messages; these only bound the body.
     # One value can hold every rule, separated by commas (0303).
     rules: list[str] = Field(default_factory=list, max_length=200)
+    # Of those, the ones switched off (0308): kept, not applied.
+    off: list[str] = Field(default_factory=list, max_length=200)
 
-    @field_validator("rules")
+    @field_validator("rules", "off")
     @classmethod
     def _short(cls, v):
         if any(len(r) > 4000 for r in v):

@@ -1943,7 +1943,7 @@ def test_clean_rules():
 
 
 def test_a_matching_item_is_stored_dismissed(client, web, no_rules):
-    assert _rules(client, ["roundup"]).json() == {"rules": ["roundup"], "dismissed": 0}
+    assert _rules(client, ["roundup"]).json() == {"rules": ["roundup"], "off": [], "dismissed": 0}
     feed = one_feed(web, client, [
         {"title": "Friday roundup", "link": "https://blog.example/r", "date": recent(1)},
         {"title": "Lentil soup", "link": "https://blog.example/l", "date": recent(2)},
@@ -2420,3 +2420,34 @@ def test_a_stored_thumbnail_is_checked_again_on_the_way_out(client, web):
         db.get(models.FeedItem, item_id).thumbnail_url = "https://img.example/x.jpg"
         db.commit()
     assert items(client)["items"][0]["thumbnail_url"] == "https://img.example/x.jpg"
+
+
+# Rules switched off (0308; owner, 2026-12-11): kept, not applied.
+def test_a_rule_switched_off_is_kept_but_not_applied(client, web, no_rules):
+    put = lambda rules, off, fid=None: client.put(  # noqa: E731
+        f"/api/feeds/{fid}/rules" if fid else "/api/feed-rules", headers=H, json={"rules": rules, "off": off})
+    r = put(["roundup", "giveaway"], ["Roundups", "not a rule"])
+    assert r.json() == {"rules": ["roundup", "giveaway"], "off": ["roundup"], "dismissed": 0}
+    assert client.get("/api/feeds").json()["rules_off"] == ["roundup"]
+    one_feed(web, client, [{"title": "Weekly roundup", "link": "https://blog.example/r", "date": recent(1)},
+                           {"title": "Big giveaway", "link": "https://blog.example/g", "date": recent(2)}])
+    got = by_title(items(client))
+    assert "Weekly roundup" in got and "Big giveaway" not in got          # off: not applied at refresh
+    # On again: new posts it matches are dismissed, as on any save.
+    r = put(["roundup", "giveaway"], [])
+    assert r.json()["dismissed"] == 1 and "Weekly roundup" not in by_title(items(client))
+    # A feed's own list too.
+    fid = client.get("/api/feeds").json()["feeds"][0]["id"]
+    r = put(["pans"], ["pans"], fid)
+    assert r.json()["off"] == ["pans"]
+    assert client.get("/api/feeds").json()["feeds"][0]["rules_off"] == ["pans"]
+    from app import feeds
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        assert feeds.feed_rules(db, fid) == ["roundup", "giveaway"]
+    put([], [], fid)
+
+
+def test_off_rules_need_no_migration_for_old_bodies(client, no_rules):
+    """A body without "off" (before 0308) switches every rule on."""
+    assert _rules(client, ["roundup"]).json()["off"] == []

@@ -34,37 +34,43 @@ LISTED = FEED_TAB + ("dismissed",)
 def _feed_out(f: models.Feed) -> dict:
     return {"id": f.id, "name": f.name, "url": f.url, "status": f.last_status, "error": f.last_error,
             "new": f.last_new or 0, "ruled": f.last_ruled or 0, "trimmed": bool(f.trimmed),
-            "refreshed_at": _iso_utc(f.last_refreshed_at), "rules": feeds.load_rules(f.rules)}
+            "refreshed_at": _iso_utc(f.last_refreshed_at), "rules": feeds.load_rules(f.rules),
+            "rules_off": feeds.load_rules(f.rules_off)}
 
 
 @router.get("/api/feeds")
 def list_feeds(db: Session = Depends(get_db)):
     rows = db.query(models.Feed).order_by(func.lower(models.Feed.name), models.Feed.id).all()
-    return {"feeds": [_feed_out(f) for f in rows], "max": feeds.MAX_FEEDS, "rules": feeds.global_rules(db),
+    row = db.get(models.FeedSettings, 1)
+    return {"feeds": [_feed_out(f) for f in rows], "max": feeds.MAX_FEEDS,
+            "rules": feeds.load_rules(row.rules) if row else [],
+            "rules_off": feeds.load_rules(row.rules_off) if row else [],
             "max_rules": feeds.MAX_RULES, "rule_chars": feeds.RULE_CHARS}
 
 
-def _clean_rules(payload: schemas.FeedRules) -> list[str]:
+def _clean_rules(payload: schemas.FeedRules) -> tuple[list[str], list[str]]:
+    """The rules and, of them, those switched off (0308)."""
     try:
-        return feeds.clean_rules(payload.rules)
+        rules = feeds.clean_rules(payload.rules)
     except feeds.FeedError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    return rules, feeds.clean_off(payload.off, rules)
 
 
 @router.put("/api/feed-rules")
 def save_global_rules(payload: schemas.FeedRules, db: Session = Depends(get_db)):
     """Keyword rules for every feed (0275). New items already listed that a
     rule now matches are dismissed too; seen and added ones are left alone."""
-    rules = _clean_rules(payload)
+    rules, off = _clean_rules(payload)
     row = db.get(models.FeedSettings, 1)
     if row is None:
         row = models.FeedSettings(id=1)
         db.add(row)
-    row.rules = json.dumps(rules)
+    row.rules, row.rules_off = json.dumps(rules), json.dumps(off)
     db.flush()
     count = feeds.dismiss_by_rules(db)
     db.commit()
-    return {"rules": rules, "dismissed": count}
+    return {"rules": rules, "off": off, "dismissed": count}
 
 
 @router.put("/api/feeds/{feed_id}/rules")
@@ -74,12 +80,12 @@ def save_feed_rules(feed_id: schemas.DbId, payload: schemas.FeedRules, db: Sessi
     feed = db.get(models.Feed, feed_id)
     if feed is None:
         raise HTTPException(status_code=404, detail=FEED_NOT_FOUND)
-    rules = _clean_rules(payload)
-    feed.rules = json.dumps(rules)
+    rules, off = _clean_rules(payload)
+    feed.rules, feed.rules_off = json.dumps(rules), json.dumps(off)
     db.flush()
     count = feeds.dismiss_by_rules(db, feed_id)
     db.commit()
-    return {"rules": rules, "dismissed": count}
+    return {"rules": rules, "off": off, "dismissed": count}
 
 
 @router.post("/api/feeds")

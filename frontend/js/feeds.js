@@ -59,6 +59,7 @@ const view = {
   libraryY: 0,
   generation: 0,         // a page shown again: answers for the last visit are dropped
   rules: [],             // keyword rules for every feed (0275); each feed has its own in feeds[i].rules
+  rulesOff: [],          // of those, the ones switched off (0308)
   maxRules: 50,
   ruleChars: 60,
   query: "",             // the search box (0274): both tabs, cleared on leaving the page
@@ -234,6 +235,7 @@ async function loadFeeds() {
   if (r.ok) {
     view.feeds = r.data.feeds || [];
     view.rules = r.data.rules || [];
+    view.rulesOff = r.data.rules_off || [];
     view.maxRules = r.data.max_rules || view.maxRules;
     view.ruleChars = r.data.rule_chars || view.ruleChars;
   }
@@ -1062,41 +1064,55 @@ function openSettings(focusAdd = false) {
 // -------------------------------------------------------------------
 // Keyword rules (0275; specs/rss-feeds-2-spec.md, part 2): a new item whose
 // title has one is stored dismissed. One list for every feed, and each
-// feed's own. Shown as chips with an × each, typed in a box of their own
-// (owner, 2026-12-11: one textarea for both was clunky); every add or
-// removal saves at once. Commas add several.
+// feed's own. Typed in a box of their own; each saved rule is a row with a
+// switch to turn it off or on and an × to delete it (owner, 2026-12-11:
+// 0306 and 0308). Every change saves at once. Commas add several.
 // -------------------------------------------------------------------
-function rulesEditor(id, name, rules, save, onSaved) {
+function rulesEditor(id, name, rules, off, save, onSaved) {
   let current = rules.slice();
+  let paused = new Set(off);
   let busy = false;
-  const list = el("ul", { class: "feed-rule-chips", role: "list", "aria-label": name });
+  const list = el("ul", { class: "feed-rule-list", role: "list", "aria-label": name });
   const input = el("input", { type: "text", id, class: "feed-rules-input", autocomplete: "off", spellcheck: "false",
     enterkeyhint: "done", placeholder: tx("roundup, giveaway…"), maxlength: "500" });
   const addButton = el("button", { type: "button", class: "btn-secondary btn-small feed-rules-add", text: tx("Add") });
   const status = el("p", { class: "field-hint feed-rules-status", role: "status" });
 
   const draw = () => {
-    list.replaceChildren(...current.map((rule) => el("li", { class: "have-chip feed-rule-chip" }, [
-      el("span", { text: rule }),
-      el("button", { type: "button", class: "have-chip-remove feed-rule-remove",
-        "aria-label": tx("Remove the rule {1}", { 1: rule }), onclick: () => remove(rule) }, [icon("clear")]),
-    ])));
+    list.replaceChildren(...current.map((rule) => {
+      const on = !paused.has(rule);
+      const toggle = el("input", { type: "checkbox", role: "switch", class: "switch feed-rule-switch",
+        "aria-label": tx("Use the rule {1}", { 1: rule }) });
+      toggle.checked = on;
+      toggle.addEventListener("change", () => setOn(rule, toggle.checked, toggle));
+      return el("li", { class: on ? "feed-rule" : "feed-rule feed-rule-off" }, [
+        toggle,
+        el("span", { class: "feed-rule-text", text: rule }),
+        el("button", { type: "button", class: "have-chip-remove feed-rule-remove",
+          "aria-label": tx("Delete the rule {1}", { 1: rule }), onclick: () => remove(rule) }, [icon("clear")]),
+      ]);
+    }));
     list.hidden = !current.length;
   };
 
-  const send = async (next) => {
+  const send = async (nextRules, nextOff) => {
     busy = true;
     addButton.disabled = true;
-    const r = await save(next);
+    const r = await save(nextRules, [...nextOff]);
     busy = false;
     addButton.disabled = false;
-    if (!r.ok) { status.textContent = failureText(r); return null; }
+    if (!r.ok) { status.textContent = failureText(r); draw(); return null; }
     current = r.data.rules.slice();
+    paused = new Set(r.data.off);
     draw();
     settingsChanged = true;
     if (onSaved) onSaved(current);
     return r;
   };
+
+  const report = (said) => { status.textContent = said; announce(said); };
+  const withDismissed = (r, said) => (r.data.dismissed
+    ? `${said} ${txn(r.data.dismissed, "{n} new item dismissed.", "{n} new items dismissed.")}` : said);
 
   async function add() {
     if (busy) return;
@@ -1108,35 +1124,42 @@ function rulesEditor(id, name, rules, save, onSaved) {
       return;
     }
     const before = current.length;
-    const r = await send([...current, ...typed]);
+    const r = await send([...current, ...typed], paused);
     input.focus();
     if (!r) return;
     input.value = "";
-    const said = current.length === before ? tx("Already in your rules.")
-      : r.data.dismissed ? txn(r.data.dismissed, "Rules saved: {n} new item dismissed.", "Rules saved: {n} new items dismissed.")
-        : tx("Rules saved.");
-    status.textContent = said;
-    announce(said);
+    report(current.length === before ? tx("Already in your rules.") : withDismissed(r, tx("Rule saved.")));
+  }
+
+  async function setOn(rule, on, toggle) {
+    if (busy) { toggle.checked = !on; return; }
+    const next = new Set(paused);
+    if (on) next.delete(rule); else next.add(rule);
+    const r = await send(current, next);
+    const again = list.querySelector(`.feed-rule-switch[aria-label="${CSS.escape(tx("Use the rule {1}", { 1: rule }))}"]`);
+    if (again) again.focus();
+    if (!r) return;
+    report(on ? withDismissed(r, tx("Rule {1} on.", { 1: rule })) : tx("Rule {1} off.", { 1: rule }));
   }
 
   async function remove(rule) {
     if (busy) return;
-    const r = await send(current.filter((x) => x !== rule));
+    const next = new Set(paused);
+    next.delete(rule);
+    const r = await send(current.filter((x) => x !== rule), next);
     input.focus();
     if (!r) return;
-    const said = tx("Removed the rule {1}.", { 1: rule });
-    status.textContent = said;
-    announce(said);
+    report(tx("Deleted the rule {1}.", { 1: rule }));
   }
 
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
   addButton.addEventListener("click", add);
   draw();
   return [
-    list,
     el("label", { class: "visually-hidden", for: id, text: tx("Add a rule to {1}", { 1: name }) }),
     el("div", { class: "feed-rules-row" }, [input, addButton]),
     status,
+    list,
   ];
 }
 
@@ -1146,10 +1169,10 @@ function renderRulesSection() {
   section.replaceChildren(
     el("h3", { class: "settings-group-title feed-settings-title", id: "feed-rules-all-title", text: tx("Rules") }),
     el("p", { class: "field-hint", id: "feed-rules-all-hint",
-      text: tx("New posts whose title has one of these go straight to Dismissed. Separate several with commas.") }),
-    ...rulesEditor("feed-rules-all", tx("Rules for every feed"), view.rules, async (rules) => {
-      const r = await call(`${API}/feed-rules`, jsonBody("PUT", { rules }));
-      if (r.ok) view.rules = r.data.rules;
+      text: tx("New posts whose title has a rule that's on go straight to Dismissed. Separate several with commas.") }),
+    ...rulesEditor("feed-rules-all", tx("Rules for every feed"), view.rules, view.rulesOff, async (rules, off) => {
+      const r = await call(`${API}/feed-rules`, jsonBody("PUT", { rules, off }));
+      if (r.ok) { view.rules = r.data.rules; view.rulesOff = r.data.off; }
       return r;
     }),
   );
@@ -1157,12 +1180,13 @@ function renderRulesSection() {
 
 function feedRules(f) {
   f.rules = f.rules || [];
+  f.rules_off = f.rules_off || [];
   const summary = () => (f.rules.length ? tx("Rules for this feed ({1})", { 1: f.rules.length }) : tx("Rules for this feed"));
   const details = el("details", { class: "feed-setting-rules" }, [
     el("summary", { text: summary() }),
-    ...rulesEditor(`feed-rules-${f.id}`, tx("Rules for {1}", { 1: f.name }), f.rules, async (rules) => {
-      const r = await call(`${API}/feeds/${f.id}/rules`, jsonBody("PUT", { rules }));
-      if (r.ok) f.rules = r.data.rules;
+    ...rulesEditor(`feed-rules-${f.id}`, tx("Rules for {1}", { 1: f.name }), f.rules, f.rules_off, async (rules, off) => {
+      const r = await call(`${API}/feeds/${f.id}/rules`, jsonBody("PUT", { rules, off }));
+      if (r.ok) { f.rules = r.data.rules; f.rules_off = r.data.off; }
       return r;
     }, () => { details.querySelector("summary").textContent = summary(); }),
   ]);

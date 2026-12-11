@@ -824,22 +824,35 @@ def test_keyword_rules(server, page, feeds):
         titles = pg.locator("#feed-settings-modal .feed-settings-title").all_inner_texts()
         assert titles == ["Feeds", "Rules", "Import and export"]
         assert "commas" in pg.inner_text("#feed-rules-all-hint")
-        # Rules are chips, typed in a box of their own; commas add several,
-        # a repeat is dropped, and each add saves at once (owner, 2026-12-11).
-        chips = "#feed-rules-all-section .feed-rule-chip span"
+        # Rules are typed in a box of their own; each saved rule is a row
+        # with a switch and an × (owner, 2026-12-11: 0306, 0308). Commas add
+        # several, a repeat is dropped, and each change saves at once.
+        rows = "#feed-rules-all-section .feed-rule"
+        texts = "#feed-rules-all-section .feed-rule-text"
+        status = "document.querySelector('#feed-rules-all-section .feed-rules-status').textContent"
         pg.fill("#feed-rules-all", "roundup, sponsored, Roundup ")
         pg.press("#feed-rules-all", "Enter")
-        wait_until(pg, "document.querySelector('#status-region').textContent === 'Rules saved: 1 new item dismissed.'")
-        assert pg.locator(chips).all_inner_texts() == ["roundup", "sponsored"]
+        wait_until(pg, "document.querySelector('#status-region').textContent === 'Rule saved. 1 new item dismissed.'")
+        assert pg.locator(texts).all_inner_texts() == ["roundup", "sponsored"]
         assert pg.input_value("#feed-rules-all") == ""
         pg.fill("#feed-rules-all", "Sponsored")
         pg.click("#feed-rules-all-section .feed-rules-add")
-        wait_until(pg, "document.querySelector('#feed-rules-all-section .feed-rules-status').textContent"
-                       " === 'Already in your rules.'")
-        # The inline × removes one, and says so.
-        pg.click("#feed-rules-all-section .feed-rule-remove[aria-label='Remove the rule sponsored']")
-        wait_until(pg, "document.querySelector('#status-region').textContent === 'Removed the rule sponsored.'")
-        assert pg.locator(chips).all_inner_texts() == ["roundup"]
+        wait_until(pg, f"{status} === 'Already in your rules.'")
+        # Off: kept, struck through, focus stays on the switch; on again.
+        switch = "#feed-rules-all-section .feed-rule-switch[aria-label='Use the rule sponsored']"
+        assert pg.is_checked(switch)
+        pg.click(switch)
+        wait_until(pg, f"{status} === 'Rule sponsored off.'")
+        assert not pg.is_checked(switch)
+        assert pg.locator(f"{rows}.feed-rule-off").count() == 1
+        assert pg.evaluate("document.activeElement.getAttribute('aria-label')") == "Use the rule sponsored"
+        pg.click(switch)
+        wait_until(pg, f"{status} === 'Rule sponsored on.'")
+        assert pg.locator(f"{rows}.feed-rule-off").count() == 0
+        # The × deletes one, and says so.
+        pg.click("#feed-rules-all-section .feed-rule-remove[aria-label='Delete the rule sponsored']")
+        wait_until(pg, "document.querySelector('#status-region').textContent === 'Deleted the rule sponsored.'")
+        assert pg.locator(texts).all_inner_texts() == ["roundup"]
         assert pg.evaluate("document.activeElement.id") == "feed-rules-all"
         # This feed's own rules.
         pg.click(f"#feed-settings-list .feed-setting-rules summary")
@@ -850,14 +863,14 @@ def test_keyword_rules(server, page, feeds):
         wait_until(pg, "document.querySelector('#feed-settings-list .feed-setting-rules summary').textContent"
                        " === 'Rules for this feed (1)'")
         assert pg.inner_text(f"#feed-settings-list .feed-setting-rules .feed-rules-status") == \
-            "Rules saved: 1 new item dismissed."
+            "Rule saved. 1 new item dismissed."
         # Too long: said in the dialog, nothing sent, the text kept.
         pg.fill("#feed-rules-all", "x" * 61)
         pg.press("#feed-rules-all", "Enter")
         wait_until(pg, "document.querySelector('#feed-rules-all-section .feed-rules-status').textContent"
                        " === 'A rule is at most 60 characters.'")
         assert pg.input_value("#feed-rules-all") == "x" * 61
-        assert pg.locator(chips).all_inner_texts() == ["roundup"]
+        assert pg.locator(texts).all_inner_texts() == ["roundup"]
         pg.keyboard.press("Escape")
         pg.wait_for_selector("#feed-settings-overlay", state="hidden")
         wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 1", timeout=20)
