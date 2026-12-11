@@ -1105,6 +1105,8 @@
     "Back to your recipes": "Retour à vos recettes",
     "Feed settings": "Paramètres des fils",
     "Add a feed": "Ajouter un fil",
+    "Feed or blog address": "Adresse du fil ou du blogue",
+    "Your feeds": "Vos fils",
     "https://": "https://",
     "A blog's address is enough: its feed is found for you.": "L'adresse d'un blogue suffit : son fil est trouvé pour vous.",
     "A backup has your feeds and the feed items you dismissed. The other feed items come back on the first refresh after a restore.":

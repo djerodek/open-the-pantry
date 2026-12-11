@@ -820,9 +820,10 @@ def test_keyword_rules(server, page, feeds):
         _open(pg, server["url"])
         pg.click("#feeds-settings")
         pg.wait_for_selector("#feed-settings-overlay:not([hidden])")
-        # Three groups, in order (owner, 2026-12-11).
+        # Four groups, in order: the rules back between adding a feed and
+        # the feeds (owner, 2026-12-11).
         titles = pg.locator("#feed-settings-modal .feed-settings-title").all_inner_texts()
-        assert titles == ["Feeds", "Rules", "Import and export"]
+        assert titles == ["Add a feed", "Rules", "Your feeds", "Import and export"]
         assert "commas" in pg.inner_text("#feed-rules-all-hint")
         # Rules are typed in a box of their own; each saved rule is a row
         # with a switch and an × (owner, 2026-12-11: 0306, 0308). Commas add
