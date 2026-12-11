@@ -833,6 +833,12 @@ def test_keyword_rules(server, page, feeds):
         pg.fill("#feed-rules-all", "roundup, sponsored, Roundup ")
         pg.press("#feed-rules-all", "Enter")
         wait_until(pg, "document.querySelector('#status-region').textContent === 'Rule saved. 1 new item dismissed.'")
+        # The rows wait in a closed "Your rules (n)" until its arrow opens it
+        # (owner, 2026-12-11).
+        details = "#feed-rules-all-section .feed-rule-details"
+        assert pg.inner_text(f"{details} > summary") == "Your rules (2)"
+        assert not pg.is_visible(f"{details} .feed-rule-list")
+        pg.click(f"{details} > summary")
         assert pg.locator(texts).all_inner_texts() == ["roundup", "sponsored"]
         assert pg.input_value("#feed-rules-all") == ""
         pg.fill("#feed-rules-all", "Sponsored")
@@ -853,6 +859,7 @@ def test_keyword_rules(server, page, feeds):
         pg.click("#feed-rules-all-section .feed-rule-remove[aria-label='Delete the rule sponsored']")
         wait_until(pg, "document.querySelector('#status-region').textContent === 'Deleted the rule sponsored.'")
         assert pg.locator(texts).all_inner_texts() == ["roundup"]
+        assert pg.inner_text(f"{details} > summary") == "Your rules (1)"
         assert pg.evaluate("document.activeElement.id") == "feed-rules-all"
         # This feed's own rules.
         pg.click(f"#feed-settings-list .feed-setting-rules summary")

@@ -2576,6 +2576,8 @@ button.feed-item-state {
    feed's own folded under it. */
 /* The feed settings' three groups look like Settings' own (owner,
    2026-12-11): .settings-group and .settings-group-title. */
+.feed-rule-details { margin-top: 0.5rem; }
+.feed-rule-details > summary { cursor: pointer; color: var(--color-ink-muted); font-size: 0.9rem; padding: 0.2rem 0; }
 .feed-rule-list { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.35rem; }
 .feed-rule { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.35rem 0.3rem 0.5rem; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg-raised); }
 .feed-rule-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }

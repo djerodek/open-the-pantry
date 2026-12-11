@@ -1068,7 +1068,10 @@ function openSettings(focusAdd = false) {
 // switch to turn it off or on and an × to delete it (owner, 2026-12-11:
 // 0306 and 0308). Every change saves at once. Commas add several.
 // -------------------------------------------------------------------
-function rulesEditor(id, name, rules, off, save, onSaved) {
+// collapsed: the rows in a closed "Your rules (n)" disclosure, opened by
+// its arrow (owner, 2026-12-11), for the list for every feed; a feed's own
+// are already inside its "Rules for this feed".
+function rulesEditor(id, name, rules, off, save, onSaved, collapsed = false) {
   let current = rules.slice();
   let paused = new Set(off);
   let busy = false;
@@ -1077,6 +1080,8 @@ function rulesEditor(id, name, rules, off, save, onSaved) {
     enterkeyhint: "done", placeholder: tx("roundup, giveaway…"), maxlength: "500" });
   const addButton = el("button", { type: "button", class: "btn-secondary btn-small feed-rules-add", text: tx("Add") });
   const status = el("p", { class: "field-hint feed-rules-status", role: "status" });
+  const summary = collapsed ? el("summary") : null;
+  const holder = collapsed ? el("details", { class: "feed-rule-details" }, [summary, list]) : list;
 
   const draw = () => {
     list.replaceChildren(...current.map((rule) => {
@@ -1092,7 +1097,8 @@ function rulesEditor(id, name, rules, off, save, onSaved) {
           "aria-label": tx("Delete the rule {1}", { 1: rule }), onclick: () => remove(rule) }, [icon("clear")]),
       ]);
     }));
-    list.hidden = !current.length;
+    holder.hidden = !current.length;
+    if (summary) summary.textContent = tx("Your rules ({1})", { 1: current.length });
   };
 
   const send = async (nextRules, nextOff) => {
@@ -1159,7 +1165,7 @@ function rulesEditor(id, name, rules, off, save, onSaved) {
     el("label", { class: "visually-hidden", for: id, text: tx("Add a rule to {1}", { 1: name }) }),
     el("div", { class: "feed-rules-row" }, [input, addButton]),
     status,
-    list,
+    holder,
   ];
 }
 
@@ -1174,7 +1180,7 @@ function renderRulesSection() {
       const r = await call(`${API}/feed-rules`, jsonBody("PUT", { rules, off }));
       if (r.ok) { view.rules = r.data.rules; view.rulesOff = r.data.off; }
       return r;
-    }),
+    }, null, true),
   );
 }
 

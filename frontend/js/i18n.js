@@ -1165,6 +1165,7 @@
     "Rules for {1}": "Règles de {1}",
     "Add a rule to {1}": "Ajouter une règle à : {1}",
     "Already in your rules.": "Déjà dans vos règles.",
+    "Your rules ({1})": "Vos règles ({1})",
     "New posts whose title has a rule that's on go straight to Dismissed. Separate several with commas.": "Les nouveaux articles dont le titre contient une règle active vont directement dans Écartés. Séparez-en plusieurs par des virgules.",
     "Use the rule {1}": "Appliquer la règle {1}",
     "Delete the rule {1}": "Supprimer la règle {1}",
