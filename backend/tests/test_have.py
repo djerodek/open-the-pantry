@@ -259,6 +259,29 @@ def test_staples_switched_off_and_with_other_filters(client, kitchen):
     assert [x["id"] for x in got] == [made["stir-fry"]]
 
 
+def test_a_staple_switched_off_counts_like_any_ingredient(client, kitchen):
+    """0310 (owner): one staple off is kept in the list and counts as an
+    other ingredient, as all of them do with the switch for them all off."""
+    sfx, made = kitchen
+    from app import have
+    try:
+        items = client.get("/api/staples").json()["items"]
+        r = client.put("/api/staples", headers=H, json={"items": items, "off": ["Water", "not one"]}).json()
+        assert r["off"] == ["water"] and r["items"] == items and r["enabled"] is True
+        got = client.get("/api/recipes", params={"q": sfx, "have": ["rice", "lime"]}).json()
+        assert next(x for x in got if x["id"] == made["lime-rice"])["have"]["others"] == 1
+        # A body with the list but no "off" keeps those still in it off;
+        # one dropped from the list goes from "off" too.
+        assert client.put("/api/staples", headers=H, json={"items": items}).json()["off"] == ["water"]
+        rest = [x for x in items if x != "water"]
+        assert client.put("/api/staples", headers=H, json={"items": rest}).json()["off"] == []
+        # Reset switches all on again.
+        client.put("/api/staples", headers=H, json={"items": items, "off": ["water"]})
+        assert client.put("/api/staples", headers=H, json={"reset": True}).json()["off"] == []
+    finally:
+        client.put("/api/staples", headers=H, json={"items": have.DEFAULT_STAPLES, "off": [], "enabled": True})
+
+
 def test_have_limits(client):
     assert client.get("/api/recipes", params={"have": [f"i{n}" for n in range(13)]}).status_code == 422
     assert client.get("/api/recipes", params={"have": ["x" * 61]}).status_code == 422

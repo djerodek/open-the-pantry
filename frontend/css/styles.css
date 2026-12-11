@@ -2576,16 +2576,16 @@ button.feed-item-state {
    feed's own folded under it. */
 /* The feed settings' three groups look like Settings' own (owner,
    2026-12-11): .settings-group and .settings-group-title. */
-.feed-rule-details { margin-top: 0.5rem; }
-.feed-rule-details > summary { cursor: pointer; color: var(--color-ink-muted); font-size: 0.9rem; padding: 0.2rem 0; }
-.feed-rule-list { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.35rem; }
-.feed-rule { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.35rem 0.3rem 0.5rem; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg-raised); }
-.feed-rule-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.feed-rule-off .feed-rule-text { color: var(--color-ink-muted); text-decoration: line-through; }
-.feed-rules-row { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.3rem; }
-.feed-rules-input { flex: 1 1 auto; min-width: 0; box-sizing: border-box; font-size: 1rem; font-family: var(--font-body); padding: 0.45rem 0.6rem; border-radius: var(--radius); }
-.feed-rules-status { margin: 0.2rem 0 0; }
-.feed-rules-status:empty { display: none; }
+.toggle-list-details { margin-top: 0.5rem; }
+.toggle-list-details > summary { cursor: pointer; color: var(--color-ink-muted); font-size: 0.9rem; padding: 0.2rem 0; }
+.toggle-list { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.35rem; }
+.toggle-list-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.35rem 0.3rem 0.5rem; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg-raised); }
+.toggle-list-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.toggle-list-off .toggle-list-text { color: var(--color-ink-muted); text-decoration: line-through; }
+.toggle-list-row-input { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.3rem; }
+.toggle-list-input { flex: 1 1 auto; min-width: 0; box-sizing: border-box; font-size: 1rem; font-family: var(--font-body); padding: 0.45rem 0.6rem; border-radius: var(--radius); }
+.toggle-list-status { margin: 0.2rem 0 0; }
+.toggle-list-status:empty { display: none; }
 .feed-setting-rules { margin-top: 0.4rem; }
 .feed-setting-rules summary { cursor: pointer; color: var(--color-ink-muted); font-size: 0.9rem; padding: 0.2rem 0; }
 .feed-setting-rules[open] summary { margin-bottom: 0.4rem; }
@@ -2649,7 +2649,6 @@ button.feed-item-state {
 .recipe-grid[data-list-style="tiles"] .card-have { margin: 0.25rem 0 0; }
 .recipe-grid[data-list-style="tiles"] .card-have-count { color: #fff; }
 .recipe-grid[data-list-style="tiles"] .card-have-detail { display: none; }
-.staples-list { width: 100%; box-sizing: border-box; font-size: 1rem; font-family: var(--font-body); padding: 0.45rem 0.6rem; border-radius: var(--radius); resize: vertical; margin-top: 0.5rem; }
 .staples-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 0.4rem; }
 #have-toggle { margin-top: 0.5rem; }
 

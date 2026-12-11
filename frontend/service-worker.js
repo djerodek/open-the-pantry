@@ -1,11 +1,11 @@
-const CACHE_NAME = "open-the-pantry-shell-v167";
+const CACHE_NAME = "open-the-pantry-shell-v168";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
   "/css/styles.css",
   "/js/i18n.js",
   "/js/weights.js", "/js/amounts.js", "/js/share.js", "/js/icons.js",
-  "/js/app.js", "/js/settings.js", "/js/add_recipe.js", "/js/feeds.js", "/js/have.js",
+  "/js/app.js", "/js/settings.js", "/js/add_recipe.js", "/js/feeds.js", "/js/have.js", "/js/toggle_list.js",
   // The quick reference charts, so they open offline before ever being opened online.
   "/js/reference.js", "/js/reference-data.json",
   "/manifest.json",

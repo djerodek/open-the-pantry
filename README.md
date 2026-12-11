@@ -179,7 +179,8 @@ posts from the last 30 days.
   each scores against the rules.
 - **What can I make with…** (☰ menu): a few ingredients you want to use;
   recipes using the most of them come first. Staples (salt, oil, flour…;
-  Settings → Recipes → Staples) count as on hand unless switched off.
+  Settings → Recipes → Staples) count as on hand: all of them can be
+  switched off, or one at a time.
   "Chicken" doesn't find chicken broth; no synonyms or translation
   ("scallion" isn't "green onion", "poulet" isn't "chicken").
 - **Search** covers every field, forgives typos, takes `-word` to leave a

@@ -14,6 +14,7 @@ import {
   loadRecipes, syncClearFiltersButton, isDrawer, setSidebar,
 } from "./app.js";
 import { icon } from "./icons.js";
+import { toggleList } from "./toggle_list.js";
 
 const STORE = "recipe-app-have";
 const COLON = window.OTP_I18N.lang === "fr" ? "\u00a0: " : ": ";
@@ -274,35 +275,52 @@ function onKey(e) {
 // -------------------------------------------------------------------
 // Settings → Recipes → Staples
 // -------------------------------------------------------------------
+// The staples (0310; owner, 2026-12-11): each a row with a switch to stop
+// counting it as on hand without deleting it, and an ×, as the feed rules
+// (js/toggle_list.js). "Count staples as on hand" still switches them all.
+const STAPLE_WORDS = {
+  tooLong: "A staple is at most {1} characters.", already: "Already in your staples.", saved: "Staple saved.",
+  on: "{1} counts as on hand.", off: "{1} counts like any ingredient.", deleted: "Deleted the staple {1}.",
+  use: "Count {1} as on hand", del: "Delete the staple {1}",
+};
+let staplesList = null;
+
+async function putStaples(payload) {
+  let res, body;
+  try {
+    res = await fetch(`${API}/staples`, jsonBody("PUT", payload));
+    body = await res.json().catch(() => ({}));
+  } catch {
+    return { ok: false, error: tx("Couldn't reach Open the Pantry. Check your connection and try again.") };
+  }
+  if (!res.ok) return { ok: false, error: apiErrorText(body, res.status) };
+  if (haveActive()) loadRecipes({ quiet: true });
+  return { ok: true, items: body.items, off: body.off || [], enabled: body.enabled, extra: "" };
+}
+
 async function refreshStaples() {
-  const status = $("#staples-status");
   let body;
   try {
     const res = await fetch(`${API}/staples`);
     if (!res.ok) return;
     body = await res.json();
   } catch { return; }
-  $("#staples-list").value = body.items.join("\n");
   $("#staples-enabled").checked = body.enabled;
-  status.textContent = "";
+  if (staplesList) { staplesList.set(body.items, body.off || []); return; }
+  staplesList = toggleList({
+    id: "staples-input", name: tx("Staples"), label: tx("Add a staple"), items: body.items, off: body.off || [],
+    maxChars: body.chars, placeholder: tx("salt, olive oil…"), collapsed: true, words: STAPLE_WORDS,
+    summary: (n) => tx("Your staples ({1})", { 1: n }),
+    save: (items, off) => putStaples({ items, off }),
+  });
+  $("#staples-editor").replaceChildren(...staplesList.parts);
 }
 
 async function saveStaples(payload, said) {
-  const status = $("#staples-status");
-  let res, body;
-  try {
-    res = await fetch(`${API}/staples`, jsonBody("PUT", payload));
-    body = await res.json().catch(() => ({}));
-  } catch {
-    announceError(tx("Couldn't reach Open the Pantry. Check your connection and try again."));
-    return;
-  }
-  if (!res.ok) { status.textContent = apiErrorText(body, res.status); return; }
-  $("#staples-list").value = body.items.join("\n");
-  $("#staples-enabled").checked = body.enabled;
-  status.textContent = said;
-  announce(said);
-  if (haveActive()) loadRecipes({ quiet: true });
+  const r = await putStaples(payload);
+  if (!r.ok) { if (staplesList) staplesList.say(r.error); return; }
+  $("#staples-enabled").checked = r.enabled;
+  if (staplesList) { staplesList.set(r.items, r.off); staplesList.say(said); } else announce(said);
 }
 
 // -------------------------------------------------------------------
@@ -322,10 +340,6 @@ function initHave() {
   });
   if (haveActive()) openPanel(false);
   $("#settings-toggle").addEventListener("click", refreshStaples);
-  $("#staples-save").addEventListener("click", () => {
-    const items = $("#staples-list").value.split("\n").map((l) => l.trim()).filter(Boolean);
-    saveStaples({ items }, tx("Staples saved."));
-  });
   $("#staples-reset").addEventListener("click", () => {
     if (!confirm(tx("Replace your staples with the default list?"))) return;      // review-0278 N5
     saveStaples({ reset: true }, tx("The default staples are back."));

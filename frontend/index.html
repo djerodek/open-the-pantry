@@ -505,14 +505,13 @@
           <span>Count staples as on hand</span>
           <input type="checkbox" role="switch" id="staples-enabled" class="switch" checked>
         </label>
-        <label class="visually-hidden" for="staples-list">Staples, one a line</label>
-        <textarea id="staples-list" class="staples-list" rows="5" autocomplete="off" spellcheck="false" aria-describedby="staples-hint"></textarea>
-        <div class="field-hint" id="staples-hint">Left out of a recipe's other ingredients. One a line.</div>
+        <div class="field-hint" id="staples-hint">Left out of a recipe's other ingredients. Separate several with commas.</div>
+        <!-- The box, Add and a closed "Your staples (n)" of rows, each with a
+             switch and an × (0310, as the feed rules): js/toggle_list.js. -->
+        <div id="staples-editor"></div>
         <div class="staples-actions">
           <button type="button" id="staples-reset" class="btn-secondary btn-small">Restore the default list</button>
-          <button type="button" id="staples-save" class="btn-secondary btn-small">Save staples</button>
         </div>
-        <p class="field-hint" id="staples-status" role="status"></p>
       </div>
 
       <div class="filter-section">

@@ -218,8 +218,8 @@ jours.
 - **Ce que je peux faire avec…** (menu ☰) : quelques ingrédients à utiliser;
   les recettes qui en utilisent le plus viennent d'abord. Les produits de
   base (sel, huile, farine…; Paramètres → Recettes → Produits de base)
-  comptent comme disponibles, sauf si c'est désactivé. « Poulet » ne trouve
-  pas le bouillon de poulet; ni synonymes ni traduction (« échalote » n'est
+  comptent comme disponibles : tous peuvent être désactivés, ou un à la
+  fois. « Poulet » ne trouve pas le bouillon de poulet; ni synonymes ni traduction (« échalote » n'est
   pas « oignon vert », « chicken » n'est pas « poulet »).
 - **La recherche** couvre tous les champs, pardonne les fautes de frappe,
   accepte `-mot` pour exclure un mot, et met la meilleure correspondance en

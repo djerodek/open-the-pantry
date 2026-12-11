@@ -1918,25 +1918,41 @@ def test_what_can_i_make_with(server, api, page):
 
 
 def test_staples_in_settings(server, api, page):
-    """Settings → Recipes → Staples (0278): the list, the switch, the
-    default list back."""
+    """Settings → Recipes → Staples: the switch for them all (0278); since
+    0310 (owner) a box and a closed "Your staples (n)" of rows, each with a
+    switch and an ×, as the feed rules; the default list back."""
     p = page()
     pg = p.page
+    status = "document.querySelector('#staples-editor .toggle-list-status').textContent"
+    texts = "#staples-editor .toggle-list-text"
     try:
+        api.put("/api/staples", json={"items": ["salt", "butter"], "enabled": True})
         pg.goto(server["url"])
         pg.click("#settings-toggle")
         pg.wait_for_selector("#settings-overlay:not([hidden])")
-        wait_until(pg, "document.querySelector('#staples-list').value.includes('salt')")
+        pg.wait_for_selector("#staples-editor .toggle-list-details:not([hidden])")
         assert pg.is_checked("#staples-enabled")
-        pg.fill("#staples-list", "salt\nghee\nSalt")
-        pg.click("#staples-save")
-        wait_until(pg, "document.querySelector('#staples-status').textContent === 'Staples saved.'")
-        assert pg.input_value("#staples-list") == "salt\nghee"
+        assert pg.inner_text("#staples-editor .toggle-list-details > summary") == "Your staples (2)"
+        assert not pg.is_visible("#staples-editor .toggle-list")
+        pg.fill("#staples-input", "ghee, Salt")
+        pg.press("#staples-input", "Enter")
+        wait_until(pg, f"{status} === 'Staple saved.'")
+        pg.click("#staples-editor .toggle-list-details > summary")
+        assert pg.locator(texts).all_inner_texts() == ["salt", "butter", "ghee"]
+        # One off: kept, not counted as on hand (the server's list says so).
+        pg.click("#staples-editor .toggle-list-switch[aria-label='Count butter as on hand']")
+        wait_until(pg, f"{status} === 'butter counts like any ingredient.'")
+        assert api.get("/api/staples").json()["off"] == ["butter"]
+        pg.click("#staples-editor .toggle-list-remove[aria-label='Delete the staple ghee']")
+        wait_until(pg, f"{status} === 'Deleted the staple ghee.'")
+        assert pg.locator(texts).all_inner_texts() == ["salt", "butter"]
+        # The switch for them all, as before.
         pg.click("label[for='staples-enabled']")
-        wait_until(pg, "document.querySelector('#staples-status').textContent === 'Staples count like any ingredient.'")
+        wait_until(pg, f"{status} === 'Staples count like any ingredient.'")
         pg.click("#staples-reset")
-        wait_until(pg, "document.querySelector('#staples-status').textContent === 'The default staples are back.'")
-        assert "butter" in pg.input_value("#staples-list")
+        wait_until(pg, f"{status} === 'The default staples are back.'")
+        assert "butter" in pg.locator(texts).all_inner_texts()
+        assert pg.locator("#staples-editor .toggle-list-off").count() == 0
         p.check_clean()
     finally:
         api.put("/api/staples", json={"reset": True, "enabled": True})

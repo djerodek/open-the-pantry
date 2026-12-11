@@ -524,10 +524,12 @@ class StaplesUpdate(BaseModel):
     # What can I make with… (0278): have.clean_staples applies the limits
     # (100 staples of 40 characters) with their own messages.
     items: Optional[list[str]] = Field(default=None, max_length=500)
+    # Of items, the ones switched off (0310); read only with items.
+    off: Optional[list[str]] = Field(default=None, max_length=500)
     enabled: Optional[bool] = None
     reset: bool = False      # back to the built-in list
 
-    @field_validator("items")
+    @field_validator("items", "off")
     @classmethod
     def _short(cls, v):
         if v is not None and any(len(x) > 500 for x in v):

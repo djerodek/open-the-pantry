@@ -317,6 +317,9 @@ class Staples(Base):
 
     id = Column(Integer, primary_key=True)
     items = Column(Text, nullable=False, default="[]", server_default="[]")
+    # The ones switched off (0310, a JSON list of items from `items`): kept,
+    # not counted as on hand. `enabled` still switches them all.
+    off = Column(Text, nullable=False, default="[]", server_default="[]")
     enabled = Column(Boolean, nullable=False, default=True, server_default="1")
 
 

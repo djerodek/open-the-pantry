@@ -22,6 +22,7 @@ import {
   detailOverlay, apiErrorText, refreshLibrary, saveBlob, filenameFromResponse,
 } from "./app.js";
 import { icon } from "./icons.js";
+import { toggleList } from "./toggle_list.js";
 
 const page = $("#feeds-page");
 const pageBody = $("#feeds-body");
@@ -1068,105 +1069,27 @@ function openSettings(focusAdd = false) {
 // switch to turn it off or on and an × to delete it (owner, 2026-12-11:
 // 0306 and 0308). Every change saves at once. Commas add several.
 // -------------------------------------------------------------------
-// collapsed: the rows in a closed "Your rules (n)" disclosure, opened by
-// its arrow (owner, 2026-12-11), for the list for every feed; a feed's own
-// are already inside its "Rules for this feed".
-function rulesEditor(id, name, rules, off, save, onSaved, collapsed = false) {
-  let current = rules.slice();
-  let paused = new Set(off);
-  let busy = false;
-  const list = el("ul", { class: "feed-rule-list", role: "list", "aria-label": name });
-  const input = el("input", { type: "text", id, class: "feed-rules-input", autocomplete: "off", spellcheck: "false",
-    enterkeyhint: "done", placeholder: tx("roundup, giveaway…"), maxlength: "500" });
-  const addButton = el("button", { type: "button", class: "btn-secondary btn-small feed-rules-add", text: tx("Add") });
-  const status = el("p", { class: "field-hint feed-rules-status", role: "status" });
-  const summary = collapsed ? el("summary") : null;
-  const holder = collapsed ? el("details", { class: "feed-rule-details" }, [summary, list]) : list;
+const RULE_WORDS = {
+  tooLong: "A rule is at most {1} characters.", already: "Already in your rules.", saved: "Rule saved.",
+  on: "Rule {1} on.", off: "Rule {1} off.", deleted: "Deleted the rule {1}.",
+  use: "Use the rule {1}", del: "Delete the rule {1}",
+};
 
-  const draw = () => {
-    list.replaceChildren(...current.map((rule) => {
-      const on = !paused.has(rule);
-      const toggle = el("input", { type: "checkbox", role: "switch", class: "switch feed-rule-switch",
-        "aria-label": tx("Use the rule {1}", { 1: rule }) });
-      toggle.checked = on;
-      toggle.addEventListener("change", () => setOn(rule, toggle.checked, toggle));
-      return el("li", { class: on ? "feed-rule" : "feed-rule feed-rule-off" }, [
-        toggle,
-        el("span", { class: "feed-rule-text", text: rule }),
-        el("button", { type: "button", class: "have-chip-remove feed-rule-remove",
-          "aria-label": tx("Delete the rule {1}", { 1: rule }), onclick: () => remove(rule) }, [icon("clear")]),
-      ]);
-    }));
-    holder.hidden = !current.length;
-    if (summary) summary.textContent = tx("Your rules ({1})", { 1: current.length });
-  };
-
-  const send = async (nextRules, nextOff) => {
-    busy = true;
-    addButton.disabled = true;
-    const r = await save(nextRules, [...nextOff]);
-    busy = false;
-    addButton.disabled = false;
-    if (!r.ok) { status.textContent = failureText(r); draw(); return null; }
-    current = r.data.rules.slice();
-    paused = new Set(r.data.off);
-    draw();
-    settingsChanged = true;
-    if (onSaved) onSaved(current);
-    return r;
-  };
-
-  const report = (said) => { status.textContent = said; announce(said); };
-  const withDismissed = (r, said) => (r.data.dismissed
-    ? `${said} ${txn(r.data.dismissed, "{n} new item dismissed.", "{n} new items dismissed.")}` : said);
-
-  async function add() {
-    if (busy) return;
-    const typed = input.value.split(",").map((w) => w.trim()).filter(Boolean);
-    if (!typed.length) { input.focus(); return; }
-    if (typed.some((w) => w.length > view.ruleChars)) {
-      status.textContent = tx("A rule is at most {1} characters.", { 1: view.ruleChars });
-      input.focus();
-      return;
-    }
-    const before = current.length;
-    const r = await send([...current, ...typed], paused);
-    input.focus();
-    if (!r) return;
-    input.value = "";
-    report(current.length === before ? tx("Already in your rules.") : withDismissed(r, tx("Rule saved.")));
-  }
-
-  async function setOn(rule, on, toggle) {
-    if (busy) { toggle.checked = !on; return; }
-    const next = new Set(paused);
-    if (on) next.delete(rule); else next.add(rule);
-    const r = await send(current, next);
-    const again = list.querySelector(`.feed-rule-switch[aria-label="${CSS.escape(tx("Use the rule {1}", { 1: rule }))}"]`);
-    if (again) again.focus();
-    if (!r) return;
-    report(on ? withDismissed(r, tx("Rule {1} on.", { 1: rule })) : tx("Rule {1} off.", { 1: rule }));
-  }
-
-  async function remove(rule) {
-    if (busy) return;
-    const next = new Set(paused);
-    next.delete(rule);
-    const r = await send(current.filter((x) => x !== rule), next);
-    input.focus();
-    if (!r) return;
-    report(tx("Deleted the rule {1}.", { 1: rule }));
-  }
-
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
-  addButton.addEventListener("click", add);
-  draw();
-  return [
-    el("label", { class: "visually-hidden", for: id, text: tx("Add a rule to {1}", { 1: name }) }),
-    el("div", { class: "feed-rules-row" }, [input, addButton]),
-    status,
-    holder,
-  ];
+// The rows: js/toggle_list.js, shared with Settings' staples (0310).
+function rulesEditor(id, name, rules, off, put, onSaved, collapsed = false) {
+  return toggleList({
+    id, name, label: tx("Add a rule to {1}", { 1: name }), items: rules, off, maxChars: view.ruleChars,
+    placeholder: tx("roundup, giveaway…"), collapsed, words: RULE_WORDS,
+    summary: (n) => tx("Your rules ({1})", { 1: n }),
+    save: async (items, nextOff) => {
+      const r = await put(items, nextOff);
+      if (!r.ok) return { ok: false, error: failureText(r) };
+      settingsChanged = true;
+      return { ok: true, items: r.data.rules, off: r.data.off,
+        extra: r.data.dismissed ? txn(r.data.dismissed, "{n} new item dismissed.", "{n} new items dismissed.") : "" };
+    },
+    onSaved,
+  }).parts;
 }
 
 function renderRulesSection() {

@@ -214,6 +214,10 @@ def _migrate_and_setup_schema():
                           ("rules_off", "TEXT NOT NULL DEFAULT '[]'")):
             if feed_cols and col not in feed_cols:
                 cur.execute(f"ALTER TABLE feeds ADD COLUMN {col} {decl}")
+        # Staples switched off (0310).
+        staples_cols = {row[1] for row in cur.execute("PRAGMA table_info(staples)")}
+        if staples_cols and "off" not in staples_cols:
+            cur.execute("ALTER TABLE staples ADD COLUMN off TEXT NOT NULL DEFAULT '[]'")
         settings_cols = {row[1] for row in cur.execute("PRAGMA table_info(feed_settings)")}
         if settings_cols and "rules_off" not in settings_cols:
             cur.execute("ALTER TABLE feed_settings ADD COLUMN rules_off TEXT NOT NULL DEFAULT '[]'")

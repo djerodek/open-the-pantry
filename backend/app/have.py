@@ -414,9 +414,28 @@ def staple_list(row: models.Staples) -> list[str]:
     return [s for s in value if isinstance(s, str)] if isinstance(value, list) else []
 
 
+def staples_off(row: models.Staples) -> list[str]:
+    """The staples switched off (0310), as spelled in the list."""
+    try:
+        value = json.loads(row.off or "[]")
+    except ValueError:
+        return []
+    return [s for s in value if isinstance(s, str)] if isinstance(value, list) else []
+
+
+def clean_staples_off(off: list, items: list[str]) -> list[str]:
+    """Of the list, the ones named in off (by stems, so case and plural
+    aside), in the list's order and spelling; anything else dropped."""
+    keys = {stems(" ".join(str(x).split())) for x in off}
+    return [s for s in items if stems(s) in keys]
+
+
 def active_staples(db: Session) -> list[tuple[frozenset, ...]]:
     row = staples_row(db)
-    return [forms(s) for s in staple_list(row)] if row.enabled else []
+    if not row.enabled:
+        return []
+    off = set(staples_off(row))
+    return [forms(s) for s in staple_list(row) if s not in off]
 
 
 # ---------------------------------------------------------------------------
