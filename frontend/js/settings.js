@@ -1314,7 +1314,7 @@ function showListStyle() {
 
 // Settings -> Recipe view: checkboxes beside ingredients and steps.
 const checkboxesSetting = $("#checkboxes-setting");
-// Settings -> Filters: the Quebec season filter, off unless turned on.
+// Settings -> In season (Quebec): the season filter, off unless turned on.
 const seasonSetting = $("#season-setting");
 
 // Settings -> Learning, What to eat?, the recipe list's style and checkboxes.

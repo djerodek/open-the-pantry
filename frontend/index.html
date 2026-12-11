@@ -445,7 +445,7 @@
       </div>
 
       <div class="filter-section">
-        <div class="filter-section-title">Filters</div>
+        <div class="filter-section-title">In season (Quebec)</div>
         <label class="switch-row" for="season-setting">
           <span>"In season in Quebec" filter</span>
           <input type="checkbox" role="switch" id="season-setting" class="switch">
@@ -475,22 +475,6 @@
         </div>
       </div>
 
-      <div class="filter-section" id="staples-section">
-        <div class="filter-section-title">Staples</div>
-        <label class="switch-row" for="staples-enabled">
-          <span>Count staples as on hand</span>
-          <input type="checkbox" role="switch" id="staples-enabled" class="switch" checked>
-        </label>
-        <label class="visually-hidden" for="staples-list">Staples, one a line</label>
-        <textarea id="staples-list" class="staples-list" rows="5" autocomplete="off" spellcheck="false" aria-describedby="staples-hint"></textarea>
-        <div class="field-hint" id="staples-hint">What can I make with… leaves these out of a recipe's other ingredients. One a line.</div>
-        <div class="staples-actions">
-          <button type="button" id="staples-reset" class="btn-secondary btn-small">Restore the default list</button>
-          <button type="button" id="staples-save" class="btn-secondary btn-small">Save staples</button>
-        </div>
-        <p class="field-hint" id="staples-status" role="status"></p>
-      </div>
-
       <div class="filter-section" id="library-check-section">
         <div class="filter-section-title">Library check</div>
         <button type="button" id="library-check-btn" class="btn-secondary">Check the library</button>
@@ -513,6 +497,22 @@
         <p class="field-hint" id="learning-review" hidden></p>
         <p class="field-hint" id="learning-trained"></p>
         <button type="button" id="learning-train" class="btn-secondary">Retrain now</button>
+      </div>
+
+      <div class="filter-section" id="staples-section">
+        <div class="filter-section-title">Staples (What can I make with…)</div>
+        <label class="switch-row" for="staples-enabled">
+          <span>Count staples as on hand</span>
+          <input type="checkbox" role="switch" id="staples-enabled" class="switch" checked>
+        </label>
+        <label class="visually-hidden" for="staples-list">Staples, one a line</label>
+        <textarea id="staples-list" class="staples-list" rows="5" autocomplete="off" spellcheck="false" aria-describedby="staples-hint"></textarea>
+        <div class="field-hint" id="staples-hint">Left out of a recipe's other ingredients. One a line.</div>
+        <div class="staples-actions">
+          <button type="button" id="staples-reset" class="btn-secondary btn-small">Restore the default list</button>
+          <button type="button" id="staples-save" class="btn-secondary btn-small">Save staples</button>
+        </div>
+        <p class="field-hint" id="staples-status" role="status"></p>
       </div>
 
       <div class="filter-section">

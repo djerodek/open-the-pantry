@@ -107,8 +107,8 @@ def test_settings_groups_and_hidden_buttons(server, page):
         "[...document.querySelectorAll('#settings-modal .settings-group')].map(g => [...g.querySelectorAll("
         "':scope > .filter-section > .filter-section-title')].map(t => t.textContent.trim()))")
     assert sections == [
-        ["Language", "Theme", "Text size", "Recipe list", "Recipe view", "Quick reference", "Filters"],
-        ["Tags", "Staples", "Library check", "Learning", "Backup, restore and import"],
+        ["Language", "Theme", "Text size", "Recipe list", "Recipe view", "Quick reference", "In season (Quebec)"],
+        ["Tags", "Library check", "Learning", "Staples (What can I make with…)", "Backup, restore and import"],
         ["Settings password", "Email ingest", "HTTPS", "What to eat?", "Logs"],
     ]
     # Keep screen awake is part of Recipe view (shown only where it works).
