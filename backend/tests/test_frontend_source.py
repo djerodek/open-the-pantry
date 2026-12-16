@@ -42,7 +42,9 @@ def test_rating_and_notes_saves_never_reject_and_update_the_list():
         body = JS[JS.index(name):JS.index(name) + 500]
         assert "catch {" in body and "syncListEntry(" in body
     close = JS[JS.index("function closeRecipeDetail()"):JS.index("function closeRecipeDetail()") + 400]
-    assert "renderRecipeList(currentRecipes)" in close
+    assert "renderListIfStale()" in close        # recipe.js can't assign app.js's listStale (0319)
+    stale = JS[JS.index("function renderListIfStale()"):JS.index("function renderListIfStale()") + 200]
+    assert "renderRecipeList(currentRecipes)" in stale
     assert "if (openOverlay === detailOverlay) { closeRecipeDetail(); return; }" in JS
 
 

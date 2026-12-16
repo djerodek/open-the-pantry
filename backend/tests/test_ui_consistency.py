@@ -261,7 +261,8 @@ def test_main_app_opens_a_linked_recipe_and_clears_the_link():
     assert init.index("await loadTags()") < init.index("openRecipeFromHash()") < init.index("await loadRecipes()")
     close = js[js.index("function closeModal("):js.index("function trapFocus(")]
     assert 'if (overlay.id === "recipe-detail-overlay") clearRecipeHash();' in close
-    clear = js[js.index("function clearRecipeHash("):js.index('window.addEventListener("hashchange"')]
+    start = js.index("function clearRecipeHash(")
+    clear = js[start:js.index("\nfunction ", start + 1)]
     assert "history.replaceState(" in clear
 
 

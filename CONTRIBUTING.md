@@ -58,6 +58,8 @@ frontend/           the app: index.html, js/app.js (a JavaScript module, no buil
                     js/settings.js (the Settings panels), js/add_recipe.js (the Add dialog),
                     js/feeds.js (the Feeds page, #feeds), js/icons.js (line icons), js/i18n.js, css/;
                     js/have.js (What can I make with… and Settings' staples); js/cook.js (Cooking mode);
+                    js/recipe.js (the recipe view and its editing); js/toggle_list.js (rows with a
+                    switch and an ×: feed rules, staples);
                     js/amounts.js + js/weights.js: scaling, Weights, Volumes;
                     js/share.js: the Share menu (these three also used by What to eat?);
                     js/reference.js + js/reference-data.json: the Quick reference charts (content
