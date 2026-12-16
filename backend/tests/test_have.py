@@ -377,3 +377,19 @@ def test_backup_keeps_the_staples(client):
             os.remove(path)
     finally:
         client.put("/api/staples", headers=H, json={"reset": True, "enabled": True})
+
+
+def test_irregular_plurals_are_one_chosen_ingredient(client):
+    """GPT review of 0322: word_forms() matched "leaves" to "leaf", but the
+    repeat check's key didn't, so "bay leaf" and "bay leaves" were two
+    chosen ingredients and one line counted for both."""
+    from app import have
+    for one, many in (("bay leaf", "bay leaves"), ("knife", "knives"), ("chili", "chilies"),
+                      ("chile", "chilies"), ("poireau", "poireaux"), ("loaf", "loaves")):
+        assert have.stems(one) == have.stems(many), (one, many)
+        assert [label for label, _ in have.clean_have([one, many])] == [one]
+    for a, b in (("olive", "olives"), ("glass", "glasses"), ("berry", "berries"), ("kiwi", "kiwis")):
+        assert have.stems(a) == have.stems(b)
+    assert have.stems("leaf") != have.stems("leek") and have.stems("olive") != have.stems("olf")
+    r = have.score(["2 bay leaves", "1 onion"], have.clean_have(["bay leaf", "bay leaves"]), [])
+    assert r.uses == ["bay leaf"] and r.of == 1

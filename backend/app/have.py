@@ -83,7 +83,11 @@ def word_forms(word: str) -> frozenset:
 
 def word_key(word: str) -> str:
     """One form standing for a word's forms, for telling repeats apart and
-    grouping suggestions: "beans" and "bean" are one ingredient."""
+    grouping suggestions: "beans" and "bean" are one ingredient. Two words
+    word_forms() calls the same get the same key (GPT review of 0322:
+    "bay leaf" and "bay leaves" were two chosen ingredients, both counted
+    for one line). An internal key, never shown: "leaf" and "leaves" are
+    "leave", "chili" and "chilies" "chily"."""
     if len(word) > 3:
         if word.endswith("ies"):
             word = word[:-3] + "y"
@@ -91,7 +95,16 @@ def word_key(word: str) -> str:
             word = word[:-2]
         elif word.endswith("s") and not word.endswith("ss"):
             word = word[:-1]
-    return _ALIASES.get(word, word)
+        elif word.endswith("x"):                    # French: poireaux, choux
+            word = word[:-1]
+    word = _ALIASES.get(word, word)
+    if word.endswith("fe"):                         # knife, knives -> "knive"
+        word = word[:-2] + "ve"
+    elif word.endswith("f"):                        # leaf, leaves -> "leave"
+        word = word[:-1] + "ve"
+    if word.endswith("i"):                          # chili, chilies -> "chily"
+        word = word[:-1] + "y"
+    return word
 
 
 def stems(text: str) -> tuple[str, ...]:

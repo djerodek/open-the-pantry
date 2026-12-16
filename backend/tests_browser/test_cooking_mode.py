@@ -16,18 +16,25 @@ PORTRAIT = {"width": 390, "height": 844}
 # A wake lock that always works, so its state can be read (headless
 # Chromium refuses the real one). __wakeLocks: locks held now;
 # __wakeRequests: requests made. With __holdWakeLock set, answers wait for
-# __answerWakeLock() (a slow browser, 0314).
+# __answerWakeLock() (a slow browser, 0314); with __holdRelease set,
+# releases wait for __finishRelease() (GPT review of 0322).
 FAKE_WAKE_LOCK = """(() => {
   window.__wakeLocks = 0;
   window.__wakeRequests = 0;
   window.__holdWakeLock = false;
-  const waiting = [];
+  window.__holdRelease = false;
+  const waiting = [], releasing = [];
   window.__answerWakeLock = () => waiting.splice(0).forEach((go) => go());
+  window.__finishRelease = () => releasing.splice(0).forEach((go) => go());
   const sentinel = () => {
     window.__wakeLocks += 1;
     const handlers = [];
+    const done = (self) => { if (!self.released) { self.released = true; window.__wakeLocks -= 1; handlers.forEach((h) => h()); } };
     return { released: false, addEventListener: (t, fn) => handlers.push(fn),
-             release: async function () { if (!this.released) { this.released = true; window.__wakeLocks -= 1; handlers.forEach((h) => h()); } } };
+             release: function () {
+               if (!window.__holdRelease) { done(this); return Promise.resolve(); }
+               return new Promise((resolve) => releasing.push(() => { done(this); resolve(); }));
+             } };
   };
   const fake = { request: () => {
     window.__wakeRequests += 1;
@@ -552,6 +559,50 @@ def test_a_late_wake_lock_answer(server, api, cook):
     pg.evaluate("window.__answerWakeLock(); null")
     pg.wait_for_timeout(100)
     assert pg.evaluate("window.__wakeLocks") == 0
+
+
+def test_keep_screen_on_turned_back_on_while_letting_go(server, api, cook):
+    """GPT review of 0322: Keep screen on turned off and back on before the
+    browser had let the lock go showed the switch on with no lock held,
+    whether the lock was held or a late answer was being let go."""
+    r = add_recipe(api, f"Cook relock {uuid.uuid4().hex[:6]}")
+    c = cook()
+    pg = _start(c, server)
+    _open(pg, r)
+    switch = "label[for=wakelock-recipe]"
+    if not pg.is_checked("#wakelock-recipe"):
+        pg.click(switch)
+    wait_until(pg, "window.__wakeLocks === 1")
+    # A held lock: off (its release waits), on again, then the release ends.
+    pg.evaluate("window.__holdRelease = true; window.__wakeRequests = 0; null")
+    pg.click(switch)
+    pg.click(switch)
+    wait_until(pg, "window.__wakeRequests === 1")
+    pg.evaluate("window.__finishRelease(); null")
+    wait_until(pg, "window.__wakeLocks === 1")
+    pg.wait_for_timeout(100)
+    assert pg.evaluate("window.__wakeLocks") == 1 and pg.is_checked("#wakelock-recipe")
+    # A late answer being let go: on, off before the answer, on again while
+    # that lock's release waits; it asks again once the release ends.
+    pg.click(switch)
+    pg.evaluate("window.__finishRelease(); null")
+    wait_until(pg, "window.__wakeLocks === 0")
+    pg.evaluate("window.__holdWakeLock = true; window.__wakeRequests = 0; null")
+    pg.click(switch)
+    wait_until(pg, "window.__wakeRequests === 1")
+    pg.click(switch)
+    pg.evaluate("window.__answerWakeLock(); null")
+    pg.wait_for_timeout(50)
+    pg.evaluate("window.__holdWakeLock = false; null")
+    pg.click(switch)
+    pg.evaluate("window.__finishRelease(); null")
+    wait_until(pg, "window.__wakeLocks === 1")
+    pg.wait_for_timeout(100)
+    assert pg.evaluate("[window.__wakeRequests, window.__wakeLocks]") == [2, 1]
+    assert pg.is_checked("#wakelock-recipe")
+    pg.evaluate("window.__holdRelease = false; null")
+    pg.click("#recipe-detail-close")
+    wait_until(pg, "window.__wakeLocks === 0")
 
 
 def test_french(server, api, cook):
