@@ -48,7 +48,8 @@ backend/app/        FastAPI app (main.py: start-up, middleware), models, backup,
                     feeds.py (feed fetching, parsing, refresh, retention), have.py (What can I make with…),
                     seasons.py (In season in Quebec), db_helpers.py (settings rows, JSON lists,
                     ingredient lines by recipe)
-  routes/           the API by area: recipes, ingest, email, settings, backup, feeds; common.py shared
+  routes/           the API by area: recipes, tags, have (What can I make with…), ingest, email, settings,
+                    backup, feeds; common.py shared
   ingestion/        link, PDF (pdf_read), OCR (ocr), segmentation into title, ingredients and steps (segment) and email reading; tagging
   ml/               Settings -> Learning (numpy only)
   templates/        the print/PDF/HTML template

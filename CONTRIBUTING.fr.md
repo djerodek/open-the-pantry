@@ -53,7 +53,8 @@ backend/app/        application FastAPI (main.py : démarrage, middleware), mod�
                     feeds.py (lecture, actualisation et conservation des fils), have.py (Ce que je peux faire avec…),
                     seasons.py (De saison au Québec), db_helpers.py (lignes de réglages, listes
                     JSON, lignes d'ingrédients par recette)
-  routes/           l'API par domaine : recettes, importation, courriel, paramètres, sauvegarde, fils; common.py partagé
+  routes/           l'API par domaine : recettes, étiquettes, have (Ce que je peux faire avec…), importation,
+                    courriel, paramètres, sauvegarde, fils; common.py partagé
   ingestion/        lecture des liens, PDF (pdf_read), OCR (ocr), découpage en titre, ingrédients et étapes (segment) et courriels; étiquetage
   ml/               Paramètres -> Apprentissage (numpy seulement)
   templates/        le gabarit d'impression/PDF/HTML

@@ -40,6 +40,7 @@ from . import feeds as feeds_mod
 from .ml import service as learning
 from .file_validation import MAX_UPLOAD_BYTES
 from .routes import common, backup as backup_routes, email as email_routes, feeds as feeds_routes, ingest as ingest_routes, recipes as recipes_routes, settings as settings_routes
+from .routes import have as have_routes, tags as tags_routes
 from .routes.backup import _scheduled_backup_loop
 from .routes.common import BACKUP_TMP_DIR, _HttpsOnly, _https_only_response, _inflight_lock, _restoring, _settings_lock_refusal, refresh_user_keywords
 from .routes.email import _daily_email_scan_loop
@@ -935,8 +936,11 @@ def healthz():
 # The API's routes, one module per area (app/routes/; split out of this
 # file in 0140). Included before the picker's and the static mounts below,
 # in the order they were declared here.
-for _router in (ingest_routes.router, recipes_routes.router, email_routes.router, settings_routes.router,
-                backup_routes.router, feeds_routes.router):
+# Tags and What can I make with… came out of recipes (review-0316): right
+# after it, in the order they were declared there; none of their paths
+# overlaps another module's.
+for _router in (ingest_routes.router, recipes_routes.router, have_routes.router, tags_routes.router,
+                email_routes.router, settings_routes.router, backup_routes.router, feeds_routes.router):
     app.include_router(_router)
 app.include_router(picker.router)
 app.include_router(picker.settings_router)

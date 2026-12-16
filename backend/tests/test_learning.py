@@ -527,12 +527,12 @@ def test_a_deletion_drops_the_tag_before_it_commits(client, learning_reset, monk
     g = client.post("/api/tag-groups", json={"label": "Race group"}).json()
     t = client.post("/api/tags", json={"name": "Racy", "category": g["key"], "keywords": ""}).json()
     seen = []
-    real = routes.recipes._remove_tags
+    real = routes.tags._remove_tags
 
     def spy(db, tags):
         seen.append(("Racy", g["key"]) in service._known_tags)   # at this point nothing is committed
         return real(db, tags)
-    monkeypatch.setattr(routes.recipes, "_remove_tags", spy)
+    monkeypatch.setattr(routes.tags, "_remove_tags", spy)
     assert client.delete(f"/api/tags/{t['id']}").status_code == 200
     assert seen == [False]
     client.delete(f"/api/tag-groups/{g['key']}")

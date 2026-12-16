@@ -1,4 +1,4 @@
-"""Settings password, Logs, and HTTPS."""
+"""Settings password, Logs, HTTPS, and Learning (moved from routes/recipes.py; review-0316)."""
 import asyncio
 from datetime import datetime
 from fastapi import HTTPException, Query, Request
@@ -8,6 +8,7 @@ from ..database import SessionLocal, DATA_DIR
 from .. import crypto
 from .. import https_setup
 from .. import admin_lock
+from ..ml import service as learning
 from .common import _HttpsOnly, _https_only_url
 from .email import _get_email_settings
 from fastapi import APIRouter
@@ -262,3 +263,28 @@ async def turn_off_https():
     await https_setup.stop_server()
     https_setup.turn_off()
     return https_setup.status()
+
+
+# ---------------------------------------------------------------------------
+# Settings -> Learning: models trained on the user's own recipes (app/ml)
+# ---------------------------------------------------------------------------
+
+@router.get("/api/learning")
+def learning_status():
+    return learning.status()
+
+
+@router.post("/api/learning/train")
+def learning_train():
+    """Retrain now (takes seconds); returns the new status."""
+    if not learning.enabled():
+        raise HTTPException(status_code=409, detail="Learning is turned off.")
+    result = learning.train_now()
+    if result is None:
+        raise HTTPException(status_code=409, detail="Training is already running.")
+    return result
+
+
+@router.put("/api/learning")
+def learning_settings(payload: schemas.LearningSettingsIn):
+    return learning.set_enabled(payload.enabled)
