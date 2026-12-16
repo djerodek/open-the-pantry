@@ -439,18 +439,18 @@
     return el("label", { class: "tick-row" }, [box, lead, el("span", { class: "tick-text" }, content)]);
   }
 
-  function scaleButtons(onChange) {
+  function scaleButtons(onChange, initial = 1) {
     const choices = [[0.5, "½", tx("Half the quantities")], [1, "1×", tx("Quantities as written")], [2, "2×", tx("Double the quantities")]];
     const note = el("p", { class: "scale-note", role: "status", hidden: "" });
     const buttons = choices.map(([factor, label, name]) => el("button", {
-      type: "button", class: "scale-button", "aria-pressed": String(factor === 1), "aria-label": name, title: name, text: label,
+      type: "button", class: "scale-button", "aria-pressed": String(factor === initial), "aria-label": name, title: name, text: label,
       onclick: () => {
         buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(choices[i][0] === factor)));
         onChange(factor);
       },
     }));
     const control = { element: el("div", { class: "scale-buttons", role: "group", "aria-label": tx("Quantities") }, buttons), note };
-    queueMicrotask(() => onChange(1));
+    queueMicrotask(() => onChange(initial));
     return control;
   }
 
@@ -463,9 +463,14 @@
   // ticks (optional, the recipe view's checkboxes): { isTicked(i, line),
   // toggle(i, line, on) }, by the line's place and text as written, so a
   // tick survives scaling and a change of units.
-  function ingredientControls({ lines, servings, language, listClass = "ingredients-list", ticks = null }) {
+  // factor (optional): the scale to start at, one of 0.5, 1, 2 (cooking
+  // mode starts at the recipe view's, 0313). onRender (optional): called
+  // with the scale after each drawing of the list (a scale or units change).
+  function ingredientControls({ lines, servings, language, listClass = "ingredients-list", ticks = null,
+                                factor: startFactor = 1, onRender = null }) {
+    if (![0.5, 1, 2].includes(startFactor)) startFactor = 1;
     const ingredientsList = el("ul", { class: listClass });
-    let currentFactor = 1;
+    let currentFactor = startFactor;
     const savedUnits = storageGet("recipe-app-units");
     let unitsMode = ["written", "weights", "volumes"].includes(savedUnits) ? savedUnits
       : (storageGet("recipe-app-weights") === "1" ? "weights" : "written");   // the 0150 setting
@@ -523,8 +528,9 @@
       if (factor !== 1 || converted) parts.push(tx("Amounts in the steps stay as written."));
       scaleControl.note.textContent = parts.join(" · ");
       scaleControl.note.hidden = !parts.length;
+      if (onRender) onRender(factor);
     };
-    const scaleControl = scaleButtons(renderIngredients);
+    const scaleControl = scaleButtons(renderIngredients, startFactor);
     return { scale: scaleControl.element, units: unitsControl, note: scaleControl.note, list: ingredientsList };
   }
 

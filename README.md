@@ -194,6 +194,10 @@ posts from the last 30 days.
   scaling; **Weights** and **Volumes** conversions from a table of about
   220 ingredients, which leave a line as written when no conversion is
   safe; keep the screen awake (needs HTTPS); optional checkboxes.
+- **Cooking mode**, from a recipe: only the ingredients and steps (then the
+  notes), side by side and larger, the screen kept on. Landscape only. A tap
+  ticks a line (with checkboxes on), a long press shows it full screen; the
+  grip between the columns moves after a short hold. Back leaves it.
 - **Quick reference**, in the top bar and on each recipe, offline: baking
   and cooking substitutions in Canadian measures, and meat roasting times
   (FoodSafety.gov) with Health Canada's safe internal temperatures, in °F

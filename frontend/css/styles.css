@@ -2657,3 +2657,163 @@ button.feed-item-state {
 @media (max-width: 720px) {
   .sidebar[data-collapsed="true"], .sidebar:not([data-collapsed]) { box-shadow: none; }
 }
+
+/* ---- Cooking mode (0313; cook.js) ----
+   The whole window, two columns that scroll on their own, one step larger
+   than the recipe view at the same Settings -> Text size. Landscape only:
+   in portrait, only the message and Exit. Under the toasts (z-index 900). */
+.cook-mode {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  z-index: 800;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-size: 1.2rem;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+@media screen and (min-width: 64rem) { .cook-mode { font-size: 1.3rem; } }
+@media screen and (min-width: 100rem) { .cook-mode { font-size: 1.4rem; } }
+.cook-main {
+  display: grid;
+  grid-template-columns: var(--cook-split, 35%) 44px minmax(0, 1fr);
+  height: 100%;
+}
+.cook-col {
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 1rem 2rem;
+  padding-left: max(1rem, env(safe-area-inset-left));
+}
+.cook-steps { padding-right: max(1rem, env(safe-area-inset-right)); padding-left: 0.5rem; }
+.cook-col-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.6rem 0 0.4rem;
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-border);
+}
+.cook-col-head h2 { margin: 0; font-size: 1em; }
+.cook-steps .cook-col-head h2 { margin-right: auto; }
+.cook-exit { min-height: 44px; min-width: 44px; font-size: 0.8em; }
+/* Present but unobtrusive: no larger than the heading's text, muted. */
+.cook-scale-toggle {
+  min-height: 44px;
+  padding: 0 0.4rem;
+  border: none;
+  background: none;
+  color: var(--color-ink-muted);
+  font-size: 0.85em;
+  cursor: pointer;
+}
+/* Placed under its button by cook.js. */
+.cook-scale-menu {
+  position: fixed;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+  width: max-content;
+  max-width: 80vw;
+  padding: 0.6rem;
+  font-size: 1rem;
+  background: var(--color-bg-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+}
+.cook-scale-menu .units-control { align-items: flex-start; }
+.cook-mode .scale-note { font-size: 0.75em; }
+.cook-list { margin-top: 0.5rem; }
+.cook-mode .steps-list:not(.has-ticks) { padding-left: 1.6em; }
+/* A long press shows the row large; it mustn't select text or open the
+   browser's menu instead. */
+.cook-row {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  cursor: default;
+  border-radius: 4px;
+}
+.cook-row:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.cook-mode .tick-row { -webkit-user-select: none; user-select: none; }
+.cook-mode .tick-box { width: 1.4em; height: 1.4em; margin-top: 0.05em; }
+.cook-notes { margin-top: 1.5rem; padding-top: 0.5rem; border-top: 1px solid var(--color-border); }
+.cook-notes h2 { font-size: 1em; margin: 0 0 0.4rem; }
+/* The grip: only it moves the split (after a hold, with a finger), and a
+   swipe across it scrolls nothing. */
+.cook-grip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: col-resize;
+  border-left: 1px solid var(--color-border);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.cook-grip-bar {
+  width: 10px;
+  height: 4.5rem;
+  border-radius: 5px;
+  background: radial-gradient(circle, var(--color-ink-muted) 1.5px, transparent 2px) center / 10px 10px repeat-y,
+              var(--color-bg-raised);
+  border: 1px solid var(--color-border);
+  transition: transform 0.15s, background-color 0.15s;
+}
+.cook-grip:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
+.cook-grip.is-grabbed .cook-grip-bar { transform: scaleX(1.6); border-color: var(--color-accent); background-color: var(--color-accent); }
+/* Portrait: only the message and Exit, nothing of the recipe behind it. */
+.cook-turn { display: none; }
+@media (orientation: portrait) {
+  .cook-main { display: none; }
+  .cook-turn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.25rem;
+    height: 100%;
+    padding: 2rem;
+    text-align: center;
+  }
+  .cook-turn p { margin: 0; font-size: 1.1em; }
+}
+/* One row full screen. */
+.cook-zoom {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  padding: 3.5rem max(2rem, env(safe-area-inset-right)) 2rem max(2rem, env(safe-area-inset-left));
+  background: var(--color-bg);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.cook-zoom-text { max-width: 60rem; margin: auto; text-align: center; line-height: 1.3; overflow-wrap: anywhere; }
+.cook-zoom-number { font-weight: 600; margin-right: 0.4em; color: var(--color-ink-muted); }
+.cook-zoom-close {
+  position: absolute;
+  top: 0.5rem;
+  right: max(0.5rem, env(safe-area-inset-right));
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-bg-raised);
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+}
+@media print { .cook-mode { display: none !important; } }

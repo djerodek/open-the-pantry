@@ -46,7 +46,8 @@ review; they were moved into these files with their history in git.)
 | Times and dates | `test_time_utils.py` |
 
 The pages themselves: `tests_browser/test_pages.py` (each test names the
-patch whose bug it would have caught), `test_feeds.py` and `test_accessibility.py`.
+patch whose bug it would have caught), `test_feeds.py`, `test_cooking_mode.py`
+(cooking mode, 0313) and `test_accessibility.py`.
 
 ## Import corpus
 

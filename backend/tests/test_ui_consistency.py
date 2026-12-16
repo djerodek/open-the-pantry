@@ -137,7 +137,7 @@ def test_recipe_dialog_opens_on_the_tap():
     js = app_source()
     body = js[js.index("async function openRecipeDetail("):js.index("function wakeLockToggle(")]
     assert body.index("openModal(detailOverlay)") < body.index("await fetch(")
-    assert "if (ticket !== detailTicket || detailOverlay.hidden) return;" in body
+    assert "if (ticket !== detailTicket || detailOverlay.hidden) return false;" in body
 
 
 # ---------------------------------------------------------------------------

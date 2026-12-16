@@ -236,6 +236,11 @@ jours.
   table d'environ 220 ingrédients, qui laissent une ligne telle qu'écrite
   quand aucune conversion n'est sûre; garder l'écran allumé (il faut
   HTTPS); cases à cocher facultatives.
+- **Mode cuisine**, depuis une recette : seulement les ingrédients et les
+  étapes (puis les notes), côte à côte et plus gros, l'écran gardé allumé.
+  À l'horizontale seulement. Un toucher coche une ligne (cases à cocher
+  activées), un appui prolongé l'affiche en plein écran; la poignée entre
+  les colonnes bouge après un court appui. Retour en sort.
 - **Aide-mémoire**, dans la barre du haut et sur chaque recette, hors
   ligne : substitutions en pâtisserie et en cuisine en mesures canadiennes,
   et temps de rôtissage des viandes (FoodSafety.gov) avec les températures

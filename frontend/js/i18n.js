@@ -292,6 +292,18 @@
     "h": "h",
     "m": "min",
     "Keep screen on": "Garder l'écran allumé",
+    "Cooking mode": "Mode cuisine",
+    "Exit": "Quitter",
+    "Steps": "Étapes",
+    "Close": "Fermer",
+    "Ingredient": "Ingrédient",
+    "Step {1}": "Étape {1}",
+    "Quantities: {1}": "Quantités : {1}",
+    "Resize columns": "Redimensionner les colonnes",
+    "Ingredients {1}%": "Ingrédients {1} %",
+    "Turn your device sideways to cook.": "Tournez l'appareil à l'horizontale pour cuisiner.",
+    "Press and hold, or press Enter, to show this large.":
+      "Maintenez le doigt appuyé, ou appuyez sur Entrée, pour afficher en grand.",
     "The browser wouldn't keep the screen awake — it may be blocked on low battery.":
       "Le navigateur n'a pas pu garder l'écran allumé; c'est peut-être bloqué quand la pile est faible.",
     "Substitutions, timing tweaks, how it turned out...": "Substitutions, ajustements de temps, le résultat…",

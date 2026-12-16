@@ -9,6 +9,7 @@ import { initAddRecipe, addOverlay, discardCurrentDraftFiles, errorDetail, openS
 import { initQuickReference, recipeReferenceMenu } from "./reference.js";
 import { initFeeds, feedsPageShown } from "./feeds.js";
 import { initHave, haveActive, haveParams, haveCardLine, clearHave } from "./have.js";
+import { openCookView, closeCookView, cookZoomOpen, closeCookZoom } from "./cook.js";
 const API = "/api";
 
 // Interface language helpers (js/i18n.js). Static page text is
@@ -2810,6 +2811,9 @@ function closeRecipeDetail() {
   detailRecipe = null;
   closeModal(detailOverlay);
   if (listStale) { listStale = false; renderRecipeList(currentRecipes); }
+  // Cooking mode (0313) goes with it; reopened, a recipe starts at 1×.
+  if (cooking) { cooking = null; closeCookView(); detailOverlay.inert = false; }
+  detailFactor = { id: null, factor: 1 };
 }
 
 $("#recipe-detail-close").addEventListener("click", closeRecipeDetail);
@@ -2825,6 +2829,9 @@ let detailTicket = 0;
 let detailRecipeId = null;
 // Its data, to draw it again when the checkboxes setting changes.
 let detailRecipe = null;
+// The scale chosen for it (½, 1×, 2×), shared with cooking mode (0313).
+let detailFactor = { id: null, factor: 1 };
+const factorFor = (id) => (detailFactor.id === id ? detailFactor.factor : 1);
 
 // What's ticked in a recipe, on this device: the place and text of each
 // line (an edited recipe drops the ticks of lines that changed). Kept
@@ -2863,14 +2870,15 @@ async function openRecipeDetail(id) {
     const res = await fetch(`${API}/recipes/${id}`, { priority: "high" });
     if (res.ok) recipe = await res.json();
   } catch { /* offline with nothing cached: handled below */ }
-  if (ticket !== detailTicket || detailOverlay.hidden) return;   // superseded or closed
+  if (ticket !== detailTicket || detailOverlay.hidden) return false;   // superseded or closed
   if (!recipe) {
     closeRecipeDetail();   // also releases the wake lock, if one is held
     announceError(tx("Could not load recipe."));
-    return;
+    return false;
   }
   renderRecipeDetail(recipe);
   if (wakeLockSupported && getWakeLockDefault()) await setWakeLockWanted(true);
+  return ticket === detailTicket && !detailOverlay.hidden;
 }
 
 // An address ending in #recipe-<id> opens that recipe, on load and when
@@ -2880,7 +2888,8 @@ async function openRecipeDetail(id) {
 const RECIPE_HASH = /^#recipe-(\d+)$/;
 function openRecipeFromHash() {
   const m = RECIPE_HASH.exec(location.hash);
-  if (m) openRecipeDetail(Number(m[1]));
+  // Already showing it (Back from cooking mode to #recipe-<id>): left as is.
+  if (m && !(detailRecipeId === Number(m[1]) && !detailOverlay.hidden)) openRecipeDetail(Number(m[1]));
 }
 function clearRecipeHash() {
   // replaceState: no history entry and no hashchange, so Back still goes
@@ -2888,6 +2897,106 @@ function clearRecipeHash() {
   if (RECIPE_HASH.test(location.hash)) history.replaceState(history.state, "", location.pathname + location.search);
 }
 window.addEventListener("hashchange", openRecipeFromHash);
+
+// -------------------------------------------------------------------
+// Cooking mode (cook.js, 0313). The address is what says it's on:
+// #recipe-<id>/cook, a history entry of its own, so Back leaves it (not the
+// recipe), Forward comes back to it and a reload stays in it. Fullscreen
+// is only a nicety on top (leaving it with the browser's control leaves
+// cooking mode on). Keep screen on is turned on inside, and put back as it
+// was on the way out.
+// -------------------------------------------------------------------
+const COOK_HASH = /^#recipe-(\d+)\/cook$/;
+let cooking = null;   // { id, wakeBefore, scrollTop } while it's on
+const cookAddress = (id) => `${location.pathname}${location.search}#recipe-${id}/cook`;
+
+async function enterCookMode(recipe, push) {
+  if (cooking) return;
+  if (push) history.pushState({ otpCook: recipe.id }, "", cookAddress(recipe.id));
+  cooking = { id: recipe.id, wakeBefore: wakeLockWanted, scrollTop: $("#recipe-detail-modal").scrollTop };
+  detailOverlay.inert = true;
+  openCookView({
+    recipe, lines: recipe.ingredients.map(ingredientText),
+    ticks: state.showTicks ? recipeTicks(recipe.id) : null,
+    factor: factorFor(recipe.id),
+    onFactor: (f) => { detailFactor = { id: recipe.id, factor: f }; },
+    onExit: leaveCookMode,
+  });
+  if (wakeLockSupported) await setWakeLockWanted(true);
+}
+
+// Exit and Escape: back through the entry pushed on the way in.
+function leaveCookMode() {
+  if (!cooking) return;
+  if (history.state && history.state.otpCook === cooking.id) { history.back(); return; }   // popstate closes it
+  closeCookMode();
+  if (COOK_HASH.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+}
+
+function closeCookMode() {
+  if (!cooking) return;
+  const { id, wakeBefore, scrollTop } = cooking;
+  cooking = null;
+  closeCookView();
+  detailOverlay.inert = false;
+  if (detailRecipe && detailRecipe.id === id && !detailOverlay.hidden) {
+    // Drawn again: ticks, scale and units as cooking mode left them.
+    renderRecipeDetail(detailRecipe);
+    $("#recipe-detail-modal").scrollTop = scrollTop;
+    const button = $("#cook-mode-enter");
+    if (button) button.focus({ preventScroll: true });
+  }
+  if (wakeLockSupported) setWakeLockWanted(wakeBefore);
+}
+
+// The address decides: on at #recipe-<id>/cook (opening the recipe first
+// if it isn't open), off anywhere else.
+async function syncCookMode() {
+  const m = COOK_HASH.exec(location.hash);
+  if (!m) { closeCookMode(); return; }
+  const id = Number(m[1]);
+  if (cooking) return;
+  if (!(detailRecipeId === id && !detailOverlay.hidden)) {
+    if (!(await openRecipeDetail(id))) return;   // couldn't load: the recipe closed, its wake lock released
+  }
+  if (COOK_HASH.test(location.hash) && detailRecipe && detailRecipe.id === id) enterCookMode(detailRecipe, false);
+}
+
+window.addEventListener("popstate", () => {
+  // Back with a row shown large closes only that, and stays in cooking
+  // mode (the entry it left is put back).
+  if (cookZoomOpen()) {
+    closeCookZoom();
+    if (cooking && !COOK_HASH.test(location.hash)) history.pushState({ otpCook: cooking.id }, "", cookAddress(cooking.id));
+    return;
+  }
+  syncCookMode();
+});
+// Back to the page from the browser's cache: the view is still there, the
+// wake lock isn't.
+window.addEventListener("pageshow", (e) => {
+  if (!e.persisted) return;
+  if (cooking) { if (wakeLockSupported) setWakeLockWanted(true); }
+  else syncCookMode();
+});
+
+// Opened at #recipe-<id>/cook (a reload): the recipe's own entry under the
+// cooking one, so Back still leaves cooking mode rather than the app.
+function openCookFromLoad() {
+  const m = COOK_HASH.exec(location.hash);
+  if (!m) return false;
+  history.replaceState(null, "", `${location.pathname}${location.search}#recipe-${m[1]}`);
+  history.pushState({ otpCook: Number(m[1]) }, "", cookAddress(m[1]));
+  syncCookMode();
+  return true;
+}
+
+function cookModeButton(recipe) {
+  return el("button", {
+    type: "button", class: "btn-secondary cook-mode-enter", id: "cook-mode-enter", text: tx("Cooking mode"),
+    onclick: () => enterCookMode(recipe, true),
+  });
+}
 
 // -------------------------------------------------------------------
 // Per-recipe wake lock toggle. Reflects the ACTUAL lock state rather
@@ -3391,6 +3500,8 @@ function renderRecipeDetail(recipe) {
     lines: recipe.ingredients.map(ingredientText), servings: recipe.servings,
     language: recipe.language || recipe.detected_language,
     ticks: ticks && ticks.ingredients,
+    factor: factorFor(recipe.id),
+    onRender: (f) => { detailFactor = { id: recipe.id, factor: f }; },
   });
 
   body.appendChild(el("div", { class: "recipe-detail" }, [
@@ -3407,9 +3518,10 @@ function renderRecipeDetail(recipe) {
     showcaseImageSection(recipe),
     meta,
     cardQuickControls(recipe, true),
-    // Things to have at hand while cooking: Keep screen on and the
-    // quick reference charts (reference.js), side by side when they fit.
-    el("div", { class: "recipe-aids" }, [wakeLockToggle(), recipeReferenceMenu()]),
+    // Things to have at hand while cooking: Keep screen on, Cooking mode
+    // (0313) and the quick reference charts (reference.js), side by side
+    // when they fit.
+    el("div", { class: "recipe-aids" }, [wakeLockToggle(), cookModeButton(recipe), recipeReferenceMenu()]),
     factsEditor,
     notesSection(recipe),
     // Side by side on a wide screen (ingredients stay in view while the
@@ -3900,7 +4012,7 @@ async function pullRefresh() {
   await loadTags();
   // Opened from a link to one recipe (What to eat?): show it now, the
   // list loads behind it.
-  openRecipeFromHash();
+  if (!openCookFromLoad()) openRecipeFromHash();
   openSharedLink();
   await loadTimeBuckets();
   await loadRecipes();

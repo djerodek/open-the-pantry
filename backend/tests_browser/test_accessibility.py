@@ -232,3 +232,34 @@ def test_feeds_page(server, api, page, feeds, lang, scheme):
         api.delete(f"/api/recipes/{recipe['id']}")
         api.delete(f"/api/recently-deleted/{recipe['id']}")
     s.check()
+
+
+@pytest.mark.parametrize("lang,scheme", VARIANTS)
+def test_cooking_mode(server, page, library, lang, scheme):
+    """0313: the columns (checkboxes on, the scale menu open), a row shown
+    large, and the portrait message."""
+    p = page(locale=lang, color_scheme=scheme, width=844)
+    pg = p.page
+    pg.set_viewport_size({"width": 844, "height": 390})
+    s = Scanner(pg, f"{lang}/{scheme}")
+    pg.goto(server["url"])
+    pg.evaluate("localStorage.setItem('recipe-app-checkboxes', 'true'); null")
+    pg.reload()
+    soup = library["soup"]
+    pg.click(f"text={soup['title']}")
+    pg.wait_for_selector("#recipe-detail-heading")
+    pg.click("#cook-mode-enter")
+    pg.wait_for_selector("#cook-mode .cook-row")
+    pg.click("#cook-mode .cook-row >> nth=0")
+    s.scan("cooking mode")
+    pg.click(".cook-scale-toggle")
+    s.scan("cooking mode: scale menu", within="#cook-mode")
+    pg.keyboard.press("Escape")
+    pg.focus("#cook-mode .cook-steps .cook-row")
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector(".cook-zoom")
+    s.scan("cooking mode: a step shown large")
+    pg.keyboard.press("Escape")
+    pg.set_viewport_size({"width": 390, "height": 844})
+    s.scan("cooking mode: portrait")
+    s.check()
