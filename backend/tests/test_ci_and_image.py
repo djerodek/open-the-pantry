@@ -57,6 +57,22 @@ def test_secrets_stay_out_of_the_docker_build():
     assert {".env", "*.env", "letsencrypt/", "data/"} <= set(ignore)
 
 
+def test_docker_hub_sign_in_comes_before_its_pulls():
+    """2026-12-16: the runner's own Docker Hub sign-in was refused, so
+    setting up Buildx couldn't pull the public BuildKit image. Each job that
+    pulls from Docker Hub (Buildx, QEMU) signs in with our account, or out,
+    first."""
+    ci = _ci()
+    blocks = {"docker-build": ci[ci.index("\n  docker-build:"):ci.index("\n  publish:")],
+              "publish": ci[ci.index("\n  publish:"):]}
+    for name, block in blocks.items():
+        sign_in = block.find("Docker Hub sign-in") if name == "docker-build" else block.find("Log in to Docker Hub")
+        pulls = [i for i in (block.find("setup-buildx-action"), block.find("setup-qemu-action")) if i != -1]
+        assert sign_in != -1 and pulls and sign_in < min(pulls), name
+    fallback = blocks["docker-build"]
+    assert "--password-stdin" in fallback and "docker logout" in fallback
+
+
 def test_ci_token_reads_only_and_the_audit_is_pinned():
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert re.search(r"^permissions:\n  contents: read$", ci, re.M)
