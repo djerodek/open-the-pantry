@@ -64,6 +64,7 @@ frontend/           l'application : index.html, js/app.js (un module JavaScript,
                     js/feeds.js (la page Fils, #feeds), js/icons.js (icônes au trait), js/i18n.js, css/;
                     js/have.js (Ce que je peux faire avec… et les produits de base des Paramètres);
                     js/cook.js (le mode cuisine); js/recipe.js (la fiche recette et sa modification);
+                    js/select.js (le mode Sélection et ses actions groupées);
                     js/toggle_list.js (lignes avec interrupteur et × : règles des fils, produits de base);
                     js/amounts.js + js/weights.js : ajustement, Poids, Volumes;
                     js/share.js : le menu Partager (ces trois aussi pour On mange quoi?);
