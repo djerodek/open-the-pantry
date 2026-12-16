@@ -332,7 +332,7 @@ function closeZoom() {
 function setSplit(pct, save) {
   const v = clampSplit(Math.round(pct));
   view.split = v;
-  view.root.style.setProperty("--cook-split", `${v}%`);
+  view.root.style.setProperty("--cook-split", String(v));   // of the width beside the grip
   view.grip.setAttribute("aria-valuenow", String(v));
   view.grip.setAttribute("aria-valuetext", tx("Ingredients {1}%", { 1: v }));
   if (save) storageSet(SPLIT_KEY, String(v));
@@ -341,9 +341,10 @@ function setSplit(pct, save) {
 function wireGrip() {
   const { grip, main } = view;
   let g = null, lastTap = 0;
+  // The grip's middle under the pointer, as a share of the width beside it.
   const pctAt = (x) => {
-    const r = main.getBoundingClientRect();
-    return r.width ? ((x - r.left) / r.width) * 100 : view.split;
+    const r = main.getBoundingClientRect(), w = grip.getBoundingClientRect().width;
+    return r.width > w ? ((x - r.left - w / 2) / (r.width - w)) * 100 : view.split;
   };
   const end = () => {
     if (!g) return;
@@ -445,8 +446,11 @@ function wireWindow() {
     if (!view) return;
     if (PORTRAIT.matches) {
       view.turned = true;
-      if (!document.activeElement || !view.root.contains(document.activeElement)
-          || !document.activeElement.getClientRects().length) view.root.querySelector(".cook-turn button").focus();
+      // Only the message and Exit (0314): a row shown large or the scale
+      // menu would otherwise stay over them.
+      if (view.zoom) closeZoom();
+      if (!view.scaleMenu.hidden) view.closeScaleMenu();
+      view.root.querySelector(".cook-turn button").focus();
       return;
     }
     requestAnimationFrame(() => {

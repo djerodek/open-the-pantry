@@ -14,14 +14,25 @@ LANDSCAPE = {"width": 844, "height": 390}
 PORTRAIT = {"width": 390, "height": 844}
 
 # A wake lock that always works, so its state can be read (headless
-# Chromium refuses the real one).
+# Chromium refuses the real one). __wakeLocks: locks held now;
+# __wakeRequests: requests made. With __holdWakeLock set, answers wait for
+# __answerWakeLock() (a slow browser, 0314).
 FAKE_WAKE_LOCK = """(() => {
   window.__wakeLocks = 0;
-  const fake = { request: async () => {
+  window.__wakeRequests = 0;
+  window.__holdWakeLock = false;
+  const waiting = [];
+  window.__answerWakeLock = () => waiting.splice(0).forEach((go) => go());
+  const sentinel = () => {
     window.__wakeLocks += 1;
     const handlers = [];
     return { released: false, addEventListener: (t, fn) => handlers.push(fn),
              release: async function () { if (!this.released) { this.released = true; window.__wakeLocks -= 1; handlers.forEach((h) => h()); } } };
+  };
+  const fake = { request: () => {
+    window.__wakeRequests += 1;
+    if (!window.__holdWakeLock) return Promise.resolve(sentinel());
+    return new Promise((resolve) => waiting.push(() => resolve(sentinel())));
   } };
   Object.defineProperty(navigator, 'wakeLock', { value: fake, configurable: true });
 })();"""
@@ -213,6 +224,20 @@ def test_portrait_shows_only_the_message(server, api, cook):
     pg.set_viewport_size(LANDSCAPE)
     wait_until(pg, "document.querySelectorAll('#cook-mode .cook-col')[1].scrollTop === 400")
     assert pg.evaluate("document.querySelectorAll('#cook-mode .cook-col')[0].scrollTop") == 120
+    # Turned with a row shown large (0314): only the message and Exit, focus
+    # on Exit; the row isn't shown large again on the way back.
+    row = _row(pg, "cook-steps", "Step number 2 of")
+    row.scroll_into_view_if_needed()
+    _long_press(pg, row)
+    pg.wait_for_selector(".cook-zoom")
+    pg.set_viewport_size(PORTRAIT)
+    wait_until(pg, "!document.querySelector('.cook-zoom')")
+    shown = pg.evaluate("""[[...document.querySelectorAll('#cook-mode > *:not(.visually-hidden)')].filter((n) => n.getClientRects().length).map((n) => n.className),
+      document.activeElement.matches('.cook-turn button')]""")
+    assert shown == [["cook-turn"], True], shown
+    pg.set_viewport_size(LANDSCAPE)
+    pg.wait_for_timeout(100)
+    assert pg.locator(".cook-zoom").count() == 0 and not pg.evaluate("document.querySelector('.cook-main').inert")
     # Exit from portrait works too.
     pg.set_viewport_size(PORTRAIT)
     pg.click("#cook-mode .cook-turn button")
@@ -385,6 +410,12 @@ def test_the_split(server, api, cook):
     assert attrs == ["separator", "vertical", "25", "75", "35", "Ingredients 35%", "Resize columns", 44], attrs
     split = lambda: int(grip.get_attribute("aria-valuenow"))  # noqa: E731
     width = lambda: pg.evaluate("document.querySelector('.cook-ingredients').getBoundingClientRect().width")  # noqa: E731
+    # Each column's share of the width beside the grip (0314: 75 % left the
+    # Steps 19.8 % of the screen).
+    shares = lambda: pg.evaluate("""(() => {
+      const w = (s) => document.querySelector(s).getBoundingClientRect().width;
+      const room = w('.cook-main') - w('.cook-grip');
+      return [Math.round(w('.cook-ingredients') / room * 100), Math.round(w('.cook-steps') / room * 100)]; })()""")  # noqa: E731
     x, y = _center(grip)
     # A quick swipe across it moves nothing (and scrolls nothing).
     c.touch("touchStart", (x, y))
@@ -400,13 +431,14 @@ def test_the_split(server, api, cook):
         c.touch("touchMove", (x + k * 15, y))
     c.touch("touchEnd")
     assert 45 <= split() <= 50, split()
-    assert abs(width() / 844 * 100 - split()) < 1.5
+    assert abs(width() / (844 - 44) * 100 - split()) < 1.5
     c.touch("touchStart", (x + 100, y))
     pg.wait_for_timeout(400)
     for k in range(1, 12):
         c.touch("touchMove", (x + 100 + k * 60, y))
     c.touch("touchEnd")
     assert split() == 75
+    assert shares() == [75, 25], shares()
     # With a mouse it moves at once; not under 25 %.
     gx, gy = _center(grip)
     pg.mouse.move(gx, gy)
@@ -414,6 +446,7 @@ def test_the_split(server, api, cook):
     pg.mouse.move(20, gy, steps=5)
     pg.mouse.up()
     assert split() == 25
+    assert shares() == [25, 75], shares()
     # Double tap: back to 35.
     gx, gy = _center(grip)
     for _ in range(2):
@@ -431,8 +464,9 @@ def test_the_split(server, api, cook):
     pg.reload()
     pg.wait_for_selector("#cook-mode .cook-grip")
     assert split() == 45
-    # A resize keeps it valid and each column where it was: the same step
-    # at the top (the text reflows, so not the same number of pixels).
+    # A resize keeps it valid and each column where it was: the step that
+    # was at the top is still in view (the text reflows, so not the same
+    # number of pixels).
     top_row = """(() => { const col = document.querySelectorAll('#cook-mode .cook-col')[1];
       const head = col.querySelector('.cook-col-head').getBoundingClientRect().bottom;
       return [...col.querySelectorAll('li[data-number]')].find((li) => li.getBoundingClientRect().bottom > head + 1).dataset.number; })()"""
@@ -442,7 +476,10 @@ def test_the_split(server, api, cook):
     assert before != "1"
     pg.set_viewport_size({"width": 700, "height": 360})
     pg.wait_for_timeout(100)
-    assert split() == 45 and pg.evaluate(top_row) == before
+    in_view = pg.evaluate("""(n) => { const col = document.querySelectorAll('#cook-mode .cook-col')[1];
+      const c = col.getBoundingClientRect(), r = col.querySelector(`li[data-number="${n}"]`).getBoundingClientRect();
+      return r.bottom > c.top && r.top < c.bottom; }""", before)
+    assert split() == 45 and in_view and pg.evaluate("document.querySelectorAll('#cook-mode .cook-col')[1].scrollTop") > 0
 
 
 @pytest.mark.parametrize("stored,expected", [(None, 35), ("abc", 35), ("10", 35), ("90", 35), ("60", 60)])
@@ -477,6 +514,44 @@ def test_wake_lock_and_refused_fullscreen(server, api, cook):
     # Closing the recipe releases it, as before.
     pg.click("#recipe-detail-close")
     wait_until(pg, "window.__wakeLocks === 0")
+
+
+def test_a_late_wake_lock_answer(server, api, cook):
+    """GPT review of 0313: leaving cooking mode while the browser is still
+    answering the wake lock request kept a lock nobody wanted; overlapping
+    requests made a second lock and lost the first."""
+    r = add_recipe(api, f"Cook late {uuid.uuid4().hex[:6]}")
+    c = cook()
+    pg = _start(c, server)
+    _open(pg, r)
+    pg.evaluate("window.__holdWakeLock = true; null")
+    _enter(pg)
+    wait_until(pg, "window.__wakeRequests === 1")
+    pg.click("#cook-mode .cook-steps .cook-exit")
+    wait_until(pg, "!document.querySelector('#cook-mode')")
+    pg.evaluate("window.__answerWakeLock(); null")
+    pg.wait_for_timeout(100)
+    assert pg.evaluate("window.__wakeLocks") == 0 and not pg.is_checked("#wakelock-recipe")
+    # Two asks while one is pending: one request, one lock.
+    pg.evaluate("window.__wakeRequests = 0; null")
+    _enter(pg)
+    pg.go_back()
+    wait_until(pg, "!document.querySelector('#cook-mode')")
+    pg.click("label[for=wakelock-recipe]")
+    pg.wait_for_timeout(100)
+    pg.evaluate("window.__answerWakeLock(); null")
+    wait_until(pg, "window.__wakeLocks === 1")
+    pg.wait_for_timeout(100)
+    assert pg.evaluate("[window.__wakeRequests, window.__wakeLocks]") == [1, 1]
+    assert pg.is_checked("#wakelock-recipe")
+    # Closing the recipe while asking: nothing kept.
+    pg.click("label[for=wakelock-recipe]")
+    wait_until(pg, "window.__wakeLocks === 0")
+    pg.click("label[for=wakelock-recipe]")
+    pg.click("#recipe-detail-close")
+    pg.evaluate("window.__answerWakeLock(); null")
+    pg.wait_for_timeout(100)
+    assert pg.evaluate("window.__wakeLocks") == 0
 
 
 def test_french(server, api, cook):

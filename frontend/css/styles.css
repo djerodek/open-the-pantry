@@ -2677,7 +2677,9 @@ button.feed-item-state {
 @media screen and (min-width: 100rem) { .cook-mode { font-size: 1.4rem; } }
 .cook-main {
   display: grid;
-  grid-template-columns: var(--cook-split, 35%) 44px minmax(0, 1fr);
+  /* The split shares out what's left beside the grip (0314), so 75/25
+     leaves the Steps a real 25 %. */
+  grid-template-columns: calc((100% - 44px) * var(--cook-split, 35) / 100) 44px minmax(0, 1fr);
   height: 100%;
 }
 .cook-col {
@@ -2774,7 +2776,7 @@ button.feed-item-state {
 /* Portrait: only the message and Exit, nothing of the recipe behind it. */
 .cook-turn { display: none; }
 @media (orientation: portrait) {
-  .cook-main { display: none; }
+  .cook-main, .cook-zoom, .cook-scale-menu { display: none; }
   .cook-turn {
     display: flex;
     flex-direction: column;

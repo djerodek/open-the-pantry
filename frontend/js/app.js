@@ -391,20 +391,39 @@ function notifyWakeLockListeners() {
   wakeLockListeners.forEach((fn) => { try { fn(); } catch { /* a bad listener shouldn't break the rest */ } });
 }
 
+// One request at a time (0314, GPT review of 0313): a second call while
+// one is pending waits for it rather than asking again (an overlapping
+// answer replaced the first lock without releasing it). And the answer is
+// checked against what's wanted *now*: leaving cooking mode or closing the
+// recipe while the browser was still answering kept a lock nobody wanted.
+let wakeLockPending = null;
 async function acquireWakeLock() {
   if (!wakeLockSupported || wakeLockSentinel) return;
-  try {
-    wakeLockSentinel = await navigator.wakeLock.request("screen");
-    // Fires on both our own release() and the browser's automatic one.
-    wakeLockSentinel.addEventListener("release", () => {
-      wakeLockSentinel = null;
-      notifyWakeLockListeners();
-    });
-  } catch {
-    // Denied (low battery, OS policy, or a non-visible document).
-    // Nothing to do but reflect the real state in the UI.
-    wakeLockSentinel = null;
+  if (!wakeLockPending) {
+    wakeLockPending = (async () => {
+      let sentinel = null;
+      try {
+        sentinel = await navigator.wakeLock.request("screen");
+      } catch {
+        // Denied (low battery, OS policy, or a non-visible document).
+        // Nothing to do but reflect the real state in the UI.
+      }
+      if (sentinel && !wakeLockWanted) {
+        try { await sentinel.release(); } catch { /* already gone */ }
+        sentinel = null;
+      }
+      if (sentinel) {
+        wakeLockSentinel = sentinel;
+        // Fires on both our own release() and the browser's automatic one.
+        sentinel.addEventListener("release", () => {
+          if (wakeLockSentinel !== sentinel) return;
+          wakeLockSentinel = null;
+          notifyWakeLockListeners();
+        });
+      }
+    })().finally(() => { wakeLockPending = null; });
   }
+  await wakeLockPending;
   notifyWakeLockListeners();
 }
 
