@@ -74,8 +74,13 @@ jobs:
         # passed every test, as no test clicked that button (0190).
         # Versions from package-lock.json, dependencies included (review of
         # 0199: a dependency's new release could break the build).
+        # npm audit (0316, planned in 0279 for 2026-12-13): fails on a
+        # moderate advisory or worse. Low ones are taken once their fix is
+        # two weeks old, as for ESLint itself (0201): minimatch 11.0.13
+        # (GHSA-3924-r96c-gp9w, low) was four days old on 2026-12-16.
         run: |
           npm ci --ignore-scripts
+          npm audit --audit-level=moderate
           npx eslint
 
       - name: Dependency audit
@@ -84,7 +89,7 @@ jobs:
           pip-audit -r backend/requirements-browser.txt --ignore-vuln CVE-2026-142694
         # The app's, the tests' and the browser tests' requirements (each
         # file includes the one before; only the first is in the image).
-        # npm's (ESLint, never in the image) are checked by hand.
+        # npm's (ESLint, never in the image) are audited with ESLint above.
         # CVE-2026-142694 (feedparser <= 6.0.14, its HTML sanitizer; no fixed
         # release on 2026-12-04): the app doesn't run that sanitizer
         # (feeds.parse_feed: sanitize_html=False) and shows feed text only as

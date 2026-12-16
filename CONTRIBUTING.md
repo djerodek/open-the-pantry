@@ -34,7 +34,8 @@ CI (`.github/workflows/ci.yml`) runs on every push, every Sunday, and on
 demand. It runs both test suites, a Python lint (ruff: undefined names,
 unused imports, loop-variable closures), an undefined-name check of the
 page scripts (ESLint), an audit of the Python dependencies (the app's and the
-tests'), and a Docker build that is started
+tests') and of ESLint's npm packages (moderate advisories and worse), and a
+Docker build that is started
 and checked. The image is published only once those pass,
 so the weekly run refreshes it with the newest base image, trusted roots
 and Chrome version (the browser name link imports send). GitHub pauses

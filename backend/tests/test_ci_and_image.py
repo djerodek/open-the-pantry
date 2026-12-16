@@ -96,6 +96,15 @@ def test_the_audit_covers_every_requirements_file():
     assert reached == {p.name for p in (ROOT / "backend").glob("requirements*.txt")}
 
 
+def test_ci_audits_the_npm_packages_before_eslint_runs():
+    """0316: ESLint's packages (never in the image) are audited in CI, after
+    npm ci and before npx eslint, failing on a moderate advisory or worse."""
+    ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    install, audit, lint = (ci.find(s) for s in ("npm ci --ignore-scripts", "npm audit --audit-level=moderate",
+                                                   "npx eslint"))
+    assert -1 not in (install, audit, lint) and install < audit < lint
+
+
 def test_the_entrypoint_fixes_root_owned_files_inside(tmp_path):
     script = (ROOT / "backend/docker-entrypoint.sh").read_text(encoding="utf-8")
     m = re.search(r'\$\(find /app/data (.+?) -print -quit 2>/dev/null\)', script)
