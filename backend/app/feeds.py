@@ -21,7 +21,6 @@ page only ever sets them as text."""
 from __future__ import annotations
 
 import io
-import json
 import os
 import ipaddress
 import re
@@ -47,6 +46,7 @@ from .database import SessionLocal
 from .ingestion.url_ingest import (SiteRefusedError, UrlValidationError, log_url, redact_urls, safe_get,
                                    TOTAL_FETCH_SECONDS, validate_public_url)
 from .logging_setup import get_logger
+from .db_helpers import json_list
 
 log = get_logger("feeds")
 
@@ -538,11 +538,7 @@ def clean_rules(values: list) -> list[str]:
 
 
 def load_rules(text: str | None) -> list[str]:
-    try:
-        value = json.loads(text or "[]")
-    except ValueError:
-        return []
-    return [r for r in value if isinstance(r, str)] if isinstance(value, list) else []
+    return json_list(text)
 
 
 def clean_off(off: list, rules: list[str]) -> list[str]:

@@ -28,6 +28,7 @@ from ..tag_cleanup import BUILT_IN, drop_unused_tags
 from .common import recipe_export_response, _add_lines, _apply_tags, _copy_upload, _demote_to_tmp, _get_or_create_tags, _ingredient_fields, _iso_utc, _logged_minutes, _promote_temp_file, _remove_photo, _split_keywords, _utc_now, refresh_user_keywords
 from fastapi import APIRouter
 from ..logging_setup import get_logger
+from ..db_helpers import ingredient_lines
 
 log = get_logger("app")
 router = APIRouter()
@@ -210,12 +211,7 @@ def list_recipes(
         return []
     lines: dict[int, list[str]] = {}
     if (in_season is not None or chosen) and results:
-        ids = [r.id for r in results]
-        for start in range(0, len(ids), 500):        # SQLite's bound-parameter limit
-            for rid, line in db.query(models.Ingredient.recipe_id, models.Ingredient.raw_line).filter(
-                    models.Ingredient.recipe_id.in_(ids[start:start + 500])).order_by(
-                    models.Ingredient.recipe_id, models.Ingredient.position, models.Ingredient.id):
-                lines.setdefault(rid, []).append(line)
+        lines = ingredient_lines(db, [r.id for r in results])
     if in_season is not None and results:
         when = month or datetime.now().month
         results = [r for r in results if seasons.in_season(lines.get(r.id, ()), when) == in_season]

@@ -25,6 +25,7 @@ from .ingest import MAX_BATCH_SECONDS, MAX_BATCH_URLS
 from .common import _attachment_disposition, _discard_temp_file, _iso_utc, _restoring, _run_heavy, _utc_now, save_lock, save_unreviewed_recipe
 from fastapi import APIRouter
 from ..logging_setup import get_logger
+from ..db_helpers import json_list, singleton
 
 log = get_logger("app")
 scan_log = get_logger("scan")
@@ -37,8 +38,7 @@ def _get_email_settings(db: Session) -> models.EmailIngestSettings:
     yet' as a separate case."""
     settings = db.get(models.EmailIngestSettings, 1)
     if not settings:
-        settings = models.EmailIngestSettings(id=1, enabled=False)
-        db.add(settings)
+        settings = singleton(db, models.EmailIngestSettings, enabled=False)
         db.commit()
         db.refresh(settings)
     return settings
@@ -543,12 +543,7 @@ def _can_send_email(settings: models.EmailIngestSettings) -> bool:
 
 
 def _recent_recipients(settings: models.EmailIngestSettings) -> list[str]:
-    import json
-    try:
-        value = json.loads(settings.recent_recipients or "[]")
-    except ValueError:
-        return []
-    return [a for a in value if isinstance(a, str)] if isinstance(value, list) else []
+    return json_list(settings.recent_recipients)
 
 
 def _email_settings_out(settings: models.EmailIngestSettings, password_cleared: bool = False) -> schemas.EmailSettingsOut:

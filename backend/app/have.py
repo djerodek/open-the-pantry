@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from . import models, search
 from .ingestion.ingredient_parser import parse_ingredient_line
 from .text_rules import is_part_name
+from .db_helpers import json_list, singleton
 
 MAX_HAVE = 12
 HAVE_CHARS = 60
@@ -400,27 +401,18 @@ def staples_row(db: Session) -> models.Staples:
     """The one row (id=1), made with the built-in list the first time."""
     row = db.get(models.Staples, 1)
     if row is None:
-        row = models.Staples(id=1, items=json.dumps(DEFAULT_STAPLES, ensure_ascii=False), enabled=True)
-        db.add(row)
+        row = singleton(db, models.Staples, items=json.dumps(DEFAULT_STAPLES, ensure_ascii=False), enabled=True)
         db.commit()
     return row
 
 
 def staple_list(row: models.Staples) -> list[str]:
-    try:
-        value = json.loads(row.items or "[]")
-    except ValueError:
-        return []
-    return [s for s in value if isinstance(s, str)] if isinstance(value, list) else []
+    return json_list(row.items)
 
 
 def staples_off(row: models.Staples) -> list[str]:
     """The staples switched off (0310), as spelled in the list."""
-    try:
-        value = json.loads(row.off or "[]")
-    except ValueError:
-        return []
-    return [s for s in value if isinstance(s, str)] if isinstance(value, list) else []
+    return json_list(row.off)
 
 
 def clean_staples_off(off: list, items: list[str]) -> list[str]:

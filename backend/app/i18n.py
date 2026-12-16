@@ -15,6 +15,7 @@ from Python -- passes through unchanged.
 Notification emails have no request behind them, so they use the language
 saved with the email settings (the language of whoever last saved them).
 """
+import functools
 import re
 from contextvars import ContextVar
 
@@ -677,6 +678,15 @@ def translate(text, lang: str | None = None):
     # word, on the event loop (review of 0169). Left in English.
     if len(text) > TRANSLATE_MAX_CHARS:
         return text
+    return _to_french(text)
+
+
+@functools.lru_cache(maxsize=4096)
+def _to_french(text: str) -> str:
+    """All the patterns, in order. Remembered (review-0316 #8): messages
+    repeat (a Feeds page of posts whose recipe couldn't be read sends one
+    reason a hundred times), and each costs the 332 patterns on the event
+    loop: a 2,500-item answer went from 155 ms to 3 ms."""
     for pattern, french in _FR_PATTERNS:
         text = pattern.sub(french, text)
     return text

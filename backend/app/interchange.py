@@ -510,7 +510,8 @@ def _json(data: bytes):
 
 def read_file(path: str, filename: str) -> tuple[list[ImportedRecipe], list[dict]]:
     """The recipes and problems, for a look at what a file holds; photos in
-    a zip can't be read from them afterwards (opened() is for saving)."""
+    a zip can't be read from them afterwards (opened() is for saving). Used
+    by the tests only (an unused-code scan flags it; review-0316)."""
     with opened(path, filename) as found:
         return found
 

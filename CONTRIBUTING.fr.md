@@ -51,7 +51,8 @@ planifiées après 60 jours sans commit.
 ```
 backend/app/        application FastAPI (main.py : démarrage, middleware), modèles, sauvegarde, HTTPS, On mange quoi?,
                     feeds.py (lecture, actualisation et conservation des fils), have.py (Ce que je peux faire avec…),
-                    seasons.py (De saison au Québec)
+                    seasons.py (De saison au Québec), db_helpers.py (lignes de réglages, listes
+                    JSON, lignes d'ingrédients par recette)
   routes/           l'API par domaine : recettes, importation, courriel, paramètres, sauvegarde, fils; common.py partagé
   ingestion/        lecture des liens, PDF (pdf_read), OCR (ocr), découpage en titre, ingrédients et étapes (segment) et courriels; étiquetage
   ml/               Paramètres -> Apprentissage (numpy seulement)

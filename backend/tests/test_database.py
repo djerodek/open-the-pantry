@@ -190,3 +190,39 @@ def test_feed_rule_columns_are_added_to_an_existing_database(tmp_path):
     with sqlite3.connect(db) as c:
         assert c.execute("SELECT rules, last_ruled FROM feeds").fetchall() == [("[]", 0)]
         assert c.execute("SELECT dismissed_by FROM feed_items").fetchall() == [(None,)]
+
+
+def test_db_helpers_json_list_singleton_and_ingredient_lines(client):
+    """review-0316 #2 and #4: the shared helpers."""
+    from app import models
+    from app.database import SessionLocal
+    from app.db_helpers import chunks, ingredient_lines, json_list, singleton
+    assert json_list('["a", 2, "b"]') == ["a", "b"] and json_list("[1, 2]", int) == [1, 2]
+    for bad in (None, "", "{", '{"a": 1}', '"text"', "3"):
+        assert json_list(bad) == []
+    assert [len(c) for c in chunks(list(range(1201)))] == [500, 500, 201]
+    with SessionLocal() as db:
+        assert singleton(db, models.PickerSettings, create=False) in (None, db.get(models.PickerSettings, 1))
+        row = singleton(db, models.FeedSettings)
+        assert row.id == 1 and singleton(db, models.FeedSettings) is row
+        db.rollback()
+    r = client.post("/api/recipes", headers={"X-Requested-With": "XMLHttpRequest"}, json={
+        "title": "Helpers", "source_type": "manual", "steps": ["Cook."],
+        "ingredients": [{"raw_line": "1 cup rice"}, {"raw_line": "Sauce:"}, {"raw_line": "2 limes"}]}).json()
+    try:
+        with SessionLocal() as db:
+            assert ingredient_lines(db, [r["id"], 10**9]) == {r["id"]: ["1 cup rice", "Sauce:", "2 limes"]}
+    finally:
+        client.delete(f"/api/recipes/{r['id']}")
+        client.delete(f"/api/recently-deleted/{r['id']}")
+
+
+def test_french_messages_are_remembered():
+    """review-0316 #8: the same message gives the same French, worked out once."""
+    from app import i18n
+    i18n._to_french.cache_clear()
+    one = i18n.translate("A rule is at most 60 characters.", "fr")
+    assert one == "Une règle a au plus 60 caractères."
+    assert i18n.translate("A rule is at most 60 characters.", "fr") == one
+    assert i18n._to_french.cache_info().hits >= 1
+    assert i18n.translate("A rule is at most 60 characters.", "en") == "A rule is at most 60 characters."

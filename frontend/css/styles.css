@@ -532,12 +532,6 @@ button.tag-node[aria-pressed="true"] {
   background: var(--color-border);
 }
 
-.subgroup-label {
-  font-size: 0.75rem;
-  color: var(--color-ink-muted);
-  margin: 0.5rem 0 0.15rem 0.4rem;
-}
-
 /* ---------------------------------------------------------------------
    Collapsible sidebar categories
 --------------------------------------------------------------------- */
@@ -857,10 +851,6 @@ button.tag-node[data-filter="out"] {
 .recipe-grid[data-show-thumbnails="false"] .recipe-card-image {
   display: none;
 }
-/* .card-tab no longer appears on cards at all -- source and OCR badges are
-   detail-page only -- so there is nothing to reposition when thumbnails are
-   off. .card-quick-controls needs no override either: it is in flow inside
-   the card body in both modes. */
 
 /* The matched-via label on a search result, in flow under the title. */
 .card-matched-row {
@@ -1272,14 +1262,6 @@ button.tag-node[data-filter="out"] {
 .badge-confidence-high { background: var(--badge-conf-high-bg); color: var(--badge-conf-high-fg); }
 .badge-confidence-med { background: var(--badge-conf-med-bg); color: var(--badge-conf-med-fg); }
 .badge-confidence-low { background: var(--badge-conf-low-bg); color: var(--badge-conf-low-fg); }
-
-.card-tab {
-  position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
-  display: flex;
-  gap: 0.25rem;
-}
 
 /* ---------------------------------------------------------------------
    Floating add-recipe button
@@ -2200,12 +2182,6 @@ html { touch-action: manipulation; }
 }
 
 /* Settings -> HTTPS */
-.setup-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere;
-  background: var(--color-bg); border: 1px solid var(--color-border);
-  border-radius: var(--radius); padding: 0.5rem; margin: 0.5rem 0;
-}
 .https-status { margin-top: 0.75rem; }
 .https-status p { margin: 0.35rem 0; overflow-wrap: anywhere; }
 .https-working { font-weight: 600; }
@@ -2376,7 +2352,6 @@ input.needs-check, textarea.needs-check {
   vertical-align: -0.2em;
   flex-shrink: 0;
 }
-.icon-star { color: var(--color-accent-text); }
 
 /* ---------------------------------------------------------------------
    Feeds page (#feeds; feeds.js, 0256). Shown in place of the library, top

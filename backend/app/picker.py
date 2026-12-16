@@ -57,6 +57,7 @@ from .language import LANGUAGES, recipe_language
 from .init_db import SEED_TAGS
 from .logging_setup import get_logger
 from .routes.common import recipe_export_response
+from .db_helpers import ingredient_lines, singleton
 
 log = get_logger("picker")
 
@@ -199,10 +200,7 @@ def saved_enabled() -> bool:
 def _save_enabled(on: bool):
     db = SessionLocal()
     try:
-        s = db.get(models.PickerSettings, 1)
-        if s is None:
-            s = models.PickerSettings(id=1)
-            db.add(s)
+        s = singleton(db, models.PickerSettings)
         s.enabled = bool(on)
         db.commit()
     finally:
@@ -350,15 +348,6 @@ router = APIRouter()           # both ports
 settings_router = APIRouter()  # main port only
 
 
-def _ingredient_lines(db: Session, ids: list[int]) -> dict[int, list[str]]:
-    lines: dict[int, list[str]] = {}
-    for start in range(0, len(ids), 500):        # SQLite's bound-parameter limit
-        for rid, line in db.query(models.Ingredient.recipe_id, models.Ingredient.raw_line).filter(
-                models.Ingredient.recipe_id.in_(ids[start:start + 500])):
-            lines.setdefault(rid, []).append(line)
-    return lines
-
-
 # Feeds as a source (owner, 2026-12-06): the posts on the Feeds page not
 # dismissed and not yet added (added ones are recipes, the Library's).
 FEED_STATES = ("new", "seen")
@@ -415,7 +404,7 @@ def picker_options(request: Request, month: int | None = Query(default=None, ge=
     out["total"] = db.query(func.count(models.Recipe.id)).filter(models.Recipe.id.notin_(drinks)).scalar() or 0
     if month is not None:
         ids = [rid for (rid,) in db.query(models.Recipe.id).filter(models.Recipe.id.notin_(drinks))]
-        lines = _ingredient_lines(db, ids)
+        lines = ingredient_lines(db, ids)
         out["in_season"] = sum(1 for rid in ids if seasons.in_season(lines.get(rid, ()), month))
     out["feeds"] = len(feed_rows)
     out["main_url"] = main_url(request)
@@ -582,7 +571,7 @@ def picker_random(
         # seasons.line_months. Fine for a home library of hundreds; a
         # per-month cache would be the next step for many thousands
         # (DeepSeek review of 0282).
-        lines = _ingredient_lines(db, [rid for rid, _ in matches])
+        lines = ingredient_lines(db, [rid for rid, _ in matches])
         when = month or datetime.now().month
         matches = [(rid, rating) for rid, rating in matches
                    if seasons.in_season(lines.get(rid, ()), when) == in_season]
@@ -667,7 +656,6 @@ def picker_feed_item(item_id: schemas.DbId, request: Request):
         raise HTTPException(status_code=403, detail="Missing X-Requested-With header. "
                                                     "This request must come from the What to eat? page.")
     from .routes import feeds as feed_routes
-    from . import feeds
     with SessionLocal() as db:
         row = (db.query(models.FeedItem, models.Feed.name)
                .join(models.Feed, models.Feed.id == models.FeedItem.feed_id)
@@ -680,16 +668,7 @@ def picker_feed_item(item_id: schemas.DbId, request: Request):
     if not link:
         raise HTTPException(status_code=422, detail="This item has no link to open.")
     # The address just checked is the one fetched (Perplexity review).
-    draft = feeds.preview_cache.get(item.id, link)
-    if draft is None:
-        try:
-            draft = feed_routes._draft(link)
-        except Exception as e:
-            log.info("What to eat?: feed post %s: %s", item.id, e)
-            feeds.note_check(item.id, item.link, e)
-            raise feed_routes._failure(e)
-        feeds.preview_cache.put(item.id, link, draft)
-        feeds.note_check(item.id, item.link)
+    draft = feed_routes.read_post(item, link, where="What to eat?")
     return {**_feed_out(item, name), "title": draft.title or item.title or "", "servings": draft.servings,
             "prep_time": draft.prep_time, "cook_time": draft.cook_time, "total_time": draft.total_time,
             "ingredients": list(draft.ingredients or []), "steps": list(draft.steps or []),

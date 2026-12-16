@@ -18,6 +18,7 @@ from ..ingestion.email_processing import _build_result
 from ..ingestion.url_ingest import SiteRefusedError, UrlValidationError, ingest_url, log_url, require_complete
 from ..logging_setup import get_logger
 from .common import _discard_temp_file, _download_and_save_showcase_image, _iso_utc, _run_heavy, save_lock, save_unreviewed_recipe
+from ..db_helpers import singleton
 
 log = get_logger("feeds")
 router = APIRouter()
@@ -62,10 +63,7 @@ def save_global_rules(payload: schemas.FeedRules, db: Session = Depends(get_db))
     """Keyword rules for every feed (0275). New items already listed that a
     rule now matches are dismissed too; seen and added ones are left alone."""
     rules, off = _clean_rules(payload)
-    row = db.get(models.FeedSettings, 1)
-    if row is None:
-        row = models.FeedSettings(id=1)
-        db.add(row)
+    row = singleton(db, models.FeedSettings)
     row.rules, row.rules_off = json.dumps(rules), json.dumps(off)
     db.flush()
     count = feeds.dismiss_by_rules(db)
@@ -417,6 +415,30 @@ def _load_item(item_id: int):
         db.close()
 
 
+def read_post(item, link: str | None = None, cache: bool = True, where: str = "Feeds"):
+    """A feed post's recipe: from the preview cache, else read from its page
+    (fetched at link, the address already checked, or the item's). Every
+    read records the outcome on the item (0303: feeds.note_check, keyed by
+    the item's stored link), and a failure becomes the HTTP error to send.
+    cache False: the draft isn't kept (Add saves it at once). The Feeds
+    page's preview and Add, and What to eat?'s reader (review-0316 #1)."""
+    link = link or item.link
+    draft = feeds.preview_cache.get(item.id, link)
+    if draft is not None:
+        return draft
+    try:
+        draft = _draft(link)
+    except Exception as e:
+        log.info("%s: item %s (%s): %s", where, item.id, log_url(link), e,
+                 exc_info=not isinstance(e, UrlValidationError))
+        feeds.note_check(item.id, item.link, e)
+        raise _failure(e)
+    if cache:
+        feeds.preview_cache.put(item.id, link, draft)
+    feeds.note_check(item.id, item.link)
+    return draft
+
+
 def _failure(e: Exception) -> HTTPException:
     """The reason a page gave no recipe (no recipe, a refusal, the network),
     or a plain sentence for anything unexpected; logged where it's caught."""
@@ -440,17 +462,7 @@ def preview_item(item_id: schemas.DbId):
         db.execute(update(models.FeedItem).where(models.FeedItem.id == item_id, models.FeedItem.state == "new")
                    .values(state="seen"))
         db.commit()
-    draft = feeds.preview_cache.get(item.id, item.link)
-    if draft is None:
-        try:
-            draft = _draft(item.link)
-        except Exception as e:
-            log.info("Feeds: item %s (%s): %s", item.id, log_url(item.link), e,
-                     exc_info=not isinstance(e, UrlValidationError))
-            feeds.note_check(item.id, item.link, e)
-            raise _failure(e)
-        feeds.preview_cache.put(item.id, item.link, draft)
-        feeds.note_check(item.id, item.link)
+    draft = read_post(item)
     with SessionLocal() as db:
         current = db.get(models.FeedItem, item_id)
         state = current.state if current else item.state
@@ -509,16 +521,7 @@ def add_item(item_id: schemas.DbId):
             return {"result": "in_library", "recipe": _match_out(found), "message": _in_library_message(found)}
         if not item.link:
             raise HTTPException(status_code=422, detail="This item has no link to open.")
-        draft = feeds.preview_cache.get(item.id, item.link)
-        if draft is None:
-            try:
-                draft = _draft(item.link)
-            except Exception as e:
-                log.info("Feeds: item %s (%s): %s", item.id, log_url(item.link), e,
-                         exc_info=not isinstance(e, UrlValidationError))
-                feeds.note_check(item.id, item.link, e)
-                raise _failure(e)
-            feeds.note_check(item.id, item.link)
+        draft = read_post(item, cache=False)
         source_url = (draft.final_url or item.link)[:feeds.MAX_URL_CHARS]
         detail = f"from the feed {feed_name}"
         image_path = None

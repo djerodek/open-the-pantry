@@ -48,6 +48,7 @@ from . import crypto
 from . import tls
 from .tls import get as http_get   # chains through compromised CA keys refused (tls.py)
 from .logging_setup import get_logger
+from .db_helpers import singleton
 
 log = get_logger("https")
 
@@ -285,8 +286,7 @@ def clear_login():
 def _settings(db) -> models.HttpsSettings:
     s = db.get(models.HttpsSettings, 1)
     if s is None:
-        s = models.HttpsSettings(id=1)
-        db.add(s)
+        s = singleton(db, models.HttpsSettings)
         db.commit()
         db.refresh(s)
     return s
@@ -783,7 +783,8 @@ def _setup(main_loop, app, request: dict | None):
 
 def run_setup(main_loop=None, app=None, request: dict | None = None) -> bool:
     """Runs the job in this thread; False, without running, while another
-    job or reserved() holds _job_lock."""
+    job or reserved() holds _job_lock. The tests' way in: start_job runs the
+    same job in its own thread (an unused-code scan flags this; review-0316)."""
     if not _job_lock.acquire(blocking=False):
         return False
     _progress["running"] = True

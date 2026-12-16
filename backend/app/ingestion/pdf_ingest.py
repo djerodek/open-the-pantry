@@ -9,7 +9,9 @@ one per job:
 This module keeps the old import path: `from .pdf_ingest import X` and
 `pdf_ingest.X` find X in whichever of the three holds it now, looked up
 each time, so values that change at run time (the learned model) read
-as they are. New code imports from the module that holds the name. A
+as they are. New code imports from the module that holds the name.
+Kept (review-0316): about 70 test lines in 12 files use this path, some
+through the forwarding above, for about 40 lines here. A
 test that replaces a function patches it there too: replacing it here
 wouldn't change the code that calls it.
 """

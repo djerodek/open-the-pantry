@@ -39,6 +39,7 @@ from .email import _email_scan_lock
 from .recipes import insert_recipe
 from fastapi import APIRouter
 from ..logging_setup import get_logger
+from ..db_helpers import singleton
 
 log = get_logger("app")
 router = APIRouter()
@@ -321,8 +322,7 @@ _backup_run_lock = threading.Lock()
 def _backup_schedule(db: Session) -> models.BackupSchedule:
     row = db.get(models.BackupSchedule, 1)
     if row is None:
-        row = models.BackupSchedule(id=1, enabled=False, hour=3, keep=7)
-        db.add(row)
+        row = singleton(db, models.BackupSchedule, enabled=False, hour=3, keep=7)
         db.commit()
         db.refresh(row)
     return row
