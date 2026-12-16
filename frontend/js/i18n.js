@@ -1413,6 +1413,18 @@
     return `${mins}m`;
   }
 
+  // A real-world cook time ("DD:HH:MM") as "1 d 4 h 15 min" / "1 j 4 h
+  // 15 min", no-break spaces inside each part. The recipe view and What to
+  // eat?'s reader (review-0316 #7: each had its own).
+  function cookTimeLabel(ddhhmm) {
+    const [d, h, m] = String(ddhhmm || "").split(":").map((p) => parseInt(p, 10) || 0);
+    const parts = [];
+    if (d) parts.push(`${d}\u00a0${tx("d")}`);
+    if (h) parts.push(`${h}\u00a0h`);
+    if (m) parts.push(`${m}\u00a0min`);
+    return parts.join(" ") || "0\u00a0min";
+  }
+
   // Static page text: translate text nodes and a few attributes in place.
   // <code>, <script> and <style> are left alone, as is anything inside
   // [data-no-tx].
@@ -1448,7 +1460,8 @@
   }
 
   window.OTP_I18N = {
-    lang, setLang, tx, txn, tagLabel, groupLabel, valueLabel, fmtDateTime, durationLabel, monthName, translateStatic,
+    lang, setLang, tx, txn, tagLabel, groupLabel, valueLabel, fmtDateTime, durationLabel, cookTimeLabel, monthName,
+    translateStatic,
     // For tests and for matching typed tag names back to stored ones.
     catalog: FR, frTags: FR_TAGS,
   };

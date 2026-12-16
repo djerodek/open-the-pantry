@@ -121,7 +121,12 @@ def test_the_page_shows_part_names_as_headings():
     js = app_source()
     amounts = (pathlib.Path(__file__).resolve().parents[2] / "frontend" / "js" / "amounts.js").read_text(encoding="utf-8")
     assert "function isPartName(text)" in amounts and "const { isPartName, readableTime } = window.OTP_AMOUNTS;" in js
-    assert 'el("li", { value: String(++n), text: s.text })' in js
+    # One renderer for the recipe view, cooking mode and the readers (0318):
+    # part names unnumbered, the steps after them numbered on from the last.
+    steps = amounts[amounts.index("function stepsList("):amounts.index("function scaleButtons(")]
+    assert 'if (isPartName(text)) return el("li", { class: "list-part", text });' in steps
+    assert "const number = ++n;" in steps and "value: String(number)" in steps
+    assert "window.OTP_AMOUNTS.stepsList(recipe.steps" in js
 
 
 def test_the_boxes_explain_how_to_start_a_section():

@@ -10,7 +10,7 @@
 (() => {
   "use strict";
 
-  const { lang: LANG, setLang, tx, txn, tagLabel, groupLabel, valueLabel, translateStatic, monthName } = window.OTP_I18N;
+  const { lang: LANG, setLang, tx, txn, tagLabel, groupLabel, valueLabel, translateStatic, monthName, cookTimeLabel } = window.OTP_I18N;
   translateStatic(document.body);
   document.title = tx("What to eat?");
   // The Home Screen name in the page's language (0282): the manifest is
@@ -663,18 +663,9 @@
   let readerOpener = null;
   let readerPushed = false;   // opened with a history entry of its own (Back closes it)
 
-  function ddhhmmLabel(v) {
-    const [d, h, m] = String(v || "").split(":").map((p) => parseInt(p, 10) || 0);
-    const parts = [];
-    if (d) parts.push(`${d} ${tx("d")}`);
-    if (h) parts.push(`${h} h`);
-    if (m) parts.push(`${m} min`);
-    return parts.join(" ") || "0 min";
-  }
-
   // "Sauce tartare:" names a part of the recipe; scaling, Weights and
   // Volumes: the main app's own code (amounts.js).
-  const { isPartName, ingredientControls } = window.OTP_AMOUNTS;
+  const { ingredientControls, stepsList } = window.OTP_AMOUNTS;
 
   function sourceLink(recipe) {
     let url;
@@ -710,13 +701,12 @@
       recipe.prep_time ? tx("Prep: {1}", { 1: window.OTP_AMOUNTS.readableTime(recipe.prep_time) }) : null,
       recipe.cook_time ? tx("Cook: {1}", { 1: window.OTP_AMOUNTS.readableTime(recipe.cook_time) }) : null,
       recipe.total_time ? tx("Total: {1}", { 1: window.OTP_AMOUNTS.readableTime(recipe.total_time) }) : null,
-      recipe.actual_cook_time ? tx("Real-world cook time: {1}", { 1: ddhhmmLabel(recipe.actual_cook_time) }) : null,
+      recipe.actual_cook_time ? tx("Real-world cook time: {1}", { 1: cookTimeLabel(recipe.actual_cook_time) }) : null,
     ].filter(Boolean);
     const line = tagLine({ tags: recipe.tags });
     // ½ / 1× / 2× and As written / Weights / Volumes, as in the main app.
     const amounts = ingredientControls({ lines: recipe.ingredients || [], servings: recipe.servings,
                                          language: recipe.language, listClass: "reader-ingredient-list" });
-    let n = 0;
     // replaceChildren() writes a null argument out as the text "null" (a
     // recipe without a photo showed it above the title), unlike el(), which
     // skips nulls: hence the filter.
@@ -740,10 +730,9 @@
           ]),
           el("section", { class: "reader-steps" }, [
             el("h3", { text: tx("Instructions") }),
-            // Part names aren't numbered; the steps after them carry on.
-            el("ol", {}, (recipe.steps || []).map((t) => isPartName(t)
-              ? el("li", { class: "list-part", text: t })
-              : el("li", { value: String(++n), text: t }))),
+            // Part names aren't numbered; the steps after them carry on
+            // (amounts.js, shared with the main app).
+            stepsList(recipe.steps),
           ]),
         ]),
         el("div", { class: "reader-footer" }, [

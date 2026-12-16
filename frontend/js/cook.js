@@ -72,7 +72,7 @@ function buzz() {
 // onExit(): Exit or Escape.
 export function openCookView({ recipe, lines, ticks, factor, onFactor, onExit }) {
   if (view) closeCookView();
-  const { isPartName, tickRow, ingredientControls } = window.OTP_AMOUNTS;
+  const { ingredientControls } = window.OTP_AMOUNTS;
 
   const hint = el("p", { id: "cook-row-hint", class: "visually-hidden",
     text: tx("Press and hold, or press Enter, to show this large.") });
@@ -104,18 +104,8 @@ export function openCookView({ recipe, lines, ticks, factor, onFactor, onExit })
   ]);
 
   // ---- Steps (numbered as in the recipe view), then the notes ----
-  let n = 0;
-  const steps = el("ol", ticks ? { class: "steps-list cook-list has-ticks", role: "list" } : { class: "steps-list cook-list" },
-    recipe.steps.map((s, index) => {
-      if (isPartName(s.text)) return el("li", { class: "list-part", text: s.text });
-      const number = ++n;
-      if (!ticks) return el("li", { value: String(number), "data-number": String(number), text: s.text });
-      const on = ticks.steps.isTicked(index, s.text);
-      return el("li", { value: String(number), "data-number": String(number), class: on ? "is-ticked" : null }, [
-        tickRow([document.createTextNode(s.text)], on, (checked) => ticks.steps.toggle(index, s.text, checked),
-          el("span", { class: "step-number", text: `${number}.` })),
-      ]);
-    }));
+  const steps = window.OTP_AMOUNTS.stepsList(recipe.steps,
+    { className: "steps-list cook-list", ticks: ticks && ticks.steps, dataNumber: true });
   decorateRows(steps);
   const exitButton = el("button", { type: "button", class: "btn-secondary cook-exit", text: tx("Exit"), onclick: () => onExit() });
   const stepsCol = el("section", { class: "cook-col cook-steps", "aria-labelledby": "cook-steps-heading" }, [

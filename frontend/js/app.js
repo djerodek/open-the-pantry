@@ -14,7 +14,8 @@ const API = "/api";
 
 // Interface language helpers (js/i18n.js). Static page text is
 // translated first, before anything is rendered from script.
-const { lang: LANG, setLang, tx, txn, tagLabel, groupLabel, valueLabel, fmtDateTime, durationLabel, monthName, translateStatic } = window.OTP_I18N;
+const { lang: LANG, setLang, tx, txn, tagLabel, groupLabel, valueLabel, fmtDateTime, durationLabel, cookTimeLabel, monthName,
+  translateStatic } = window.OTP_I18N;
 const { isPartName, readableTime } = window.OTP_AMOUNTS;   // amounts.js
 translateStatic(document.body);
 
@@ -2376,6 +2377,27 @@ function matchedViaBadge(recipe) {
 // -------------------------------------------------------------------
 // The message in an error response: a plain "detail" string, or the
 // first validation error's text from a 422.
+// Requests (review-0316 #6; written for feeds.js): call() never rejects
+// and gives the status and the JSON; json false for an answer that isn't
+// the app's (a proxy's error page). failureText(r): what to show when one
+// didn't go through. Older code here still uses fetch() directly; it moves
+// to these as each area is changed.
+function noNetwork() {
+  return tx("Couldn't reach Open the Pantry. Check your connection and try again.");
+}
+
+async function call(url, options) {
+  let res;
+  try { res = await fetch(url, options); } catch { return { ok: false, status: 0, data: {}, json: false }; }
+  const data = await res.json().catch(() => null);
+  const json = data !== null && typeof data === "object";
+  return { ok: res.ok, status: res.status, data: json ? data : {}, json };
+}
+
+function failureText(r) {
+  return r.status ? apiErrorText(r.data, r.status) : noNetwork();
+}
+
 function apiErrorText(body, status) {
   const d = body && body.detail;
   if (typeof d === "string") return d;
@@ -2782,15 +2804,6 @@ function groupSection(title, recipes) {
 // Duration input helper (dd:hh:mm), used for the real-world cook time
 // -------------------------------------------------------------------
 // "dd:hh:mm" -> "1 d 4 h 15 min" (French "1 j 4 h 15 min"), zero parts left out.
-function cookTimeLabel(ddhhmm) {
-  const [d, h, m] = String(ddhhmm || "").split(":").map((p) => parseInt(p, 10) || 0);
-  const parts = [];
-  if (d) parts.push(`${d}\u00a0${tx("d")}`);
-  if (h) parts.push(`${h}\u00a0h`);
-  if (m) parts.push(`${m}\u00a0min`);
-  return parts.join(" ") || `0\u00a0min`;
-}
-
 function makeDurationInput(prefix, initialDdHhMm) {
   let initD = "", initH = "", initM = "";
   if (initialDdHhMm) {
@@ -3553,27 +3566,9 @@ function renderRecipeDetail(recipe) {
       ]),
       el("section", { class: "recipe-steps" }, [
         el("h2", { text: tx("Instructions") }),
-        // With checkboxes, the numbers are drawn here, after the box: Safari
-        // drew the list's own numbers over the box until the page was laid
-        // out again (0179).
-        // role="list": Safari's VoiceOver stops calling a list a list
-        // once its numbering is turned off (review of 0179).
-        el("ol", ticks ? { class: "steps-list has-ticks", role: "list" } : { class: "steps-list" }, (() => {
-          // Part names ("Sauce tartare:") aren't numbered; the steps
-          // after them carry on from the last number.
-          let n = 0;
-          return recipe.steps.map((s, index) => {
-            if (isPartName(s.text)) return el("li", { class: "list-part", text: s.text });
-            if (!ticks) return el("li", { value: String(++n), text: s.text });
-            const on = ticks.steps.isTicked(index, s.text);
-            const number = ++n;
-            return el("li", { value: String(number), class: on ? "is-ticked" : null }, [
-              window.OTP_AMOUNTS.tickRow([document.createTextNode(s.text)], on,
-                (checked) => ticks.steps.toggle(index, s.text, checked),
-                el("span", { class: "step-number", text: `${number}.` })),
-            ]);
-          });
-        })()),
+        // Numbered, part names not, ticks with the number after the box:
+        // amounts.js stepsList, shared with cooking mode and the readers.
+        window.OTP_AMOUNTS.stepsList(recipe.steps, { className: "steps-list", ticks: ticks && ticks.steps }),
       ]),
     ]),
     ticks ? el("div", { class: "clear-ticks-row" }, [
@@ -4057,6 +4052,9 @@ export { storageGet, reportClientError };
 
 // What have.js uses from here, besides what settings.js and add_recipe.js do.
 export { isDrawer, setSidebar };
+
+// Requests: feeds.js and have.js.
+export { call, failureText, noNetwork };
 
 // What feeds.js uses from here, besides what settings.js does: openRecipeDetail, refreshLibrary.
 

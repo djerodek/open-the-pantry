@@ -19,7 +19,7 @@
 // declarations, element lookups and constants; the rest in initFeeds().
 import {
   API, tx, txn, el, $, $$, announce, announceError, openModal, closeModal, jsonBody, state, openRecipeDetail,
-  detailOverlay, apiErrorText, refreshLibrary, saveBlob, filenameFromResponse,
+  detailOverlay, refreshLibrary, saveBlob, filenameFromResponse, call, failureText, noNetwork,
 } from "./app.js";
 import { icon } from "./icons.js";
 import { toggleList } from "./toggle_list.js";
@@ -71,24 +71,6 @@ const view = {
 
 function feedsPageShown() {
   return !page.hidden;
-}
-
-function noNetwork() {
-  return tx("Couldn't reach Open the Pantry. Check your connection and try again.");
-}
-
-// A request's JSON and status; never rejects. json: false for an answer
-// that isn't the app's (a proxy's error page).
-async function call(url, options) {
-  let res;
-  try { res = await fetch(url, options); } catch { return { ok: false, status: 0, data: {}, json: false }; }
-  const data = await res.json().catch(() => null);
-  const json = data !== null && typeof data === "object";
-  return { ok: res.ok, status: res.status, data: json ? data : {}, json };
-}
-
-function failureText(r) {
-  return r.status ? apiErrorText(r.data, r.status) : noNetwork();
 }
 
 function fmtDate(iso) {
@@ -1014,7 +996,6 @@ function renderPreview(item, data) {
   ].filter(Boolean);
   if (data.state) item.state = data.state;
   if (data.recipe) item.recipe = data.recipe;
-  let n = 0;
   $("#recipe-detail-body").replaceChildren(el("div", { class: "recipe-detail feed-preview" }, [
     el("div", { class: "recipe-detail-header" }, [
       el("div", { class: "recipe-detail-header-main" }, [
@@ -1039,8 +1020,7 @@ function renderPreview(item, data) {
       ]),
       el("section", { class: "recipe-steps" }, [
         el("h2", { text: tx("Instructions") }),
-        el("ol", { class: "steps-list" }, (data.steps || []).map((t) => isPartName(t)
-          ? el("li", { class: "list-part", text: t }) : el("li", { value: String(++n), text: t }))),
+        window.OTP_AMOUNTS.stepsList(data.steps, { className: "steps-list" }),
       ]),
     ]),
   ].filter(Boolean)));

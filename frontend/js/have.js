@@ -11,7 +11,7 @@
 // declarations, element lookups and constants; the rest in initHave().
 import {
   API, tx, txn, el, $, announce, announceError, jsonBody, storageGet, storageSet, apiErrorText,
-  loadRecipes, syncClearFiltersButton, isDrawer, setSidebar,
+  loadRecipes, syncClearFiltersButton, isDrawer, setSidebar, call, failureText,
 } from "./app.js";
 import { icon } from "./icons.js";
 import { toggleList } from "./toggle_list.js";
@@ -286,16 +286,10 @@ const STAPLE_WORDS = {
 let staplesList = null;
 
 async function putStaples(payload) {
-  let res, body;
-  try {
-    res = await fetch(`${API}/staples`, jsonBody("PUT", payload));
-    body = await res.json().catch(() => ({}));
-  } catch {
-    return { ok: false, error: tx("Couldn't reach Open the Pantry. Check your connection and try again.") };
-  }
-  if (!res.ok) return { ok: false, error: apiErrorText(body, res.status) };
+  const r = await call(`${API}/staples`, jsonBody("PUT", payload));
+  if (!r.ok) return { ok: false, error: failureText(r) };
   if (haveActive()) loadRecipes({ quiet: true });
-  return { ok: true, items: body.items, off: body.off || [], enabled: body.enabled, extra: "" };
+  return { ok: true, items: r.data.items, off: r.data.off || [], enabled: r.data.enabled, extra: "" };
 }
 
 async function refreshStaples() {

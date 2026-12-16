@@ -439,6 +439,34 @@
     return el("label", { class: "tick-row" }, [box, lead, el("span", { class: "tick-text" }, content)]);
   }
 
+  // A recipe's steps as a numbered list (review-0316 #7: the recipe view,
+  // cooking mode, the Feeds page's preview and What to eat?'s reader each
+  // built it). Part names ("Sauce:") aren't numbered; the steps after them
+  // carry on from the last number. steps: strings or { text }. opts:
+  //   className   the list's classes ("has-ticks" added with ticks)
+  //   ticks       { isTicked(index, text), toggle(index, text, on) }: a
+  //               checkbox on each step, its number drawn after the box
+  //               (Safari drew the list's own over it, 0179); role="list"
+  //               keeps VoiceOver calling it a list (review of 0179)
+  //   dataNumber  each step's number in data-number too (cooking mode)
+  function stepsList(steps, { className = null, ticks = null, dataNumber = false } = {}) {
+    let n = 0;
+    const attrs = ticks
+      ? { class: [className, "has-ticks"].filter(Boolean).join(" "), role: "list" } : { class: className };
+    return el("ol", attrs, (steps || []).map((s, index) => {
+      const text = typeof s === "string" ? s : s.text;
+      if (isPartName(text)) return el("li", { class: "list-part", text });
+      const number = ++n;
+      const li = { value: String(number), "data-number": dataNumber ? String(number) : null };
+      if (!ticks) return el("li", { ...li, text });
+      const on = ticks.isTicked(index, text);
+      return el("li", { ...li, class: on ? "is-ticked" : null }, [
+        tickRow([document.createTextNode(text)], on, (checked) => ticks.toggle(index, text, checked),
+          el("span", { class: "step-number", text: `${number}.` })),
+      ]);
+    }));
+  }
+
   function scaleButtons(onChange, initial = 1) {
     const choices = [[0.5, "½", tx("Half the quantities")], [1, "1×", tx("Quantities as written")], [2, "2×", tx("Double the quantities")]];
     const note = el("p", { class: "scale-note", role: "status", hidden: "" });
@@ -556,5 +584,5 @@
     return h ? (mm ? `${h} h ${mm} min` : `${h} h`) : `${mm} min`;
   }
 
-  self.OTP_AMOUNTS = { readableTime, isPartName, scaleLine, scaleLineInfo, scaleServings, weightLineInfo, volumeLineInfo, ingredientControls, tickRow };
+  self.OTP_AMOUNTS = { readableTime, isPartName, scaleLine, scaleLineInfo, scaleServings, weightLineInfo, volumeLineInfo, ingredientControls, tickRow, stepsList };
 })();
