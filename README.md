@@ -183,7 +183,8 @@ posts from the last 30 days.
   ("scallion" isn't "green onion", "poulet" isn't "chicken").
 - **Search** covers titles, ingredients, steps, notes and tags (not the
   original imported text), forgives typos, takes `-word` to leave a
-  word out, and puts the best match first (ⓘ beside it). Filters and
+  word out, and puts the best match first (ⓘ beside it). "Under 30 min"
+  sets the Cook time filter, which counts the times you logged. Filters and
   grouping are in the ☰ menu; a filter tapped twice leaves its recipes
   out. **In season in Quebec** (Settings → This device) keeps recipes with
   Quebec produce in high season this month (Mangez Québec's calendar; not

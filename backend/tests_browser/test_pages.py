@@ -1187,6 +1187,59 @@ def test_a_time_filter_tapped_twice_leaves_its_recipes_out(server, api, page):
     wait_until(p.page, f"{cards}.length === 3")
 
 
+TIME_PHRASES = {
+    "chicken under 30 min": [30, "chicken"],
+    "less than 1 hour soup": [60, "soup"],
+    "in 1h30": [90, ""],
+    "45 minutes or less": [45, ""],
+    "up to 2 hrs": [120, ""],
+    "in 1.5 hours": [90, ""],
+    "1 hour and 15 minutes max": [75, ""],
+    "moins de 30 min poulet": [30, "poulet"],
+    "pâtes en 1 h 15": [75, "pâtes"],
+    "20 min ou moins": [20, ""],
+    "jusqu'à 40 minutes": [40, ""],
+    "≤45min": [45, ""],
+    # Not a limit: a title's "5 minute", no unit, a word left out, nothing.
+    "5 minute fudge": None,
+    "30 mussels": None,
+    "under 30": None,
+    "soup -under 30 min": None,
+    "in 0 min": None,
+}
+
+
+def test_a_time_limit_in_the_search_box_sets_the_time_filter(server, api, page):
+    """Owner, 2026-12-17: "under 30 min" or « moins de 30 min » sets the
+    Cook time filter instead of being searched as words. It counts the time
+    you logged (owner's choice), so an untimed recipe is left out, as with
+    the filter's own buttons; the limit gets its own chip in the drawer."""
+    p = page()
+    pg = p.page
+    pg.goto(server["url"])
+    pg.wait_for_selector("#recipe-list-region")
+    got = pg.evaluate("(cases) => Object.fromEntries(cases.map((c) => {"
+                      " const r = window.OTP_AMOUNTS.timeLimit(c); return [c, r && [r.minutes, r.rest]]; }))",
+                      list(TIME_PHRASES))
+    assert got == TIME_PHRASES
+
+    sfx = uuid.uuid4().hex[:6]
+    add_recipe(api, f"Quick eggs {sfx}", actual_cook_time="00:00:15")
+    add_recipe(api, f"Weeknight pasta {sfx}", actual_cook_time="00:00:40")
+    add_recipe(api, f"Untimed salad {sfx}")
+    cards = "document.querySelectorAll('.recipe-card')"
+    pg.fill("#search-input", f"{sfx} under 30 min")
+    pg.press("#search-input", "Enter")
+    wait_until(pg, f"{cards}.length === 1 && {cards}[0].textContent.includes('Quick eggs')")
+    assert pg.input_value("#search-input") == sfx
+    assert pg.inner_text("#clear-filters-btn") == "Clear filters (2)"      # the search and the time
+    tap_filters(pg)
+    chip = ".time-filter-row.sub button.filter-chip[aria-pressed='true']"
+    assert pg.inner_text(chip) == "≤ 30m"
+    pg.click(chip)                                     # back to the hour: pasta (40 min) too
+    wait_until(pg, f"{cards}.length === 2")
+
+
 def test_unsaved_notes_survive_closing_with_the_notes_button(server, api, page):
     """Claude review of 0228: since 0227, closing the editor with the Notes
     button threw away what was typed. It stays, and the editor reopens with

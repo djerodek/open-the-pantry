@@ -556,6 +556,11 @@
     "chicken -curry": "poulet -cari",
     "Small typos are corrected, in words of four letters or more.":
       "Les petites fautes de frappe sont corrigées, dans les mots de quatre lettres ou plus.",
+    "under 30 min": "moins de 30 min",
+    " sets the Cook time filter, which counts the times you logged.":
+      " règle le filtre Temps de cuisson, qui compte les temps que vous avez notés.",
+    "Cook time filter: {1} or less, from the times you logged.":
+      "Filtre Temps de cuisson : {1} ou moins, d'après les temps que vous avez notés.",
     "Filters can leave recipes out too: tap a tag or filter twice.":
       "Les filtres peuvent aussi exclure des recettes : touchez deux fois une étiquette ou un filtre.",
     "Tap a filter once to show only those recipes, twice to leave them out, a third time to turn it off.":

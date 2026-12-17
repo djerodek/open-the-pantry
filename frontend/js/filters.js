@@ -398,6 +398,16 @@ function renderFilterPanel() {
   timeSection.appendChild(el("div", { class: "filter-section-title", text: tx("Cook Time") }));
   if (!state.timeBuckets.length) {
     timeSection.appendChild(el("div", { class: "field-hint", text: tx("No logged cook times yet \u2014 this filter appears once recipes have a real-world time logged.") }));
+    // Set from the search box ("under 30 min") with nothing logged yet:
+    // shown, so it can be turned off here too.
+    if (state.maxMinutes != null) timeSection.appendChild(el("div", { class: "time-filter-row" }, [
+      filterButton("filter-chip", `\u2264 ${durationLabel(state.maxMinutes)}`, state.timeExcluded ? "out" : "in", () => {
+        clearTimeFilter();
+        renderFilterPanel();
+        syncClearFiltersButton();
+        loadRecipes();
+      }),
+    ]));
   } else {
     const hourBuckets = state.timeBuckets.filter((b) => b.minutes % 60 === 0);
     // The hour chosen is in or out (state.timeExcluded). The finer steps
@@ -418,6 +428,12 @@ function renderFilterPanel() {
 
     if (uiTimeLevel1 != null && !state.timeExcluded) {
       const subOptions = state.timeBuckets.filter((b) => b.minutes <= uiTimeLevel1);
+      // A limit typed in the search box ("under 30 min") that isn't one of
+      // the 20-minute steps gets its own chip among them.
+      if (state.maxMinutes != null && !subOptions.some((b) => b.minutes === state.maxMinutes)) {
+        subOptions.push({ minutes: state.maxMinutes });
+        subOptions.sort((a, b) => a.minutes - b.minutes);
+      }
       timeSection.appendChild(el("div", { class: "time-filter-row sub" }, subOptions.map((b) =>
         el("button", {
           class: "filter-chip", type: "button",
@@ -477,6 +493,29 @@ function closeFilterPanel() {
 function syncSearchClear() {
   $("#search-clear").hidden = $("#search-input").value === "";
 }
+// "under 30 min" or « moins de 30 min » in the box (owner, 2026-12-17):
+// taken out of the search and set as the Cook time filter, which counts
+// the times you logged (owner's choice: recipes without one are left out,
+// as with the filter's own buttons).
+function takeTimeLimit() {
+  const input = $("#search-input");
+  const found = window.OTP_AMOUNTS.timeLimit(input.value);
+  if (!found) return;
+  state.maxMinutes = found.minutes;
+  state.timeExcluded = false;
+  uiTimeLevel1 = Math.ceil(found.minutes / 60) * 60;
+  input.value = found.rest;
+  syncSearchClear();
+  if (!$("#filter-panel").hidden) renderFilterPanel();
+  announce(tx("Cook time filter: {1} or less, from the times you logged.", { 1: durationLabel(found.minutes) }));
+}
+
+function clearTimeFilter() {
+  state.maxMinutes = null;
+  state.timeExcluded = false;
+  uiTimeLevel1 = null;
+}
+
 function clearSearch() {
   const input = $("#search-input");
   input.value = "";
@@ -518,6 +557,7 @@ function initFilters() {
   });
   $("#search-form").addEventListener("submit", (e) => {
     e.preventDefault();
+    takeTimeLimit();
     state.query = $("#search-input").value.trim();
     syncClearFiltersButton();
     loadRecipes();
@@ -544,6 +584,7 @@ function initFilters() {
       tip(tx("It looks in titles, ingredients, steps, notes and tags, not the original imported text.")),
       tip(code("-word"), tx(" leaves out recipes with that word: "), code(tx("chicken -curry")), "."),
       tip(tx("Small typos are corrected, in words of four letters or more.")),
+      tip(code(tx("under 30 min")), tx(" sets the Cook time filter, which counts the times you logged.")),
       tip(tx("Filters can leave recipes out too: tap a tag or filter twice.")),
     ]));
     let pinned = false;

@@ -222,7 +222,9 @@ jours.
 - **La recherche** couvre titres, ingrédients, étapes, notes et étiquettes
   (pas le texte original importé), pardonne les fautes de frappe,
   accepte `-mot` pour exclure un mot, et met la meilleure correspondance en
-  premier (ⓘ à côté). Les filtres et le regroupement sont dans le menu ☰;
+  premier (ⓘ à côté). « Moins de 30 min » règle le filtre Temps de
+  cuisson, qui compte les temps que vous avez notés. Les filtres et le
+  regroupement sont dans le menu ☰;
   un filtre touché deux fois exclut ses recettes. **De saison au Québec**
   (Paramètres → Cet appareil) garde les recettes avec des fruits et
   légumes du Québec en haute saison ce mois-ci (calendrier de Mangez

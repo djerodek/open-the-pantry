@@ -88,7 +88,8 @@ several user accounts.
 - **Learns from your corrections**, on the server: how your imports are
   laid out and how you tag, used only where it beats the built-in rules.
 - **Find recipes**: tag groups with automatic suggestions, full-text search
-  (typos forgiven, best match first, `-word` to leave out), stacked filters,
+  (typos forgiven, best match first, `-word` to leave out, "under 30 min"
+  for your logged times), stacked filters,
   ratings, pace, cook time, and an opt-in Quebec "in season" filter.
 - **What can I make with…**: a few ingredients you want to use; recipes
   using the most of them first, with your staples counted as on hand.
