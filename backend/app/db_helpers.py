@@ -29,16 +29,20 @@ def ingredient_lines(db: Session, ids: list[int]) -> dict[int, list[str]]:
     return lines
 
 
-def singleton(db: Session, model, create: bool = True, **defaults):
+def singleton(db: Session, model, create: bool = True, commit: bool = False, **defaults):
     """The one row (id=1) of a settings table: email, HTTPS, What to eat?,
     automatic backups, staples, feed rules. Made with defaults when missing
-    (flushed, so a second call in the same session finds it; not
-    committed), unless create is False (then None)."""
+    (flushed, so a second call in the same session finds it). Committed
+    and read back, server defaults included, only with commit True (and
+    only when it made the row). With create False, None when missing."""
     row = db.get(model, 1)
     if row is None and create:
         row = model(id=1, **defaults)
         db.add(row)
         db.flush()
+        if commit:
+            db.commit()
+            db.refresh(row)
     return row
 
 

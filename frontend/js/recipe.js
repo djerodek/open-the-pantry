@@ -36,7 +36,6 @@ function closeRecipeDetail() {
   detailFactor = { id: null, factor: 1 };
 }
 
-
 // The dialog opens on the tap itself and fills in when the recipe
 // arrives. It used to open only after the download, so on a slow
 // connection (the NAS busy, or the list's photos still downloading) a
@@ -178,9 +177,6 @@ async function syncCookMode() {
   }
   if (COOK_HASH.test(location.hash) && detailRecipe && detailRecipe.id === id) enterCookMode(detailRecipe, false);
 }
-
-// Back to the page from the browser's cache: the view is still there, the
-// wake lock isn't.
 
 // Opened at #recipe-<id>/cook (a reload): the recipe's own entry under the
 // cooking one, so Back still leaves cooking mode rather than the app.
@@ -788,6 +784,8 @@ function initRecipeView() {
     }
     syncCookMode();
   });
+  // Back to the page from the browser's cache: the view is still there, the
+  // wake lock isn't.
   window.addEventListener("pageshow", (e) => {
     if (!e.persisted) return;
     if (cooking) { if (wakeLockSupported) setWakeLockWanted(true); }

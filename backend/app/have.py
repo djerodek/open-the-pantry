@@ -412,10 +412,8 @@ def clean_staples(values: list[str]) -> list[str]:
 
 def staples_row(db: Session) -> models.Staples:
     """The one row (id=1), made with the built-in list the first time."""
-    row = db.get(models.Staples, 1)
-    if row is None:
-        row = singleton(db, models.Staples, items=json.dumps(DEFAULT_STAPLES, ensure_ascii=False), enabled=True)
-        db.commit()
+    row = singleton(db, models.Staples, commit=True,
+                    items=json.dumps(DEFAULT_STAPLES, ensure_ascii=False), enabled=True)
     return row
 
 

@@ -76,6 +76,32 @@ frontend-picker/    la page On mange quoi? (port 8091)
 docker-compose*.yml image publiée, construction depuis les sources, HTTPS par Traefik
 ```
 
+### Déplacer du code hors d'un gros fichier
+
+`app.js` et `routes/recipes.py` sont découpés par domaine, et seulement quand
+une modification touche ce domaine. Un déplacement ne change aucun code :
+
+- **Un nouveau module JavaScript** importe ce qu'il lui faut d'`app.js`, et
+  `app.js` l'importe, donc le module s'exécute en premier. Son niveau supérieur
+  ne contient que des déclarations de fonctions, des recherches d'éléments avec
+  `$` et des constantes qui ne lisent rien d'`app.js`. Ses écouteurs vont dans
+  une fonction `initX()` qu'`app.js` appelle là où ils étaient ajoutés, donc
+  dans le même ordre. Un module ne peut pas affecter une variable qu'il
+  importe; `app.js` exporte une fonction pour cela (par exemple
+  `renderListIfStale()`).
+- **Ajouter le fichier** à la liste des fichiers du service worker en changeant
+  le nom de son cache, à `APP_MODULES` dans `backend/tests/conftest.py` et aux
+  fichiers d'`eslint.config.mjs`.
+- **Les commentaires suivent le code** qu'ils expliquent, dans `initX()` si
+  c'est là qu'il est allé.
+- **Les tests qui lisent les sources** ou remplacent une fonction déplacée
+  visent son nouveau fichier dans le même commit.
+- **Un nouveau routeur** va dans la liste des routeurs de `main.py`. Un chemin
+  fixe comme `/api/recipes/duplicates` doit précéder un chemin à paramètre
+  qui le couvre aussi, comme `/api/recipes/{recipe_id}`.
+- **Vérifier :** les mêmes déclarations de premier niveau avant et après, et
+  pour l'API, les mêmes routes.
+
 ## Le journal pendant le débogage
 
 Chaque entrée porte l'étiquette de son domaine : `otp.scan`, `otp.email`,

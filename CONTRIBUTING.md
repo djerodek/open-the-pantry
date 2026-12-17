@@ -60,8 +60,8 @@ frontend/           the app: index.html, js/app.js (a JavaScript module, no buil
                     js/feeds.js (the Feeds page, #feeds), js/icons.js (line icons), js/i18n.js, css/;
                     js/have.js (What can I make with… and Settings' staples); js/cook.js (Cooking mode);
                     js/recipe.js (the recipe view and its editing); js/select.js (Select mode and
-                    its batch actions); js/filters.js (the tag drawer, filters, search, grouping); js/toggle_list.js (rows with a
-                    switch and an ×: feed rules, staples);
+                    its batch actions); js/filters.js (the tag drawer, filters, search, grouping);
+                    js/toggle_list.js (rows with a switch and an ×: feed rules, staples);
                     js/amounts.js + js/weights.js: scaling, Weights, Volumes;
                     js/share.js: the Share menu (these three also used by What to eat?);
                     js/reference.js + js/reference-data.json: the Quick reference charts (content
@@ -69,6 +69,31 @@ frontend/           the app: index.html, js/app.js (a JavaScript module, no buil
 frontend-picker/    the What to eat? page (port 8091)
 docker-compose*.yml published image, build from source, HTTPS via Traefik
 ```
+
+### Moving code out of a large file
+
+`app.js` and `routes/recipes.py` are split by area, and only when a change
+touches that area. A move changes no code:
+
+- **A new JavaScript module** imports what it needs from `app.js`, and `app.js`
+  imports it, so the module runs first. Its top level holds only function
+  declarations, element lookups with `$`, and constants that read nothing from
+  `app.js`. Its listeners go in an `initX()` function that `app.js` calls where
+  they used to be added, so they're added in the same order. A module can't
+  assign a variable it imports; `app.js` exports a function for that (for
+  example `renderListIfStale()`).
+- **Add the file** to the service worker's list of files and bump its cache
+  name, to `APP_MODULES` in `backend/tests/conftest.py` and to the files in
+  `eslint.config.mjs`.
+- **Comments move with the code** they explain, into `initX()` when that's where
+  the code went.
+- **Tests that read the source** or patch a moved function point at its new file
+  in the same commit.
+- **A new router** goes in `main.py`'s list of routers. A fixed path like
+  `/api/recipes/duplicates` must come before a path with a parameter that
+  also matches it, like `/api/recipes/{recipe_id}`.
+- **Check:** the same top-level declarations before and after, and for the
+  API, the same routes.
 
 ## Logs while debugging
 

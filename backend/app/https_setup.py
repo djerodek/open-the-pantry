@@ -284,11 +284,7 @@ def clear_login():
 
 
 def _settings(db) -> models.HttpsSettings:
-    s = db.get(models.HttpsSettings, 1)
-    if s is None:
-        s = singleton(db, models.HttpsSettings)
-        db.commit()
-        db.refresh(s)
+    s = singleton(db, models.HttpsSettings, commit=True)
     return s
 
 

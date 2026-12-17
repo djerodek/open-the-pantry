@@ -466,11 +466,6 @@ function closeFilterPanel() {
   (isDrawer() && !sidebarOpen() ? $("#sidebar-toggle") : toggle).focus();
 }
 
-// Escape closes the panel too, unless a dialog is open (it has its own).
-
-// The button is in the drawer (0268); the panel opens above the list, so on
-// a phone the drawer closes to show it.
-
 // -------------------------------------------------------------------
 // Search
 // -------------------------------------------------------------------
@@ -494,26 +489,19 @@ function clearSearch() {
   }
 }
 
-// Search tips: what the box understands (search.py) and that filters can
-// leave recipes out too. Opens on hover with a mouse, and on a tap or
-// click, which keeps it open until a second tap, Escape or a tap elsewhere.
-// Going back to the page (and a reload in Firefox) can put the old text
-// back in the box without an input event.
-
 // -------------------------------------------------------------------
-// Grouping toggle
+// Listeners: tag drawer, search, grouping (app.js calls this where they
+// were added before 0321, so they're added in the same order)
 // -------------------------------------------------------------------
-// One listener on the container: the buttons are rebuilt when groups change.
-
-
-
-
 function initFilters() {
+  // Escape closes the panel too, unless a dialog is open (it has its own).
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || $("#filter-panel").hidden) return;
     if ($$(".modal-overlay").some((o) => !o.hidden)) return;
     closeFilterPanel();
   });
+  // The button is in the drawer (0268); the panel opens above the list, so on
+  // a phone the drawer closes to show it.
   $("#filters-toggle").addEventListener("click", () => {
     const panel = $("#filter-panel");
     const willOpen = panel.hidden;
@@ -542,6 +530,9 @@ function initFilters() {
     }
   });
   $("#search-clear").addEventListener("click", clearSearch);
+  // Search tips: what the box understands (search.py) and that filters can
+  // leave recipes out too. Opens on hover with a mouse, and on a tap or
+  // click, which keeps it open until a second tap, Escape or a tap elsewhere.
   (function searchHelp() {
     const toggle = $("#search-help-toggle");
     const box = $("#search-help");
@@ -581,8 +572,11 @@ function initFilters() {
       if (e.key === "Escape" && !box.hidden) { pinned = false; show(false); toggle.focus(); }
     });
   })();
+  // Going back to the page (and a reload in Firefox) can put the old text
+  // back in the box without an input event.
   syncSearchClear();
   window.addEventListener("pageshow", syncSearchClear);
+  // One listener on the container: the buttons are rebuilt when groups change.
   $(".grouping-toggle").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-group]");
     if (!btn) return;

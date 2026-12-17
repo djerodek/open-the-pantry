@@ -33,13 +33,10 @@ function toggleSelect(id) {
   renderRecipeList(currentRecipes);
 }
 
-
-
 // Select mode -> Tags: one existing tag on or off every selected recipe
 // (POST /api/recipes/batch-tags). The selection stays, so another tag
 // can follow; the list reloads to show the change.
 const batchTagsOverlay = $("#batch-tags-overlay");
-
 
 async function batchTags(action) {
   const select = $("#batch-tags-select");
@@ -117,10 +114,6 @@ function mergeRow(name, legend, options, chosen) {
     ])),
   ]);
 }
-
-
-
-
 
 function initSelectMode() {
   $("#select-mode-toggle").addEventListener("click", () => {

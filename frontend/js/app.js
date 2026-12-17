@@ -2,19 +2,22 @@
 // own scope and strict mode, as the function wrapped around it gave it.
 import { withIcon } from "./icons.js";
 import {
-  initBackupPanel, initLockedPanels, initPreferencePanels, ensureUnlocked, adminFetch, refreshHttpsSummary,
-  refreshPickerLink, } from "./settings.js"; import { initAddRecipe, addOverlay, discardCurrentDraftFiles,
-  errorDetail, openSharedLink } from "./add_recipe.js"; import { initQuickReference,
-  recipeReferenceMenu } from "./reference.js"; import { initFeeds,
-  feedsPageShown } from "./feeds.js"; import { initHave, haveActive, haveParams, haveCardLine,
-  clearHave } from "./have.js"; import { openCookView, closeCookView, cookZoomOpen,
-  closeCookZoom } from "./cook.js"; import {   clearRecipeHash, closeRecipeDetail, detailOverlay,
-  detailRecipe, detailRecipeId, forgetTicks, initRecipeView, openCookFromLoad, openRecipeDetail,
-  openRecipeFromHash, partHint, renderRecipeDetail, renderRecipeEditForm,
-} from "./recipe.js";
+  adminFetch, ensureUnlocked, initBackupPanel, initLockedPanels, initPreferencePanels, refreshHttpsSummary,
+  refreshPickerLink,
+} from "./settings.js";
+import { addOverlay, discardCurrentDraftFiles, errorDetail, initAddRecipe, openSharedLink } from "./add_recipe.js";
+import { initQuickReference, recipeReferenceMenu } from "./reference.js";
+import { feedsPageShown, initFeeds } from "./feeds.js";
+import { clearHave, haveActive, haveCardLine, haveParams, initHave } from "./have.js";
+import { closeCookView, closeCookZoom, cookZoomOpen, openCookView } from "./cook.js";
+// detailRecipe and detailRecipeId are live bindings: recipe.js alone
+// assigns them; read here, they always show its current values.
 import {
-  initSelectMode, toggleSelect,
-} from "./select.js";
+  clearRecipeHash, closeRecipeDetail, detailOverlay, detailRecipe, detailRecipeId, forgetTicks,
+  initRecipeView, openCookFromLoad, openRecipeDetail, openRecipeFromHash, partHint, renderRecipeDetail,
+  renderRecipeEditForm,
+} from "./recipe.js";
+import { initSelectMode, toggleSelect } from "./select.js";
 import {
   activeFilterCount, BUILTIN_GROUPS, initFilters, loadExpandedGroups, loadTags, loadTimeBuckets,
   renderFilterPanel, renderSidebar, syncClearFiltersButton, tagGroups,

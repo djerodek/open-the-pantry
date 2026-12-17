@@ -36,11 +36,7 @@ def _get_email_settings(db: Session) -> models.EmailIngestSettings:
     """Settings are a singleton row (id=1), created on first access with
     defaults so the rest of the code never has to handle 'not configured
     yet' as a separate case."""
-    settings = db.get(models.EmailIngestSettings, 1)
-    if not settings:
-        settings = singleton(db, models.EmailIngestSettings, enabled=False)
-        db.commit()
-        db.refresh(settings)
+    settings = singleton(db, models.EmailIngestSettings, commit=True, enabled=False)
     return settings
 
 

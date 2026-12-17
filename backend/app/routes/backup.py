@@ -320,11 +320,7 @@ _backup_run_lock = threading.Lock()
 
 
 def _backup_schedule(db: Session) -> models.BackupSchedule:
-    row = db.get(models.BackupSchedule, 1)
-    if row is None:
-        row = singleton(db, models.BackupSchedule, enabled=False, hour=3, keep=7)
-        db.commit()
-        db.refresh(row)
+    row = singleton(db, models.BackupSchedule, commit=True, enabled=False, hour=3, keep=7)
     return row
 
 

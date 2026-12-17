@@ -217,6 +217,40 @@ def test_db_helpers_json_list_singleton_and_ingredient_lines(client):
         client.delete(f"/api/recently-deleted/{r['id']}")
 
 
+def test_singleton_commit_keeps_the_row_it_made(client):
+    """DeepSeek review of 0316-0323: commit=True replaces the get-then-make-
+    then-commit each caller had. The row it makes is committed and read
+    back; one already there isn't committed again."""
+    from app import models
+    from app.database import SessionLocal
+    from app.db_helpers import singleton
+    cols = [c.name for c in models.BackupSchedule.__table__.columns]
+    with SessionLocal() as db:
+        old = db.get(models.BackupSchedule, 1)
+        saved = {c: getattr(old, c) for c in cols} if old else None
+        if old:
+            db.delete(old)
+            db.commit()
+    try:
+        with SessionLocal() as db:
+            row = singleton(db, models.BackupSchedule, commit=True, enabled=False, hour=4, keep=2)
+            assert (row.hour, row.keep) == (4, 2) and not db.new and not db.dirty
+            row.hour = 5                                        # not committed:
+            assert singleton(db, models.BackupSchedule, commit=True) is row
+            db.rollback()
+        with SessionLocal() as db:
+            assert db.get(models.BackupSchedule, 1).hour == 4  # the made row was kept, the change wasn't
+    finally:
+        with SessionLocal() as db:
+            row = db.get(models.BackupSchedule, 1)
+            if saved:
+                for c, v in saved.items():
+                    setattr(row, c, v)
+            elif row is not None:
+                db.delete(row)
+            db.commit()
+
+
 def test_french_messages_are_remembered():
     """review-0316 #8: the same message gives the same French, worked out once."""
     from app import i18n

@@ -870,6 +870,18 @@ def test_preview_shows_the_recipe_marks_seen_and_is_cached(client, web):
     _forget(client, rid)
 
 
+def test_add_without_a_preview_doesnt_keep_the_draft(client, web):
+    """DeepSeek review of 0316-0323: read_post(cache=False). Add saves the
+    recipe at once, so the page it read isn't kept for a preview."""
+    from app import feeds
+    got = _three(web, client)
+    web.page("https://blog.example/beta", recipe_page("Beta bread"), content_type="text/html")
+    r = client.post(f"/api/feed-items/{got['Beta']['id']}/add", headers=H).json()
+    assert r["result"] == "added"
+    assert feeds.preview_cache.get(got["Beta"]["id"], "https://blog.example/beta") is None
+    _forget(client, r["recipe"]["id"])
+
+
 def test_a_cached_draft_cant_be_saved_under_another_item(client, web):
     got = _three(web, client)
     web.page("https://blog.example/alpha", recipe_page("Alpha cake"), content_type="text/html")
