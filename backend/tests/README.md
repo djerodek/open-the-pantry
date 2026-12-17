@@ -8,14 +8,15 @@ with the accessibility scan in `test_accessibility.py`.
 Each file holds the tests for one part of the app; new tests go in the
 file for the part they test. A test for a fixed bug says in its docstring
 what was broken and which patch or review found it, and it failed on the
-code before the fix. (Until 0165, those tests were kept in one file per
-review; they were moved into these files with their history in git.)
+code before the fix.
 
 ## By feature
 
 | Feature | Files |
 |---|---|
-| Recipes: create, edit, delete, list, sort, API limits | `test_api_core.py`, `test_pace_filter.py`, `test_exclusion_filters.py`, `test_seasons.py`, `test_have.py`, `test_servings.py`, `test_showcase_image.py`, `test_recently_deleted.py` |
+| Recipes: create, edit, delete, list, sort, API limits | `test_api_core.py`, `test_pace_filter.py`, `test_exclusion_filters.py`, `test_servings.py`, `test_showcase_image.py`, `test_recently_deleted.py` |
+| In season in Quebec | `test_seasons.py` |
+| What can I make with…, staples | `test_have.py` |
 | Merge and duplicate a recipe | `test_merge.py`, `test_duplicate_recipe.py` |
 | The database (indexes, busy as 503, older databases) | `test_database.py` |
 | Search | `test_search_and_parsing.py`, `test_search_typos.py` |
@@ -79,27 +80,20 @@ have a baseline: until it does, the report lists it as not yet guarded and
 the rules and link readers without Learning, which scores itself in
 Settings.
 
-## Patching after the route split (0140)
+## Patching
 
-The API's routes are in `app/routes/` (`recipes`, `ingest`, `email`,
-`settings`, `backup`, and `common` for what they share); `app/main.py`
-keeps start-up and the middleware. Patch a name in the module that uses
-it: `monkeypatch.setattr(routes.ingest, "ingest_url", …)`, not `main`. A
-helper defined in `common` and imported by a route module is patched in
-that route module. `conftest.app_routes(app)` lists every route, including
-those of the included routers (`app.routes` shows each router as one
-entry).
-
-## Patching after the import split (0186)
-
-`app/ingestion/pdf_ingest.py` was split by job: `pdf_read` (a PDF's text
-and embedded image), `ocr` (Tesseract, layout, columns) and `segment`
-(title, ingredients, steps, the learned model's hook, the size limits).
-`pdf_ingest` still answers for every name, looked up each time, so
-`from app.ingestion.pdf_ingest import _clean_ingredients` and reading
-`pdf_ingest._learned_segmenter` work. To replace a function, patch the
-module that holds it: `monkeypatch.setattr(ocr, "_ocr_once", fake)`.
-Patching it on `pdf_ingest` changes nothing the code calls.
+Patch a name in the module that uses it, not where it came from:
+- The API's routes are in `app/routes/` by area (the
+  [source layout](../../CONTRIBUTING.md#source-layout) lists them);
+  `app/main.py` keeps start-up and the middleware. So
+  `monkeypatch.setattr(routes.ingest, "ingest_url", …)`, not `main`; a
+  helper from `common` is patched in the route module that imports it.
+  `conftest.app_routes(app)` lists every route, including those of the
+  included routers (`app.routes` shows each router as one entry).
+- `app/ingestion/pdf_ingest.py` only answers for the names now in
+  `pdf_read`, `ocr` and `segment`, looked up each time, so reading
+  `pdf_ingest._learned_segmenter` works but patching it there changes
+  nothing: `monkeypatch.setattr(ocr, "_ocr_once", fake)`.
 
 ## Tests that read the source
 
@@ -114,8 +108,8 @@ When a browser test covers the same thing, the source check goes. When a
 refactor breaks a source check, change it to the new structure; don't
 delete it.
 
-The main page's script is split into modules (`app.js`, `settings.js` from
-0188, `add_recipe.js` from 0189). A check over the app's code reads them all through
+The main page's script is split into modules (`app.js` and those in
+`frontend/js/`). A check over the app's code reads them all through
 `conftest.app_source()`, and a rule applied file by file loops over
 `conftest.APP_MODULES`; a new module goes in that list, so the French
 catalogue and the rules cover it.
@@ -125,8 +119,5 @@ CI also runs ESLint's undefined-name check over every page script
 its file lists too), with the versions in `package-lock.json`. Locally:
 `npm ci --ignore-scripts && npx eslint` from the repository's top folder.
 
-It runs ruff over the Python too, with the rules in `backend/ruff.toml`:
-in the app, names used but never defined, unused imports and variables,
-and a function in a loop that reads the loop's variable; in the tests,
-undefined names only. Locally: `cd backend && ruff check .` (the version
-in `requirements-test.txt`).
+It runs ruff over the Python too (rules in `backend/ruff.toml`; the
+version in `requirements-test.txt`). Locally: `cd backend && ruff check .`.

@@ -179,16 +179,14 @@ jours.
   **Dans la bibliothèque**.
 - Les articles écartés ne reviennent pas. Des **règles** (pour tous les
   fils, ou un seul) écartent les nouveaux articles dont le titre contient
-  un mot ou une expression comme « sélection ». Chaque règle a un
-  interrupteur pour la désactiver sans la supprimer et un × pour la
-  supprimer; des virgules en ajoutent plusieurs à la fois (une règle ne
-  peut donc pas contenir de virgule).
-- Après chaque actualisation, les articles pas encore vérifiés sont lus en
-  arrière-plan, une page à la fois (au plus 60 par actualisation). Un
-  article dont la page ne donne pas de recette porte un ⚠ jaune devant son
-  titre (touchez-le pour savoir pourquoi) et est exclu de On mange quoi?;
-  le prévisualiser de nouveau fait un nouvel essai. Un site en panne ou
-  occupé ne marque rien : l'article est réessayé un jour plus tard.
+  un mot ou une expression comme « sélection »; chacune peut être
+  désactivée ou supprimée. Des virgules en ajoutent plusieurs à la fois,
+  donc une règle ne peut pas en contenir.
+- Après chaque actualisation, jusqu'à 60 articles pas encore vérifiés sont
+  lus en arrière-plan. Celui dont la page ne donne pas de recette porte un
+  ⚠ jaune (touchez-le pour savoir pourquoi) et est exclu de On mange quoi?;
+  le prévisualiser fait un nouvel essai. Un site en panne ou occupé ne
+  marque rien, et l'article est réessayé un jour plus tard.
 - Une boîte de recherche filtre l'onglet ouvert; avec le filtre de saison
   activé (Paramètres), les articles qui nomment des produits de saison
   portent la mention **De saison**, d'après le titre et le résumé
@@ -205,9 +203,9 @@ jours.
   cuisson, ingrédient principal) plus les vôtres, suggérées d'après des
   mots-clés en anglais et en français. Une étiquette tapée sur une recette
   disparaît quand plus aucune recette ne l'a. Poisson et Fruits de mer sont
-  distincts, et Végétarien n'est jamais gardé à côté d'une étiquette de
-  viande, de poisson ou de fruits de mer (la viande reste). Au démarrage,
-  une étiquette Fruits de mer à vous est fusionnée dans l'intégrée et
+  distincts; Végétarien n'est jamais gardé à côté d'une étiquette de
+  viande, de poisson ou de fruits de mer. Au démarrage, votre propre
+  étiquette Fruits de mer est fusionnée dans l'intégrée et
   Végétarien quitte les recettes qui ont une étiquette de viande; la
   première fois, les recettes Poisson qui ne nomment que des fruits de mer
   passent à Fruits de mer. Le journal dit combien.
@@ -217,25 +215,24 @@ jours.
   règles.
 - **Ce que je peux faire avec…** (menu ☰) : quelques ingrédients à utiliser;
   les recettes qui en utilisent le plus viennent d'abord. Les produits de
-  base (sel, huile, farine…; Paramètres → Recettes → Produits de base)
-  comptent comme disponibles : tous peuvent être désactivés, ou un à la
-  fois. « Poulet » ne trouve pas le bouillon de poulet; ni synonymes ni traduction (« échalote » n'est
+  base (sel, huile, farine…; Paramètres → Recettes) comptent comme
+  disponibles, tous ou ceux qui restent activés. « Poulet » ne trouve pas
+  le bouillon de poulet; ni synonymes ni traduction (« échalote » n'est
   pas « oignon vert », « chicken » n'est pas « poulet »).
 - **La recherche** couvre titres, ingrédients, étapes, notes et étiquettes
   (pas le texte original importé), pardonne les fautes de frappe,
   accepte `-mot` pour exclure un mot, et met la meilleure correspondance en
   premier (ⓘ à côté). Les filtres et le regroupement sont dans le menu ☰;
   un filtre touché deux fois exclut ses recettes. **De saison au Québec**
-  (à activer dans les Paramètres) garde les recettes avec des fruits et
+  (Paramètres → Cet appareil) garde les recettes avec des fruits et
   légumes du Québec en haute saison ce mois-ci (calendrier de Mangez
   Québec; ni produits de serre, ni pommes de terre, ail, oignons ou fines
   herbes).
 - **Sur une recette** : évaluations, portions, temps de cuisson noté, notes
-  personnelles;
-  ajustement ½ / 1× / 2×; conversions **Poids** et **Volumes** d'après une
-  table d'environ 220 ingrédients, qui laissent une ligne telle qu'écrite
-  quand aucune conversion n'est sûre; garder l'écran allumé (il faut
-  HTTPS); cases à cocher facultatives.
+  personnelles; ajustement ½ / 1× / 2×; conversions **Poids** et
+  **Volumes** d'après une table d'environ 220 ingrédients, qui laissent une
+  ligne telle qu'écrite quand aucune conversion n'est sûre; garder l'écran
+  allumé (il faut HTTPS); cases à cocher facultatives.
 - **Mode cuisine**, depuis une recette : seulement les ingrédients et les
   étapes (puis les notes), côte à côte et plus gros, l'écran gardé allumé.
   À l'horizontale seulement. Un toucher coche une ligne (cases à cocher
@@ -257,19 +254,19 @@ jours.
 ### On mange quoi? (facultatif)
 
 Une petite page sur le port 8091 qui choisit une recette au hasard parmi vos
-choix, et ne peut changer ni vos recettes ni vos fils : une puce touchée
-deux fois exclut ses recettes (« souper, pas de poisson »), De saison garde
-les produits du Québec de ce mois, et **Pas celle-ci** masque une recette
-sur cet appareil. Un sélecteur Bibliothèque / Fils choisit plutôt parmi les
-articles de la page Fils ni écartés ni ajoutés, sauf ceux dont la recette
-n'a pas pu être lue (ceux pas encore vérifiés comptent jusqu'à ce qu'ils le
-soient; seul De saison s'applique; toucher un article lit sa recette,
-ajoutée depuis la page Fils). Activez-la dans Paramètres → On mange quoi?.
+choix et ne peut changer ni vos recettes ni vos fils. Une puce touchée deux
+fois exclut ses recettes (« souper, pas de poisson »), De saison garde les
+produits du Québec de ce mois, et **Pas celle-ci** masque une recette sur
+cet appareil. Sur Fils, elle choisit un article de la page Fils ni écarté,
+ni ajouté, ni marqué ⚠ (seul De saison s'applique); sa recette s'ajoute
+depuis la page Fils. Activez-la dans Paramètres → On mange quoi?.
+
 **Elle n'a pas de connexion** : quiconque peut joindre le port peut lire
 toutes les recettes qu'elle peut choisir, notes comprises, les télécharger
 depuis Partager (sauf l'envoi du PDF par courriel), et lire ces articles. Si
 le 8091 est pris, publiez un autre port (p. ex. `"9000:8091"`) et réglez
-`RECIPE_APP_PICKER_PUBLIC_PORT: "9000"`; derrière un mandataire, réglez
+`RECIPE_APP_PICKER_PUBLIC_PORT: "9000"`; si c'est le 8090,
+`RECIPE_APP_MAIN_PUBLIC_PORT`. Derrière un mandataire, réglez
 `RECIPE_APP_PICKER_PUBLIC_URL` et `RECIPE_APP_PUBLIC_URL`.
 
 ### Sauvegarde et restauration

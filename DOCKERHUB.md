@@ -46,7 +46,7 @@ Save as `docker-compose.yml`:
         #   # Optional: email ingest can create its own key in Settings.
         #   # Set this only to keep the key outside ./data.
         #   RECIPE_APP_ENCRYPTION_KEY: "see-SECURITY.md"
-        #   # Recommended if anything beyond you can reach this.
+        #   # Only behind a proxy that adds it as X-API-Key.
         #   RECIPE_APP_API_KEY: "a-long-random-string"
 
 Then:
@@ -95,7 +95,8 @@ several user accounts.
 - **On a recipe**: ½ / 1× / 2× scaling, and As written / Weights / Volumes
   (volumes as grams, or weights as cups and spoons); notes; keep the screen
   awake (needs HTTPS); checkboxes to tick off ingredients and steps
-  (Settings, off by default).
+  (Settings, off by default). **Cooking mode**: ingredients beside the
+  steps, larger, in landscape, the screen kept on.
 - **Quick reference** (top bar and each recipe, offline): baking and
   cooking substitutions, and meat roasting times with Health Canada's safe
   internal temperatures, in °F or °C, with a search box.

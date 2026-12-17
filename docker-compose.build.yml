@@ -38,4 +38,5 @@ services:
       TZ: "UTC"
     #   # Optional; Settings can create encryption.key instead. See SECURITY.md.
     #   RECIPE_APP_ENCRYPTION_KEY: "paste-generated-key-here"
+    #   # Only behind a reverse proxy that adds it as X-API-Key (SECURITY.md).
     #   RECIPE_APP_API_KEY: "choose-a-long-random-string"

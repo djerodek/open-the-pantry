@@ -15,7 +15,7 @@ services:
       # then). To use https://name with no port, change the left side to
       # 443 if nothing else on this machine uses it.
       - "8443:8443"
-      # The read-only What to eat? page, once switched on in Settings ->
+      # The What to eat? page, once switched on in Settings ->
       # What to eat? (nothing listens here until then). Docker reserves the
       # left-hand port even while the page is off, so if something else on
       # this machine already uses 8091 the container won't start: change the
@@ -31,10 +31,10 @@ services:
         required: false
     volumes:
       - ./data:/app/data     # SQLite DB + uploaded images/PDFs, persists across updates
-      # Optional: keep Settings -> Backup & export -> Automatic backups on
-      # another disk (a failed disk would otherwise take the data and its
-      # backups together). Uncomment, change the left side, and uncomment
-      # RECIPE_APP_BACKUP_DIR under environment: below.
+      # Optional: keep Automatic backups (Settings -> Backup, restore and
+      # import) on another disk (a failed disk would otherwise take the data
+      # and its backups together). Uncomment, change the left side, and
+      # uncomment RECIPE_APP_BACKUP_DIR under environment: below.
       # - /path/on/another/disk/pantry-backups:/app/backups
     restart: unless-stopped
     # Optional resource limits. Measured worst case: about 3.4 GB with three
@@ -63,9 +63,8 @@ services:
     #   # SECURITY.md, "Other websites can't use the app through your browser".
     #   RECIPE_APP_ALLOWED_HOSTS: "pantry.example.com"
     #
-    #   # Strongly recommended if you enable email ingest -- see
-    #   # SECURITY.md. Requires a client or reverse proxy that sends the
-    #   # X-API-Key header.
+    #   # Only behind a reverse proxy that adds an X-API-Key header with
+    #   # this value: the pages don't send it (SECURITY.md).
     #   RECIPE_APP_API_KEY: "choose-a-long-random-string"
     #
     #   # Only with the backups volume line above: where Automatic backups go.
@@ -74,3 +73,7 @@ services:
     #   # Only if the What to eat? line under ports: publishes another
     #   # number than 8091 (e.g. "9000:8091"): that number.
     #   RECIPE_APP_PICKER_PUBLIC_PORT: "9000"
+    #
+    #   # Only if the 8090 line under ports: publishes another number: that
+    #   # number, for What to eat?'s links back to the app.
+    #   RECIPE_APP_MAIN_PUBLIC_PORT: "9090"

@@ -114,10 +114,10 @@ A backup doesn't contain `encryption.key`, `admin-password.json` or
 - **By email**, and **from recipe blogs' feeds**: see below.
 
 A single recipe opens a review screen beside the text that was read;
-batches, emails, feeds and imports are saved as *To review*. Incomplete recipes
-(no steps, or no ingredients) are refused with another way in, and a link
-or title already in your library is pointed out. French recipes are read
-like English ones.
+batches, emails, feeds and imports are saved as *To review*. A recipe with
+no steps or no ingredients is refused with another way in, and a link or
+title already in your library is pointed out. French recipes are read like
+English ones.
 
 ### Email ingest (optional)
 
@@ -149,14 +149,13 @@ posts from the last 30 days.
   *To review* with the post's photo (else the feed's thumbnail). A post
   already in your library shows **In library**.
 - Dismissed posts don't come back. **Rules** (for every feed, or one feed)
-  dismiss new posts whose title has a word or phrase such as "roundup".
-  Each rule has a switch to turn it off without deleting it and an × to
-  delete it; commas add several at once (so a rule can't contain a comma).
-- After each refresh, posts not yet checked are read in the background,
-  one page at a time (at most 60 a refresh). A post whose page gives no
-  recipe gets a yellow ⚠ before its title (tap it for why) and is left
-  out of What to eat?; previewing it again tries once more. A site that is
-  down or busy marks nothing: the post is tried again a day later.
+  dismiss new posts whose title has a word or phrase such as "roundup"; each
+  can be switched off or deleted. Commas add several at once, so a rule
+  can't contain one.
+- After each refresh, up to 60 unchecked posts are read in the background.
+  One whose page gives no recipe gets a yellow ⚠ (tap it for why) and is
+  left out of What to eat?; previewing it tries again. A site that is down
+  or busy marks nothing, and the post is tried a day later.
 - A search box narrows the open tab; with the season filter on (Settings),
   posts naming produce in season get an **In season** mark, read from the
   title and summary only.
@@ -169,25 +168,24 @@ posts from the last 30 days.
 - **Tags** in three built-in groups (meal type, cooking style, main
   ingredient) plus your own, suggested from keywords in English and French.
   A tag typed on a recipe goes when no recipe has it any more. Fish and
-  Seafood are separate, and Vegetarian is never kept beside a meat, fish
-  or seafood tag (the meat stays). At start-up, a Seafood tag of your own
-  is merged into the built-in one and Vegetarian leaves recipes with a
-  meat tag; the first time, Fish recipes that only name seafood move to
-  Seafood. The log says how many.
+  Seafood are separate; Vegetarian is never kept beside a meat, fish or
+  seafood tag. At start-up, your own Seafood tag is merged into the
+  built-in one and Vegetarian leaves recipes with a meat tag; the first
+  time, Fish recipes that only name seafood move to Seafood. The log says
+  how many.
 - **Learning** (Settings → Learning) trains two small models on your
   corrected recipes, for reading imports and for tags; Settings shows how
   each scores against the rules.
 - **What can I make with…** (☰ menu): a few ingredients you want to use;
   recipes using the most of them come first. Staples (salt, oil, flour…;
-  Settings → Recipes → Staples) count as on hand: all of them can be
-  switched off, or one at a time.
+  Settings → Recipes) count as on hand, all of them or the ones left on.
   "Chicken" doesn't find chicken broth; no synonyms or translation
   ("scallion" isn't "green onion", "poulet" isn't "chicken").
 - **Search** covers titles, ingredients, steps, notes and tags (not the
   original imported text), forgives typos, takes `-word` to leave a
   word out, and puts the best match first (ⓘ beside it). Filters and
   grouping are in the ☰ menu; a filter tapped twice leaves its recipes
-  out. **In season in Quebec** (turned on in Settings) keeps recipes with
+  out. **In season in Quebec** (Settings → This device) keeps recipes with
   Quebec produce in high season this month (Mangez Québec's calendar; not
   greenhouse produce, potatoes, garlic, onions or herbs).
 - **On a recipe**: ratings, servings, logged cook time, notes; ½ / 1× / 2×
@@ -211,18 +209,19 @@ posts from the last 30 days.
 
 ### What to eat? (optional)
 
-A small page on port 8091 that picks a random recipe from your choices, and
-can't change your recipes or feeds: a chip tapped twice leaves its recipes
+A small page on port 8091 that picks a random recipe from your choices and
+can't change your recipes or feeds. A chip tapped twice leaves its recipes
 out ("dinner, no fish"), In season keeps this month's Quebec produce, and
-**Not this one** hides a recipe on that device. A Library / Feeds switch
-picks instead from the posts on the Feeds page not dismissed or added, minus
-those whose recipe couldn't be read (posts not checked yet count until they
-are; In season only applies; tapping one reads its recipe, added from the
-Feeds page). Turn it on in Settings → What to eat?. **It has no login**:
-anyone who can reach the port can read every recipe it can pick, notes
-included, and download it from Share (all but Email PDF), and read those
-feed posts. If 8091 is taken, publish another port (e.g. `"9000:8091"`) and
-set `RECIPE_APP_PICKER_PUBLIC_PORT: "9000"`; behind a proxy, set
+**Not this one** hides a recipe on that device. Switched to Feeds, it picks
+a post from the Feeds page that isn't dismissed, added or marked ⚠ (only
+In season applies); its recipe is added from the Feeds page. Turn it on in
+Settings → What to eat?.
+
+**It has no login**: anyone who can reach the port can read every recipe it
+can pick, notes included, download it from Share (all but Email PDF), and
+read those feed posts. If 8091 is taken, publish another port (e.g.
+`"9000:8091"`) and set `RECIPE_APP_PICKER_PUBLIC_PORT: "9000"`; if 8090 is,
+`RECIPE_APP_MAIN_PUBLIC_PORT`. Behind a proxy, set
 `RECIPE_APP_PICKER_PUBLIC_URL` and `RECIPE_APP_PUBLIC_URL`.
 
 ### Backup and restore

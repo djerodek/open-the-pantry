@@ -31,15 +31,14 @@ run uses a temporary data folder.
 ## CI
 
 CI (`.github/workflows/ci.yml`) runs on every push, every Sunday, and on
-demand. It runs both test suites, a Python lint (ruff: undefined names,
-unused imports, loop-variable closures), an undefined-name check of the
-page scripts (ESLint), an audit of the Python dependencies (the app's and the
-tests') and of ESLint's npm packages (moderate advisories and worse), and a
-Docker build that is started
-and checked. The image is published only once those pass,
-so the weekly run refreshes it with the newest base image, trusted roots
-and Chrome version (the browser name link imports send). GitHub pauses
-scheduled runs after 60 days without a commit.
+demand: both test suites; a Python lint (ruff: undefined names, unused
+imports, loop-variable closures); an undefined-name check of the page
+scripts (ESLint); an audit of the Python dependencies (the app's and the
+tests') and of ESLint's npm packages (moderate advisories and worse); and
+a Docker build that is started and checked. The image is published only
+once those pass, so the weekly run refreshes it with the newest base
+image, trusted roots and Chrome version (the browser name link imports
+send). GitHub pauses scheduled runs after 60 days without a commit.
 
 ## Source layout
 
@@ -48,9 +47,10 @@ backend/app/        FastAPI app (main.py: start-up, middleware), models, backup,
                     feeds.py (feed fetching, parsing, refresh, retention), have.py (What can I make with…),
                     seasons.py (In season in Quebec), db_helpers.py (settings rows, JSON lists,
                     ingredient lines by recipe)
-  routes/           the API by area: recipes, tags, have (What can I make with…), ingest, email, settings,
-                    backup, feeds; common.py shared
-  ingestion/        link, PDF (pdf_read), OCR (ocr), segmentation into title, ingredients and steps (segment) and email reading; tagging
+  routes/           the API by area: recipes, tags, have (What can I make with…), ingest, email,
+                    settings (with Learning), backup, feeds; common.py shared
+  ingestion/        link, PDF (pdf_read), OCR (ocr), segmentation into title, ingredients and
+                    steps (segment), Word/text files (document_read), email reading; tagging
   ml/               Settings -> Learning (numpy only)
   templates/        the print/PDF/HTML template
 backend/tests/      server tests; corpus/: import corpus cases
@@ -97,8 +97,8 @@ touches that area. A move changes no code:
 
 ## Logs while debugging
 
-Each entry is tagged by area: `otp.scan`, `otp.email`, `otp.url`, `otp.ocr`,
-`otp.feeds` and `otp.client` (errors from the pages), e.g.
+Each entry is tagged by area, such as `otp.scan`, `otp.email`, `otp.url`,
+`otp.ocr`, `otp.feeds` and `otp.client` (errors from the pages), e.g.
 `docker logs open-the-pantry 2>&1 | grep otp.scan`. `RECIPE_APP_LOG_LEVEL`
 is `DEBUG` for more detail, `WARNING` for less. The log file rotates at
 1 MB, with 3 old files kept.

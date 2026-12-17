@@ -33,14 +33,14 @@ et chaque exécution utilise un dossier de données temporaire.
 ## Intégration continue
 
 L'intégration continue (`.github/workflows/ci.yml`) s'exécute à chaque
-envoi, chaque dimanche et sur demande. Elle lance les deux suites de
-tests, une vérification du code Python (ruff : noms non définis,
-importations inutilisées, fonctions qui lisent une variable de boucle),
-une vérification des noms non définis dans les scripts des pages
-(ESLint), un audit des dépendances Python (celles de l'application et des
-tests) et des paquets npm d'ESLint (avis modérés et plus graves), et une
-construction Docker démarrée et
-vérifiée. L'image n'est publiée qu'une fois ces étapes réussies;
+envoi, chaque dimanche et sur demande : les deux suites de tests; une
+vérification du code Python (ruff : noms non définis, importations
+inutilisées, fonctions qui lisent une variable de boucle); une
+vérification des noms non définis dans les scripts des pages (ESLint); un
+audit des dépendances Python (celles de l'application et des tests) et
+des paquets npm d'ESLint (avis modérés et plus graves); et une
+construction Docker démarrée et vérifiée. L'image n'est publiée qu'une
+fois ces étapes réussies;
 l'exécution hebdomadaire la reconstruit donc avec l'image de base, les
 racines et la version de Chrome les plus récentes (le nom de navigateur
 qu'envoient les importations par lien). GitHub suspend les exécutions
@@ -54,8 +54,9 @@ backend/app/        application FastAPI (main.py : démarrage, middleware), mod�
                     seasons.py (De saison au Québec), db_helpers.py (lignes de réglages, listes
                     JSON, lignes d'ingrédients par recette)
   routes/           l'API par domaine : recettes, étiquettes, have (Ce que je peux faire avec…), importation,
-                    courriel, paramètres, sauvegarde, fils; common.py partagé
-  ingestion/        lecture des liens, PDF (pdf_read), OCR (ocr), découpage en titre, ingrédients et étapes (segment) et courriels; étiquetage
+                    courriel, paramètres (avec l'apprentissage), sauvegarde, fils; common.py partagé
+  ingestion/        lecture des liens, PDF (pdf_read), OCR (ocr), découpage en titre, ingrédients
+                    et étapes (segment), fichiers Word et texte (document_read), courriels; étiquetage
   ml/               Paramètres -> Apprentissage (numpy seulement)
   templates/        le gabarit d'impression/PDF/HTML
 backend/tests/      tests du serveur; corpus/ : cas du corpus d'importation
@@ -104,8 +105,9 @@ une modification touche ce domaine. Un déplacement ne change aucun code :
 
 ## Le journal pendant le débogage
 
-Chaque entrée porte l'étiquette de son domaine : `otp.scan`, `otp.email`,
-`otp.url`, `otp.ocr`, `otp.feeds` et `otp.client` (les erreurs des pages), p. ex.
+Chaque entrée porte l'étiquette de son domaine, comme `otp.scan`,
+`otp.email`, `otp.url`, `otp.ocr`, `otp.feeds` et `otp.client` (les erreurs
+des pages), p. ex.
 `docker logs open-the-pantry 2>&1 | grep otp.scan`. `RECIPE_APP_LOG_LEVEL`
 vaut `DEBUG` pour plus de détails, `WARNING` pour moins. Le fichier du
 journal tourne à 1 Mo, et 3 anciens fichiers sont gardés.
