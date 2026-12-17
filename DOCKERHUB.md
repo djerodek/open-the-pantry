@@ -97,7 +97,8 @@ several user accounts.
   (volumes as grams, or weights as cups and spoons); notes; keep the screen
   awake (needs HTTPS); checkboxes to tick off ingredients and steps
   (Settings, off by default). **Cooking mode**: ingredients beside the
-  steps, larger, in landscape, the screen kept on.
+  steps, larger, in landscape, the screen kept on. **More like this**:
+  recipes sharing its less common ingredients, tags or title words.
 - **Quick reference** (top bar and each recipe, offline): baking and
   cooking substitutions, and meat roasting times with Health Canada's safe
   internal temperatures, in °F or °C, with a search box.

@@ -1240,6 +1240,34 @@ def test_a_time_limit_in_the_search_box_sets_the_time_filter(server, api, page):
     wait_until(pg, f"{cards}.length === 2")
 
 
+def test_more_like_this_opens_a_similar_recipe(server, api, page):
+    """Owner, 2026-12-17: at the foot of a recipe, the recipes most like it
+    (similar.py), with what they share; a title opens it in place."""
+    sfx = uuid.uuid4().hex[:6]
+    spice = f"berbere{sfx}"
+    lines = lambda *xs: [{"raw_line": x} for x in xs]                  # noqa: E731
+    a = add_recipe(api, f"Misir wat {sfx}", ingredients=lines("2 cups red lentils", f"2 tbsp {spice}", "1 onion"))
+    b = add_recipe(api, f"Doro wat {sfx}", ingredients=lines("6 chicken legs", f"3 tbsp {spice}", "2 onions"))
+    # Others, as in a library: in one of two recipes, what they share would
+    # be common to the whole library, and worth little (similar.py).
+    others = [add_recipe(api, f"Other {i} {uuid.uuid4().hex[:6]}") for i in range(4)]
+    try:
+        p = page()
+        pg = p.page
+        pg.goto(server["url"] + f"/#recipe-{a['id']}")
+        pg.wait_for_selector(".more-like-this li")
+        first = ".more-like-this li:first-child"
+        assert pg.inner_text(f"{first} a") == b["title"]
+        assert pg.inner_text(f"{first} .field-hint") == f"Shares: {spice}, onion"
+        pg.click(f"{first} a")
+        wait_until(pg, f"document.querySelector('#recipe-detail-heading')?.textContent === {b['title']!r}")
+        pg.wait_for_selector(".more-like-this li")
+        assert pg.inner_text(".more-like-this li:first-child a") == a["title"]
+    finally:
+        for r in (a, b, *others):
+            api.delete(f"/api/recipes/{r['id']}")
+
+
 def test_unsaved_notes_survive_closing_with_the_notes_button(server, api, page):
     """Claude review of 0228: since 0227, closing the editor with the Notes
     button threw away what was typed. It stays, and the editor reopens with

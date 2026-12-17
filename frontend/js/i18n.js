@@ -547,6 +547,8 @@
     "Increase text size": "Augmenter la taille du texte",
     "Recipe list": "Liste des recettes",
     "{1}: left out": "{1} : exclu",
+    "More like this": "Dans le même genre",
+    "Shares: {1}": "En commun : {1}",
     "Search tips": "Conseils de recherche",
     "Every word must match, from its start: ": "Chaque mot doit correspondre, depuis son début : ",
     " finds chicken.": " trouve chicken.",

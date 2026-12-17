@@ -192,7 +192,9 @@ posts from the last 30 days.
 - **On a recipe**: ratings, servings, logged cook time, notes; ½ / 1× / 2×
   scaling; **Weights** and **Volumes** conversions from a table of about
   220 ingredients, which leave a line as written when no conversion is
-  safe; keep the screen awake (needs HTTPS); optional checkboxes.
+  safe; keep the screen awake (needs HTTPS); optional checkboxes. At the
+  foot, **More like this**: recipes sharing its less common ingredients,
+  tags or title words (not staples), with what they share.
 - **Cooking mode**, from a recipe: only the ingredients and steps (then the
   notes), side by side and larger, the screen kept on. Landscape only. A tap
   ticks a line (with checkboxes on), a long press shows it full screen; the

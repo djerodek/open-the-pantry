@@ -234,7 +234,10 @@ jours.
   personnelles; ajustement ½ / 1× / 2×; conversions **Poids** et
   **Volumes** d'après une table d'environ 220 ingrédients, qui laissent une
   ligne telle qu'écrite quand aucune conversion n'est sûre; garder l'écran
-  allumé (il faut HTTPS); cases à cocher facultatives.
+  allumé (il faut HTTPS); cases à cocher facultatives. Au bas, **Dans le
+  même genre** : les recettes qui partagent ses ingrédients moins courants,
+  ses étiquettes ou les mots de son titre (pas les produits de base), avec
+  ce qu'elles ont en commun.
 - **Mode cuisine**, depuis une recette : seulement les ingrédients et les
   étapes (puis les notes), côte à côte et plus gros, l'écran gardé allumé.
   À l'horizontale seulement. Un toucher coche une ligne (cases à cocher

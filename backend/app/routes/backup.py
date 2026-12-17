@@ -25,6 +25,7 @@ from ..backup import build_database_backup, build_pdf_bundle, settings_blanked, 
 from .. import scheduled_backup
 from .. import crypto
 from .. import have
+from .. import similar
 from .. import picker
 from .. import search
 from .. import duplicates
@@ -820,6 +821,7 @@ def restore_backup(payload: schemas.RestoreRequest):
         # changed it part way.
         search.forget_vocabulary()
         have.forget_names()
+        similar.forget()
         picker.forget_languages()
         threading.Thread(target=picker.warm_languages, daemon=True, name="picker-languages").start()
         if staged and not replaced:

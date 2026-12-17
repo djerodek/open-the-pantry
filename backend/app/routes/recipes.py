@@ -23,6 +23,7 @@ from .. import search
 from .. import seasons
 from .. import have as have_mod
 from .. import duplicates
+from .. import similar
 from ..ml import service as learning
 from ..file_validation import safe_join
 from ..tag_cleanup import drop_unused_tags
@@ -353,6 +354,16 @@ def recipe_review_hints(recipe_id: schemas.DbId, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Recipe not found")
     uncertain = learning.uncertain_lines(recipe.raw_text) if recipe.raw_text else None
     return review.hints(recipe, uncertain)
+
+
+@router.get("/api/recipes/{recipe_id}/similar")
+def recipe_similar(recipe_id: schemas.DbId, db: Session = Depends(get_db)):
+    """More like this (similar.py): up to six recipes, best first, with
+    what each shares with this one."""
+    found = similar.similar(db, recipe_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+    return {"similar": found}
 
 
 @router.post("/api/recipes/{recipe_id}/reviewed", response_model=schemas.RecipeOut)

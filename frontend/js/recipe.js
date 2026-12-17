@@ -768,6 +768,38 @@ function renderRecipeDetail(recipe) {
       }),
     ]),
   ]));
+  loadMoreLikeThis(recipe.id);
+}
+
+// More like this (owner, 2026-12-17; similar.py): up to six recipes that
+// share this one's ingredients, tags or title words, with what they share.
+// Last in the view, after the recipe; nothing shown when none is alike.
+// A title opens that recipe in place (no history entry, as a card does).
+async function loadMoreLikeThis(id) {
+  let found = [];
+  try {
+    const res = await fetch(`${API}/recipes/${id}/similar`);
+    if (res.ok) found = (await res.json()).similar || [];
+  } catch { /* offline: the section is left out */ }
+  const view = $("#recipe-detail-body .recipe-detail");
+  if (!found.length || detailRecipeId !== id || !view || view.querySelector(".more-like-this")) return;
+  view.appendChild(el("section", { class: "more-like-this", "aria-labelledby": "more-like-this-heading" }, [
+    el("h2", { id: "more-like-this-heading", text: tx("More like this") }),
+    el("ul", {}, found.map((s) => {
+      const shared = [...s.ingredients, ...s.tags.map((t) => tagLabel(t))];
+      return el("li", {}, [
+        el("a", {
+          href: `#recipe-${s.id}`, text: s.title,
+          onclick: (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;   // a new tab or window
+            e.preventDefault();
+            openRecipeDetail(s.id);
+          },
+        }),
+        shared.length ? el("span", { class: "field-hint", text: tx("Shares: {1}", { 1: shared.join(", ") }) }) : null,
+      ]);
+    })),
+  ]));
 }
 
 function initRecipeView() {

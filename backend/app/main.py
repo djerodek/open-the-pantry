@@ -35,6 +35,7 @@ from . import admin_lock
 from . import picker
 from . import search
 from . import have
+from . import similar
 from . import restore as restore_mod
 from . import feeds as feeds_mod
 from .ml import service as learning
@@ -517,6 +518,7 @@ async def retrain_after_changes(request: Request, call_next):
         # a typo and "corrected" into another one.
         search.forget_vocabulary()
         have.forget_names()          # What can I make with…'s suggestions (0278)
+        similar.forget()             # More like this
     return response
 
 
