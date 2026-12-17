@@ -504,7 +504,7 @@ def _build_database_backup_locked(dest_zip_path: str, tmp_db: str, blank: bool =
         recipe_count = snap.execute("SELECT COUNT(*) FROM recipes WHERE deleted_at IS NULL").fetchone()[0]
         referenced = sorted({
             r[0] for r in snap.execute("SELECT image_path FROM recipes WHERE image_path IS NOT NULL")
-        })
+        } | {r[0] for r in snap.execute("SELECT filename FROM recipe_files")})
 
     upload_names, missing = [], []
     for name in referenced:

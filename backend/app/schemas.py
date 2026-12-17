@@ -13,20 +13,28 @@ SQL_INT_MIN, SQL_INT_MAX = -2**63, 2**63 - 1
 DbInt = Annotated[int, Field(ge=SQL_INT_MIN, le=SQL_INT_MAX)]        # body fields, list items
 DbId = Annotated[int, Path(ge=SQL_INT_MIN, le=SQL_INT_MAX)]          # path parameters
 
-from .file_validation import is_safe_stored_filename
+from .file_validation import PHOTO_EXTENSIONS, is_safe_stored_filename
 
 
 def _validate_stored_filename(v):
     """Filename fields accept only names this app generated. Without this,
     os.path.join() would let an absolute path or a traversal escape the
     uploads directory -- see file_validation.is_safe_stored_filename.
-    These fields name a recipe's photo, so a PDF draft's name is refused
-    too (it was accepted and then served from /uploads; security audit of
-    0140)."""
+    These fields name a recipe's photo, so a document's name is refused
+    too (a PDF draft's was accepted and then served from /uploads; security
+    audit of 0140)."""
     if v is None or v == "":
         return None
-    if not is_safe_stored_filename(v) or v.endswith(".pdf"):
+    if not is_safe_stored_filename(v) or not v.endswith(PHOTO_EXTENSIONS):
         raise ValueError("invalid image reference")
+    return v
+
+
+def _validate_original(v):
+    """A kept original's draft name (originals.py): one the app generated,
+    "orig-…"."""
+    if not isinstance(v, str) or not is_safe_stored_filename(v) or not v.startswith("orig-"):
+        raise ValueError("invalid file reference")
     return v
 
 
@@ -96,6 +104,23 @@ def fit_recipe(fields: dict, ingredients: list[dict], steps: list[str]):
         fitted.append(ing)
     return out, fitted, [s[:20_000] if isinstance(s, str) else s for s in steps[:500]]
 
+MAX_ORIGINALS = 10           # a photo import's most photos (ingest.MAX_COMBINED_IMAGES)
+
+
+class OriginalIn(BaseModel):
+    file: str
+    name: Optional[str] = Field(default=None, max_length=300)
+    _check_file = field_validator("file")(_validate_original)
+
+
+class OriginalOut(BaseModel):
+    id: int
+    kind: str
+    name: Optional[str] = None
+    size: int = 0
+
+    model_config = ConfigDict(from_attributes=True)
+
 
 class RecipeCreate(BaseModel):
     title: str = Field(..., max_length=500)
@@ -126,6 +151,9 @@ class RecipeCreate(BaseModel):
     ingredients: list[IngredientIn] = Field(default_factory=list, max_length=500)
     steps: list[Annotated[str, Field(max_length=20_000)]] = Field(default_factory=list, max_length=500)
     tags: list[TagIn] = Field(default_factory=list, max_length=50)
+    # The files the draft was read from (originals.py), as the import
+    # answered them; kept with the recipe.
+    originals: list[OriginalIn] = Field(default_factory=list, max_length=MAX_ORIGINALS)
 
     _check_image_path = field_validator("image_path")(_validate_stored_filename)
 
@@ -269,6 +297,7 @@ class RecipeOut(BaseModel):
     ingredients: list[IngredientOut] = []
     steps: list[StepOut] = []
     tags: list[TagOut] = []
+    originals: list[OriginalOut] = []
 
     model_config = ConfigDict(from_attributes=True)
 

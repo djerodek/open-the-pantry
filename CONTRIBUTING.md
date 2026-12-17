@@ -46,6 +46,7 @@ send). GitHub pauses scheduled runs after 60 days without a commit.
 backend/app/        FastAPI app (main.py: start-up, middleware), models, backup, HTTPS, picker,
                     feeds.py (feed fetching, parsing, refresh, retention), have.py (What can I make with…),
                     seasons.py (In season in Quebec), similar.py (More like this),
+                    originals.py (the files a recipe was read from),
                     db_helpers.py (settings rows, JSON lists, ingredient lines by recipe)
   routes/           the API by area: recipes, tags, have (What can I make with…), ingest, email,
                     settings (with Learning), backup, feeds; common.py shared

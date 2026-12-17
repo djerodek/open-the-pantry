@@ -29,7 +29,10 @@ def test_a_document_attachment_gives_the_recipe(tmp_path, data, mime, name):
     assert result["title"].startswith("Mailed") and "pancakes" in result["title"]
     assert [i["raw_line"] for i in result["ingredients"]][:2] == ["1 cup flour", "2 eggs"]
     assert "#" not in result["raw_text"]
-    assert os.listdir(tmp_path) == []                     # nothing left behind
+    # Only the attachment, kept to go with the recipe (originals.py, 0328).
+    kept = result["originals"]
+    assert [k["name"] for k in kept] == [name] and os.listdir(tmp_path) == [kept[0]["file"]]
+    assert kept[0]["file"].endswith(".docx" if name and name.endswith(".docx") else ".txt")
 
 
 def test_a_document_that_isnt_one_is_tried_and_named(tmp_path):

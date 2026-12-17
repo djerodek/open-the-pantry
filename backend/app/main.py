@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 import anyio
 from fastapi import FastAPI, Request
-from fastapi.responses import Response, JSONResponse
+from fastapi.responses import PlainTextResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import sqlalchemy.exc
 from . import models, schemas
@@ -39,7 +39,7 @@ from . import similar
 from . import restore as restore_mod
 from . import feeds as feeds_mod
 from .ml import service as learning
-from .file_validation import MAX_UPLOAD_BYTES
+from .file_validation import MAX_UPLOAD_BYTES, PHOTO_EXTENSIONS
 from .routes import common, backup as backup_routes, email as email_routes, feeds as feeds_routes, ingest as ingest_routes, recipes as recipes_routes, settings as settings_routes
 from .routes import have as have_routes, tags as tags_routes
 from .routes.backup import _scheduled_backup_loop
@@ -131,11 +131,12 @@ def _sweep_orphaned_upload_files():
         return
     db = SessionLocal()
     try:
-        # Recently deleted recipes keep their photos until deleted for good.
+        # Recently deleted recipes keep their photos until deleted for good,
+        # and their kept originals (originals.py).
         referenced = {
             r[0] for r in db.query(models.Recipe.image_path).execution_options(include_deleted=True)
             .filter(models.Recipe.image_path.isnot(None)).all()
-        }
+        } | {r[0] for r in db.query(models.RecipeFile.filename).all()}
     finally:
         db.close()
 
@@ -810,6 +811,12 @@ def _security_headers(request: Request, response):
         f"img-src {images}; font-src 'self'; "
         f"connect-src {connect}; manifest-src 'self'; worker-src 'self'; "
         "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+    if request.url.path.startswith("/api/recipe-files/"):
+        # A kept original (originals.py): in a sandbox, its own origin with
+        # no scripts or forms, and nothing it can load. Documents are
+        # downloaded; browsers won't show a PDF in a sandbox.
+        response.headers["Content-Security-Policy"] = (
+            "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'")
     response.headers["X-Frame-Options"] = "DENY"
     # Served as the type it's labelled, never sniffed into another (photos
     # and drafts under /uploads and /tmp-preview; security audit of 0140).
@@ -833,6 +840,18 @@ async def app_files_revalidate(request: Request, call_next):
     if request.method == "GET" and not path.startswith(("/api/", "/uploads/", "/tmp-preview/")) and path != "/healthz":
         response.headers["Cache-Control"] = "no-cache"
     return response
+
+
+# /uploads and /tmp-preview serve photos only. Kept originals (a PDF, Word or
+# text file a recipe was read from; originals.py) sit in the same folders,
+# so full backups and restores carry them, and are served only by
+# GET /api/recipe-files/{id}, as downloads in a sandbox.
+@app.middleware("http")
+async def photos_only_from_upload_folders(request: Request, call_next):
+    path = request.url.path
+    if path.startswith(("/uploads/", "/tmp-preview/")) and not path.lower().endswith(PHOTO_EXTENSIONS):
+        return PlainTextResponse("Not Found", status_code=404)
+    return await call_next(request)
 
 
 # Interface language (see i18n.py). Registered last, so it is the outermost

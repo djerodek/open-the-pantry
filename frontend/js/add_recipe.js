@@ -40,6 +40,12 @@ function trackDraftFile(filename) {
   if (filename) state.currentDraftFiles.add(filename);
 }
 
+// The files a photo or document draft was read from (originals.py), kept
+// with the recipe when it's saved, discarded with the draft otherwise.
+function trackOriginals(draft) {
+  (draft.originals || []).forEach((o) => trackDraftFile(o.file));
+}
+
 function showSourcePicker() {
   addBody.innerHTML = "";
   const picker = el("div", { class: "source-type-picker" }, [
@@ -451,6 +457,7 @@ function showPdfForm() {
           if (!res.ok) { showSourceFallback("pdf", await errorDetail(res, tx("Could not read this document.")), null); return; }
           const draft = await res.json();
           trackDraftFile(draft.stored_file);
+          trackOriginals(draft);
           trackDraftFile(draft.image_path);
           if (draft.incomplete) showSourceFallback("pdf", draft.incomplete.message, draft);
           else showReviewScreen(draft);
@@ -527,6 +534,7 @@ function showImageForm(combine = false) {
           if (!res.ok) { showSourceFallback("image", await errorDetail(res, tx("Could not process image.")), null); return; }
           const draft = await res.json();
           trackDraftFile(draft.stored_file);
+          trackOriginals(draft);
           if (draft.incomplete) showSourceFallback("image", draft.incomplete.message, draft);
           else showReviewScreen(draft);
         } catch {
@@ -558,6 +566,7 @@ function showImageForm(combine = false) {
           if (!res.ok) { showSourceFallback("images", await errorDetail(res, tx("Could not process images.")), null); return; }
           const draft = await res.json();
           trackDraftFile(draft.stored_file);
+          trackOriginals(draft);
           if (draft.incomplete) showSourceFallback("images", draft.incomplete.message, draft);
           else showReviewScreen(draft);
         } catch {
@@ -707,8 +716,8 @@ function showReviewScreen(draft) {
         // draft.image_path is the recipe's actual showcase image when
         // present, regardless of source type: for screenshots it's the
         // screenshot itself; for PDFs it's a separately-extracted
-        // embedded image (distinct from draft.stored_file, the source
-        // PDF, which is never kept); for URLs it's a downloaded
+        // embedded image (the PDF itself is kept apart, in
+        // draft.originals); for URLs it's a downloaded
         // thumbnail. All three are already TMP_DIR draft references set
         // correctly server-side. useImage reflects the review screen's
         // "Don't use this image" option, if the user rejected it.
@@ -729,16 +738,17 @@ function showReviewScreen(draft) {
           ingredients: ingredientsOf(ingredientsArea),
           steps: linesOf(stepsArea),
           tags: tagObjs,
+          originals: draft.originals || [],
         };
 
         const res = await fetch(`${API}/recipes`, jsonBody("POST", payload));
         if (!res.ok) throw new Error(tx("Could not save recipe."));
 
         // Every tracked draft file for this session gets cleaned up
-        // except whichever one actually became the recipe's image
-        // (promoted server-side already) -- e.g. a source PDF's own temp
-        // file is never kept even when its extracted thumbnail is.
-        const filesToDiscard = [...state.currentDraftFiles].filter((f) => f !== imageRef);
+        // except the recipe's image and its originals (promoted
+        // server-side already).
+        const saved = new Set([imageRef, ...(draft.originals || []).map((o) => o.file)]);
+        const filesToDiscard = [...state.currentDraftFiles].filter((f) => !saved.has(f));
         state.currentDraftFiles.clear();
         filesToDiscard.forEach(discardDraftFile);
 

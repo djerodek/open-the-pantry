@@ -75,6 +75,12 @@ class Recipe(Base):
         cascade="all, delete-orphan"
     )
     tags = relationship("Tag", secondary=recipe_tags, back_populates="recipes")
+    # The files a photo, document or email import was read from (owner,
+    # 2026-12-17; originals.py).
+    originals = relationship(
+        "RecipeFile", back_populates="recipe", order_by="RecipeFile.position",
+        cascade="all, delete-orphan"
+    )
 
     @property
     def actual_cook_time(self):
@@ -113,6 +119,24 @@ class Step(Base):
     text = Column(Text, nullable=False)
 
     recipe = relationship("Recipe", back_populates="steps")
+
+
+class RecipeFile(Base):
+    """A file a recipe was read from, kept in uploads/ (originals.py): every
+    photo of a photo import, a PDF, Word or text file, an email's
+    attachment. Two rows can name one file (Duplicate); it's removed with
+    the last."""
+    __tablename__ = "recipe_files"
+
+    id = Column(Integer, primary_key=True)
+    recipe_id = Column(Integer, ForeignKey("recipes.id", ondelete="CASCADE"), index=True)
+    position = Column(Integer, default=0)
+    filename = Column(String, nullable=False, index=True)   # "orig-<hex>.<ext>" in uploads/
+    kind = Column(String, nullable=False)                    # 'image' | 'pdf' | 'docx' | 'text'
+    name = Column(String, nullable=True)                     # as it was called when imported, for showing
+    size = Column(Integer, nullable=False, default=0)
+
+    recipe = relationship("Recipe", back_populates="originals")
 
 
 class Tag(Base):

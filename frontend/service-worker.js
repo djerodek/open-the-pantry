@@ -1,4 +1,4 @@
-const CACHE_NAME = "open-the-pantry-shell-v180";
+const CACHE_NAME = "open-the-pantry-shell-v181";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
@@ -43,9 +43,11 @@ self.addEventListener("activate", (event) => {
 // none of it ever pruned until CACHE_NAME changed.
 // Logs hold email subjects, senders and links, and a downloaded log would
 // otherwise sit in the Cache API; HTTPS and What to eat? status are live
-// state with no use offline (a stale "on" would show a dead link).
+// state with no use offline (a stale "on" would show a dead link). A kept
+// original (a recipe's source photo or file) is opened rarely and can be
+// large: not kept either.
 const NEVER_CACHE = [/^\/api\/backup\//, /\/export\.(pdf|html|json)$/, /^\/api\/email-settings/, /^\/api\/client-error/, /^\/api\/version$/,
-  /^\/api\/logs/, /^\/api\/https/, /^\/api\/picker/];
+  /^\/api\/logs/, /^\/api\/https/, /^\/api\/picker/, /^\/api\/recipe-files\//];
 function shouldCache(request, response) {
   if (!response || !response.ok || response.type !== "basic") return false;
   const url = new URL(request.url);

@@ -76,9 +76,10 @@ exists, the first person on your network to open one of them sets it.
 ### Your data
 
 Everything lives in one folder, `./data` by default (the left side of the
-`volumes:` line): the database `recipes.db`, photos and PDFs in `uploads/`,
-`encryption.key`, `admin-password.json` (the settings password), `https/`,
-`logs/`, `ml/` (learned models, rebuilt automatically) and `backups/`.
+`volumes:` line): the database `recipes.db`, photos and imported files in
+`uploads/`, `encryption.key`, `admin-password.json` (the settings
+password), `https/`, `logs/`, `ml/` (learned models, rebuilt automatically)
+and `backups/`.
 
 **To move it:** `docker compose down`, `cp -a ./data /new/path`, change the
 left side of the volume line to `/new/path`, `docker compose up -d`. Check
@@ -117,7 +118,9 @@ A single recipe opens a review screen beside the text that was read;
 batches, emails, feeds and imports are saved as *To review*. A recipe with
 no steps or no ingredients is refused with another way in, and a link or
 title already in your library is pointed out. French recipes are read like
-English ones.
+English ones. The photos or file a recipe was read from (an email's
+attachment too) are kept with it: **Original photo**, **Original PDF**…
+beside its badges, a photo to look at, a document to download.
 
 ### Email ingest (optional)
 
@@ -230,8 +233,8 @@ read those feed posts. If 8091 is taken, publish another port (e.g.
 ### Backup and restore
 
 Settings → Backup, restore and import:
-- **Full backup** (`.zip`): the database, every photo and PDF, and restore
-  instructions. The one you can restore from.
+- **Full backup** (`.zip`): the database, every photo and imported file,
+  and restore instructions. The one you can restore from.
 - **Recipes as PDFs** or **as JSON** (schema.org, for other recipe apps).
 - **Automatic backups**: daily at the hour you choose, the newest 7 kept,
   in `data/backups/`. For a real second copy, mount a folder on another

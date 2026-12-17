@@ -218,8 +218,11 @@ def test_extract_from_pdf_attachment(tmp_path):
     assert result["title"] == "Attached Recipe"
     assert [i["raw_line"] for i in result["ingredients"]] == ["2 cups flour", "1 tsp salt"]
     assert result["source_detail"] == "PDF attachment"
-    # the source PDF isn't retained once its text is extracted
-    assert not any(f.endswith(".pdf") for f in os.listdir(tmp_path))
+    # The PDF is kept only as the recipe's original (0328; it wasn't kept
+    # before): one file, under an original's name.
+    kept = result["originals"]
+    assert [k["name"] for k in kept] == ["recipe.pdf"]
+    assert [f for f in os.listdir(tmp_path) if f.endswith(".pdf")] == [kept[0]["file"]]
 
 
 def test_extract_from_image_attachment(tmp_path):

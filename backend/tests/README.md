@@ -18,6 +18,7 @@ code before the fix.
 | In season in Quebec | `test_seasons.py` |
 | What can I make with…, staples | `test_have.py` |
 | More like this | `test_similar.py` |
+| Kept originals (the files a recipe was read from) | `test_originals.py` |
 | Merge and duplicate a recipe | `test_merge.py`, `test_duplicate_recipe.py` |
 | The database (indexes, busy as 503, older databases) | `test_database.py` |
 | Search | `test_search_and_parsing.py`, `test_search_typos.py` |

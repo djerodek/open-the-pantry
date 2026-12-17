@@ -79,7 +79,8 @@ several user accounts.
   itself), a document (PDF with OCR where needed, Word, text, Markdown),
   photos or screenshots (several combined), email (optional), or typed in;
   one at a time with a review screen, or in batches marked *To review*.
-  Already-saved links are flagged.
+  Already-saved links are flagged. The photos or file a recipe was read
+  from are kept with it.
 - **Feeds**: recipe blogs' RSS and Atom feeds on a page of their own,
   refreshed when you open it; a post's recipe previewed, then added with
   one tap as *To review*. Search, keyword rules, OPML import and export.

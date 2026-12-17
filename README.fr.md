@@ -90,9 +90,9 @@ ouvrir une de ces sections le choisit.
 ### Vos données
 
 Tout est dans un seul dossier, `./data` par défaut (la partie gauche de la
-ligne `volumes:`) : la base `recipes.db`, les photos et PDF dans
-`uploads/`, `encryption.key`, `admin-password.json` (le mot de passe des
-paramètres), `https/`, `logs/`, `ml/` (modèles appris, reconstruits
+ligne `volumes:`) : la base `recipes.db`, les photos et fichiers importés
+dans `uploads/`, `encryption.key`, `admin-password.json` (le mot de passe
+des paramètres), `https/`, `logs/`, `ml/` (modèles appris, reconstruits
 automatiquement) et `backups/`.
 
 **Pour le déplacer :** `docker compose down`, `cp -a ./data /nouveau/chemin`,
@@ -139,7 +139,10 @@ lots, courriels, fils et importations sont enregistrés *À vérifier*. Les
 recettes incomplètes (sans étapes, ou sans ingrédients) sont refusées avec
 une autre façon de faire, et un lien ou un titre déjà dans votre
 bibliothèque est signalé. Les recettes en français sont lues comme celles en
-anglais.
+anglais. Les photos ou le fichier dont une recette a été lue (la pièce
+jointe d'un courriel aussi) sont gardés avec elle : **Photo originale**,
+**PDF original**… à côté de ses badges, une photo à regarder, un document
+à télécharger.
 
 ### Réception par courriel (facultatif)
 
@@ -278,7 +281,7 @@ le 8091 est pris, publiez un autre port (p. ex. `"9000:8091"`) et réglez
 
 Paramètres → Sauvegarde, restauration et importation :
 - **Sauvegarde complète** (`.zip`) : la base, toutes les photos et tous les
-  PDF, et des instructions de restauration. C'est celle qu'on peut
+  fichiers importés, et des instructions de restauration. C'est celle qu'on peut
   restaurer.
 - **Recettes en PDF** ou **en JSON** (schema.org, pour d'autres
   applications de recettes).

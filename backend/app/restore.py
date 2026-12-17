@@ -181,6 +181,11 @@ def _content_ok(path: str, name: str) -> bool:
         head = f.read(16)
     if head.startswith(PDF_MAGIC):
         return ext == ".pdf"
+    if ext in (".docx", ".txt"):
+        # A kept original (originals.py): a Word or text file by its bytes,
+        # as the Document button tells them, and only under its own kind.
+        from .ingestion.document_read import document_kind
+        return document_kind(path, head) == ("docx" if ext == ".docx" else "text")
     kind = detect_image_ext(head)
     if kind is None or kind != ext:
         return False
@@ -341,7 +346,11 @@ def _library_photos(data_dir: str) -> set[str] | None:
     try:
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         try:
-            return {r[0] for r in con.execute("SELECT image_path FROM recipes WHERE image_path IS NOT NULL")}
+            names = {r[0] for r in con.execute("SELECT image_path FROM recipes WHERE image_path IS NOT NULL")}
+            # Kept originals (originals.py), in a library from 0328 on.
+            if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recipe_files'").fetchone():
+                names |= {r[0] for r in con.execute("SELECT filename FROM recipe_files")}
+            return names
         finally:
             con.close()
     except sqlite3.Error:

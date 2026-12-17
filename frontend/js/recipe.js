@@ -708,7 +708,9 @@ function renderRecipeDetail(recipe) {
     el("div", { class: "recipe-detail-header" }, [
       el("div", { class: "recipe-detail-header-main" }, [
         el("h1", { id: "recipe-detail-heading", class: "recipe-title", text: recipe.title }),
-        el("div", { class: "recipe-detail-badges" }, [sourceBadge(recipe), sourceLink(recipe), confidenceBadge(recipe)]),
+        el("div", { class: "recipe-detail-badges" }, [
+          sourceBadge(recipe), sourceLink(recipe), ...originalLinks(recipe), confidenceBadge(recipe),
+        ]),
       ]),
       shareMenu(recipe),
     ]),
@@ -769,6 +771,28 @@ function renderRecipeDetail(recipe) {
     ]),
   ]));
   loadMoreLikeThis(recipe.id);
+}
+
+// The files the recipe was read from (owner, 2026-12-17; originals.py),
+// beside "View original" for a link: a photo opens in a tab, a PDF, Word or
+// text file is downloaded under its own name (the server sends it so).
+const ORIGINAL_LABELS = {
+  image: "Original photo", pdf: "Original PDF", docx: "Original Word file", text: "Original text file",
+};
+function originalLinks(recipe) {
+  const files = recipe.originals || [];
+  const counts = {};
+  files.forEach((f) => { counts[f.kind] = (counts[f.kind] || 0) + 1; });
+  const seen = {};
+  return files.map((f) => {
+    seen[f.kind] = (seen[f.kind] || 0) + 1;
+    const label = tx(ORIGINAL_LABELS[f.kind] || "Original file") + (counts[f.kind] > 1 ? ` ${seen[f.kind]}` : "");
+    const photo = f.kind === "image";
+    return el("a", {
+      class: "badge badge-link badge-original", href: `${API}/recipe-files/${f.id}`,
+      title: f.name || "", ...(photo ? { target: "_blank", rel: "noopener" } : {}),
+    }, [el("span", { text: label }), el("span", { "aria-hidden": "true", text: photo ? " \u2197" : " \u2193" })]);
+  });
 }
 
 // More like this (owner, 2026-12-17; similar.py): up to six recipes that

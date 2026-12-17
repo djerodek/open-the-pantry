@@ -80,6 +80,12 @@ How it works:
     50 megapixels is refused. A photo read for text is first reduced to 35
     megapixels, and up to 3 are prepared at once. Up to 10 photos combined
     into one recipe share one OCR clock (below).
+  - **Kept originals**: the photos and the PDF, Word or text file a recipe
+    was read from (an email's attachment too) are kept under names the app
+    makes and served only through `/api/recipe-files/<id>`, in a sandbox
+    (no scripts, forms or loads); a document is a download, never shown
+    in the page. `/uploads/` serves photos only. A restore holds them to
+    the upload checks.
   - **PDFs**: at most 60 pages, 3 OCR jobs at once, and only the largest
     photo decoded. A page's text layer is measured before it is read: at
     most 30,000 characters a page and 400,000 in all, 20 MB of drawing
@@ -141,7 +147,7 @@ How it works:
   notification address and recent recipients, the HTTPS name and
   addresses, and `encryption.key`, `admin-password.json` and `data/https/`
   (the certificate and cPanel login). A backup still holds every recipe,
-  note and photo, unencrypted. Feed posts other than dismissed (and
+  note, photo and kept original, unencrypted. Feed posts other than dismissed (and
   cleared) ones are left out too (they come back on the next refresh), and
   the feeds' cache validators are cleared.
 - **The cPanel token** can only manage the one saved name through the app,

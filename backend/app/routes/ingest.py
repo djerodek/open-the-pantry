@@ -6,7 +6,7 @@ import time
 import uuid
 from fastapi import Depends, HTTPException, Request, UploadFile, File
 from sqlalchemy.orm import Session
-from .. import schemas
+from .. import originals, schemas
 from ..database import get_db, UPLOADS_DIR, TMP_DIR
 from ..ingestion.completeness import incomplete_info, incomplete_message, missing_parts as missing_sections
 from ..ingestion.url_ingest import ingest_url, log_url, UrlValidationError, IncompleteRecipeError, require_complete, missing_parts
@@ -219,7 +219,7 @@ def ingest_from_pdf(file: UploadFile = File(...)):
             os.remove(temp_path)
         raise HTTPException(status_code=400, detail="Could not read this PDF." if is_pdf else "Could not read this document.")
     if not is_pdf:
-        os.remove(temp_path)     # only its text is kept; there's no photo in it to take
+        kept = originals.stash(temp_path, file.filename, move=True)    # no photo in it to take
 
     segmented = segment_raw_text(pdf_result.raw_text)
     parsed_ingredients = parse_ingredient_block(segmented["ingredients"])
@@ -233,6 +233,8 @@ def ingest_from_pdf(file: UploadFile = File(...)):
     # is returned either way.
     image_path = (_run_heavy(_extract_pdf_showcase_image, temp_path, TMP_DIR, f"pdf-img-{uuid.uuid4().hex}")
                   if is_pdf else None)
+    if is_pdf:
+        kept = originals.stash(temp_path, file.filename, move=True)
     source = "pdf" if is_pdf else "document"
 
     # No ingredients or no steps: reported as a failed import, with the
@@ -254,7 +256,8 @@ def ingest_from_pdf(file: UploadFile = File(...)):
         "suggested_tags": tag_suggestions,     # with where each came from (tagger.explain_tags)
         "ocr_used_on_pages": pdf_result.ocr_used_on_pages,
         "ocr_confidence": pdf_result.avg_ocr_confidence,
-        "stored_file": temp_name if is_pdf else None,  # a draft reference, discarded unless saved
+        "stored_file": None,     # the file is in originals now; kept for older pages
+        "originals": [kept] if kept else [],
     }
 
 
@@ -315,7 +318,14 @@ def ingest_from_pdf_batch(files: list[UploadFile] = File(...), db: Session = Dep
             recipe = _add_recipe(db, fields, parsed_ingredients, steps,
                                  [schemas.TagIn(name=n, category=c, subgroup=s) for n, c, s in tag_suggestions],
                                  source_type=source, ocr_confidence=pdf_result.avg_ocr_confidence, needs_review=True)
-            db.commit()
+            kept = originals.stash(temp_path, file.filename, move=True)
+            moved = originals.promote(db, recipe, [kept] if kept else [])
+            try:
+                db.commit()
+            except Exception:
+                log.warning("Document batch: %s not saved; its file goes back to tmp/", file.filename, exc_info=True)
+                originals.undo(moved)
+                raise
             succeeded.append({"filename": file.filename, "recipe_id": recipe.id, "title": recipe.title,
                               "duplicate_of": same_title[0] if same_title else None})
         except HTTPException as e:
@@ -327,7 +337,7 @@ def ingest_from_pdf_batch(files: list[UploadFile] = File(...), db: Session = Dep
             failed.append({"filename": file.filename, "error": str(e)})
         finally:
             if temp_path and os.path.isfile(temp_path):
-                os.remove(temp_path)  # batch mode never keeps the source file
+                os.remove(temp_path)  # not saved: the file isn't kept
     return {"succeeded": succeeded, "failed": failed}
 
 
@@ -369,6 +379,9 @@ def ingest_from_image(file: UploadFile = File(...)):
         "ocr_confidence": segmented["ocr_confidence"],
         "stored_file": temp_name,
         "image_path": temp_name,  # draft reference; promoted on save
+        # The photo as read, kept apart from the recipe's photo (which can be
+        # replaced): originals.py.
+        "originals": [o for o in [originals.stash(temp_path, file.filename)] if o],
     }
 
 
@@ -438,13 +451,11 @@ def ingest_from_images(files: list[UploadFile] = File(...)):
     )
     avg_confidence = sum(confidences) / len(confidences) if confidences else None
 
-    # Only the first image is kept as the showcase image (agreed default);
-    # discard the rest now rather than leaving them as orphaned drafts.
+    # The first image is the recipe's photo (agreed default); every photo,
+    # the first copied, is kept as an original (originals.py).
     showcase_image = temp_names[0]
-    for name in temp_names[1:]:
-        path = os.path.join(TMP_DIR, name)
-        if os.path.isfile(path):
-            os.remove(path)
+    kept = [originals.stash(os.path.join(TMP_DIR, name), f.filename, move=i > 0)
+            for i, (name, f) in enumerate(zip(temp_names, files))]
 
     incomplete = incomplete_info("images", segmented["ingredients"], segmented["steps"])
     if incomplete:
@@ -464,6 +475,7 @@ def ingest_from_images(files: list[UploadFile] = File(...)):
         "stored_file": showcase_image,
         "image_path": showcase_image,
         "image_count": len(files),
+        "originals": [o for o in kept if o],
     }
 
 

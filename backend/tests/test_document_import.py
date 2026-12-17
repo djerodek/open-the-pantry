@@ -56,11 +56,18 @@ def test_a_document_gives_a_draft(client, name, data):
     assert "**" not in body["raw_text"] and "](" not in body["raw_text"] and "#" not in body["raw_text"]
 
 
-def test_its_file_isnt_kept(client):
+def test_its_file_is_kept_as_the_drafts_original(client):
+    """Until 0328 the file was thrown away once read (0214); now it's the
+    draft's original (owner, 2026-12-17; originals.py), and only that is
+    left in tmp/."""
     from app.database import TMP_DIR
     before = set(os.listdir(TMP_DIR))
-    assert _post(client, "r.txt", "\n".join(["Kept pancakes"] + RECIPE_LINES).encode()).status_code == 200
-    assert set(os.listdir(TMP_DIR)) == before
+    r = _post(client, "r.txt", "\n".join(["Kept pancakes"] + RECIPE_LINES).encode())
+    assert r.status_code == 200
+    kept = r.json()["originals"]
+    assert [k["name"] for k in kept] == ["r.txt"] and kept[0]["file"].startswith("orig-")
+    assert set(os.listdir(TMP_DIR)) - before == {kept[0]["file"]}
+    client.delete(f"/api/ingest/draft/{kept[0]['file']}")
 
 
 @pytest.mark.parametrize("name,data,detail", [

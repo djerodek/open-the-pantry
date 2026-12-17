@@ -1041,6 +1041,37 @@ def test_a_markdown_file_from_the_document_button(server, page):
     pg.wait_for_selector("#add-recipe-body input[value='Pantry test pancakes'], #add-recipe-body :text('Pantry test pancakes')")
 
 
+def test_a_documents_file_is_kept_and_offered_on_its_recipe(server, api, page):
+    """Owner, 2026-12-17: the file a recipe was read from is kept with it
+    (originals.py) and offered beside its badges; a document downloads
+    under its own name, and a draft not saved leaves nothing."""
+    sfx = uuid.uuid4().hex[:6]
+    text = f"Kept file pancakes {sfx}\nIngredients\n1 cup flour\n2 eggs\nSteps\nMix everything.\nCook until golden.\n"
+    p = page()
+    pg = p.page
+    pg.goto(server["url"])
+    pg.click("#add-recipe-fab")
+    pg.click("#add-recipe-body button.source-document")
+    pg.set_input_files("#pdf-input", files=[{"name": "card.txt", "mimeType": "text/plain", "buffer": text.encode()}])
+    pg.click("#add-recipe-body button:has-text('Read document')")
+    pg.click("#add-recipe-body button:has-text('Save recipe')")
+    wait_until(pg, "document.querySelector('#add-recipe-overlay').hidden")
+    rid = next(r["id"] for r in api.get("/api/recipes", params={"q": sfx}).json())
+    try:
+        pg.goto(server["url"] + f"/#recipe-{rid}")
+        link = ".recipe-detail-badges a.badge-original"
+        pg.wait_for_selector(link)
+        assert pg.inner_text(link).startswith("Original text file")
+        assert pg.get_attribute(link, "title") == "card.txt" and pg.get_attribute(link, "target") is None
+        with pg.expect_download() as got:
+            pg.click(link)
+        assert got.value.suggested_filename == "card.txt"
+        assert open(got.value.path(), encoding="utf-8").read() == text
+    finally:
+        api.delete(f"/api/recipes/{rid}")
+        api.delete(f"/api/recently-deleted/{rid}")
+
+
 def test_a_tag_tapped_twice_leaves_its_recipes_out(server, api, page):
     """Owner, 2026-11-18: any filter can show only its recipes or leave
     them out. A tag goes off → in → out → off; "out" is marked and named

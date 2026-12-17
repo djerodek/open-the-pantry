@@ -97,6 +97,13 @@ Son fonctionnement :
     photo lue pour son texte est d'abord réduite à 35 mégapixels, et 3 au
     plus sont préparées à la fois. Jusqu'à 10 photos réunies en une recette
     partagent la même minuterie d'OCR (plus bas).
+  - **Originaux gardés** : les photos et le fichier PDF, Word ou texte dont
+    une recette a été lue (la pièce jointe d'un courriel aussi) sont gardés
+    sous des noms que l'application crée et servis seulement par
+    `/api/recipe-files/<id>`, dans un bac à sable (ni scripts, ni
+    formulaires, ni chargements); un document est téléchargé, jamais
+    affiché dans la page. `/uploads/` ne sert que des photos. Une
+    restauration leur applique les vérifications des téléversements.
   - **PDF** : au plus 60 pages, 3 tâches d'OCR à la fois, et seule la plus
     grande photo est décodée. La couche texte d'une page est mesurée avant
     d'être lue : au plus 30 000 caractères par page et 400 000 en tout,
@@ -170,7 +177,7 @@ Son fonctionnement :
   notification et les destinataires récents, le nom et les adresses HTTPS,
   ainsi que `encryption.key`, `admin-password.json` et `data/https/` (le
   certificat et l'identifiant cPanel). Une sauvegarde contient quand même
-  chaque recette, note et photo, sans chiffrement. Les articles des fils
+  chaque recette, note, photo et original gardé, sans chiffrement. Les articles des fils
   autres que les écartés (vidés compris) sont aussi laissés de côté (ils
   reviennent à la prochaine actualisation), et les validateurs de cache
   des fils sont effacés.

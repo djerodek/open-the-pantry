@@ -19,6 +19,7 @@ from .. import email_client
 from .. import crypto
 from .. import i18n
 from .. import duplicates
+from .. import originals
 from ..ml import service as learning
 from ..file_validation import safe_join
 from .ingest import MAX_BATCH_SECONDS, MAX_BATCH_URLS
@@ -286,6 +287,7 @@ def _run_email_scan_inner(db: Session, force_notify: bool) -> dict:
             if existing:
                 # Already saved from this link: reported, not saved again.
                 _discard_temp_file(result.get("image_path"))
+                originals.discard(result.get("originals"))
                 line = f"{existing['title']} (from \"{subject}\", via {result['source_detail']}) -- already in your library; not saved again"
                 scan_log.info("Scan: %s", redact_urls(line))
                 messages.append(f"OK: {line}")

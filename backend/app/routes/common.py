@@ -331,8 +331,11 @@ def save_unreviewed_recipe(db: Session, result: dict, source_type: str, before_c
     added from the Feeds page (0256). result["image_path"], if any, is a
     draft in tmp/ this app generated, never a name from outside.
     before_commit(recipe) sets more in the same transaction (a feed item's
-    state); a failure leaves nothing saved and the photo back in tmp/."""
+    state); a failure leaves nothing saved and the photo back in tmp/.
+    result["originals"]: an email's attachment kept with it (originals.py)."""
+    from .. import originals
     image_path = _promote_temp_file(result.get("image_path")) if result.get("image_path") else None
+    kept_files: list[str] = []
     # Held to RecipeCreate's limits, as a recipe saved through the API is
     # (DeepSeek review of 0114; ingredients and steps too since 0159).
     fields, ingredients, steps = schemas.fit_recipe(
@@ -353,6 +356,7 @@ def save_unreviewed_recipe(db: Session, result: dict, source_type: str, before_c
                             str(t.get("name"))[:60])
         recipe = _add_recipe(db, fields, ingredients, steps, tag_ins, source_type=source_type,
                              ocr_confidence=result.get("ocr_confidence"), image_path=image_path, needs_review=True)
+        kept_files = originals.promote(db, recipe, result.get("originals"))
         if before_commit is not None:
             before_commit(recipe)
         db.commit()
@@ -360,6 +364,7 @@ def save_unreviewed_recipe(db: Session, result: dict, source_type: str, before_c
         log.debug("save_unreviewed_recipe: caught error, continuing", exc_info=True)
         db.rollback()
         _demote_to_tmp(image_path)
+        originals.undo(kept_files)
         raise
     return recipe.id
 

@@ -203,14 +203,18 @@ def test_combine_multiple_screenshots_into_one_draft(client):
     assert draft["image_path"] == draft["stored_file"]
     assert os.path.isfile(os.path.join(TMP_DIR, draft["image_path"]))
 
-    # the second screenshot isn't kept once OCR'd -- only the first image
-    # should be left behind as a new file (checked as a delta, since
-    # TMP_DIR is shared across the whole test session and may already
-    # have unrelated files present from other tests)
+    # Left behind: the recipe's photo (the first) and both photos as the
+    # draft's originals (0328; the second was thrown away before), nothing
+    # else (checked as a delta, since TMP_DIR is shared across the whole
+    # test session and may already have unrelated files present from other
+    # tests)
+    kept = [o["file"] for o in draft["originals"]]
+    assert [o["name"] for o in draft["originals"]] == ["s1.png", "s2.png"]
     after = set(os.listdir(TMP_DIR))
-    assert after - before == {draft["image_path"]}
+    assert after - before == {draft["image_path"], *kept}
 
-    client.delete(f"/api/ingest/draft/{draft['image_path']}")
+    for name in [draft["image_path"], *kept]:
+        client.delete(f"/api/ingest/draft/{name}")
 
 
 def test_combine_screenshots_too_many_rejected(client):

@@ -16,6 +16,7 @@ from .ingredient_parser import parse_ingredient_block
 from .tagger import suggest_tags
 from ..file_validation import MAX_UPLOAD_BYTES, validate_and_save_pdf_bytes, validate_and_save_image_bytes
 from ..logging_setup import get_logger
+from .. import originals
 
 log = get_logger("email")
 
@@ -295,7 +296,7 @@ def extract_email_parts(msg) -> dict:
 
 
 def _build_result(title, ingredients_raw, steps, raw_text, image_path=None, ocr_confidence=None, source_detail="",
-                  source_url=None, servings=None, times=None):
+                  source_url=None, servings=None, times=None, kept=None):
     parsed_ingredients = parse_ingredient_block(ingredients_raw)
     tag_suggestions = suggest_tags(
         title, [i["name"] or i["raw_line"] for i in parsed_ingredients], raw_text
@@ -317,6 +318,8 @@ def _build_result(title, ingredients_raw, steps, raw_text, image_path=None, ocr_
         # Prep, cook and total time, from a link's recipe data only (DeepSeek
         # review of 0096: they were read, then dropped).
         **{k: (times or {}).get(k) for k in ("prep_time", "cook_time", "total_time")},
+        # The attachment it was read from, kept with it (originals.py).
+        "originals": [kept] if kept else [],
     }
 
 
@@ -388,6 +391,12 @@ def _read_document_bytes(data: bytes, tmp_dir: str, name_prefix: str) -> tuple[s
             os.remove(path)
         except OSError:
             log.debug("Document attachment: no temporary file to remove", exc_info=True)
+
+
+def _file_label(label: str | None) -> str | None:
+    """An attachment's file name for its kept original; not the stand-ins
+    an unnamed one is listed under ("PDF", "text/plain")."""
+    return label if label and "." in label and "/" not in label else None
 
 
 def _failure(reason: str) -> dict:
@@ -490,11 +499,16 @@ def process_tagged_email(msg, tmp_dir: str, links: bool = True, body: bool = Tru
                     os.remove(pdf_path)
                 return _failure(f"Could not read PDF attachment: {e}")
 
-            os.remove(pdf_path)  # attachment's job is done once text is extracted; not kept as the showcase image
+            # Kept as the recipe's original if it gives the recipe (below);
+            # moved out of the way now so every other path removes nothing.
+            kept_pdf = originals.stash(pdf_path, _file_label(label), move=True, dest_dir=tmp_dir)
+            if kept_pdf is None and os.path.isfile(pdf_path):
+                os.remove(pdf_path)
             try:
                 segmented = segment_raw_text(pdf_result.raw_text)
             except Exception as e:
                 log.exception("PDF attachment %s: reading the text failed", label)
+                originals.discard([kept_pdf], tmp_dir)
                 return _failure(f"Could not read PDF attachment: {e}")
             if pdf_result.avg_ocr_confidence is not None:
                 log.info("PDF %s: OCR confidence %.0f", label, pdf_result.avg_ocr_confidence)
@@ -508,7 +522,7 @@ def process_tagged_email(msg, tmp_dir: str, links: bool = True, body: bool = Tru
                 return _build_result(
                     segmented["title_guess"], segmented["ingredients"], segmented["steps"],
                     pdf_result.raw_text, ocr_confidence=pdf_result.avg_ocr_confidence,
-                    source_detail="PDF attachment", servings=segmented.get("servings"),
+                    source_detail="PDF attachment", servings=segmented.get("servings"), kept=kept_pdf,
                 )
             elif segmented["ingredients"] or segmented["steps"]:
                 incomplete_hint = True
@@ -516,6 +530,7 @@ def process_tagged_email(msg, tmp_dir: str, links: bool = True, body: bool = Tru
                              f"(no {' or '.join(missing_sections(segmented['ingredients'], segmented['steps']))} found)")
             else:
                 tried.append(f"{label}: no ingredient or step lines found in its text")
+            originals.discard([kept_pdf], tmp_dir)       # it didn't give the recipe
 
     # 2. Word, text or Markdown attachment: document_read, as the Document
     # button reads them.
@@ -531,9 +546,12 @@ def process_tagged_email(msg, tmp_dir: str, links: bool = True, body: bool = Tru
                 log.exception("Document attachment %s: reading the text failed", label)
                 return _failure(f"Could not read document attachment: {e}")
             if not missing_sections(segmented["ingredients"], segmented["steps"]):
+                # Read as a Word file or as text above (document_kind).
+                ext = ".docx" if parts["doc_bytes"].startswith(b"PK\x03\x04") else ".txt"
                 return _build_result(
                     segmented["title_guess"], segmented["ingredients"], segmented["steps"],
                     text, source_detail="document attachment", servings=segmented.get("servings"),
+                    kept=originals.stash_bytes(parts["doc_bytes"], ext, _file_label(label), dest_dir=tmp_dir),
                 )
             elif segmented["ingredients"] or segmented["steps"]:
                 incomplete_hint = True
@@ -575,6 +593,7 @@ def process_tagged_email(msg, tmp_dir: str, links: bool = True, body: bool = Tru
                     segmented["title_guess"], segmented["ingredients"], segmented["steps"],
                     ocr_result.raw_text, image_path=image_name, ocr_confidence=ocr_result.ocr_confidence,
                     source_detail="image attachment", servings=segmented.get("servings"),
+                    kept=originals.stash(image_path, _file_label(label), dest_dir=tmp_dir),
                 )
             elif segmented["ingredients"] or segmented["steps"]:
                 os.remove(image_path)

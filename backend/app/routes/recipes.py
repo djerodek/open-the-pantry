@@ -8,7 +8,7 @@ import uuid
 from typing import Literal, Optional
 from datetime import datetime, timedelta
 from fastapi import Depends, HTTPException, Query
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import and_, case, asc, desc, func, not_, or_
 from sqlalchemy.orm import Session, selectinload
 from .. import models, schemas
@@ -24,6 +24,7 @@ from .. import seasons
 from .. import have as have_mod
 from .. import duplicates
 from .. import similar
+from .. import originals
 from ..ml import service as learning
 from ..file_validation import safe_join
 from ..tag_cleanup import drop_unused_tags
@@ -56,6 +57,7 @@ def insert_recipe(payload: schemas.RecipeCreate, db: Session, before_commit=None
     # block demotes it back to TMP_DIR so it doesn't become a permanent
     # orphan with no recipe referencing it.
     promoted_image = _promote_temp_file(payload.image_path)
+    kept_files: list[str] = []
     try:
         recipe = models.Recipe(
             title=payload.title,
@@ -79,6 +81,7 @@ def insert_recipe(payload: schemas.RecipeCreate, db: Session, before_commit=None
         db.flush()
         _add_lines(db, recipe, [_ingredient_fields(i) for i in payload.ingredients], payload.steps)
         _apply_tags(db, recipe, payload.tags)
+        kept_files = originals.promote(db, recipe, payload.originals)
         if before_commit is not None:
             before_commit(recipe)
         db.commit()
@@ -86,6 +89,7 @@ def insert_recipe(payload: schemas.RecipeCreate, db: Session, before_commit=None
         log.debug("create_recipe: caught error, continuing", exc_info=True)
         db.rollback()
         _demote_to_tmp(promoted_image)
+        originals.undo(kept_files)
         raise
 
     db.refresh(recipe)
@@ -356,6 +360,29 @@ def recipe_review_hints(recipe_id: schemas.DbId, db: Session = Depends(get_db)):
     return review.hints(recipe, uncertain)
 
 
+@router.get("/api/recipe-files/{file_id}")
+def recipe_file(file_id: schemas.DbId, db: Session = Depends(get_db)):
+    """A kept original (originals.py). Only through here: /uploads serves
+    photos only. A photo is shown in the browser; a PDF, Word or text file
+    is downloaded under its name as imported (a phone opens it in its own
+    viewer). All in a sandbox (main._security_headers): browsers refuse to
+    show a PDF in one, hence the download rather than a weaker policy."""
+    row = db.get(models.RecipeFile, file_id)
+    recipe = db.get(models.Recipe, row.recipe_id) if row else None   # Recently deleted: not found
+    path = originals.path_of(row) if recipe else None
+    if not path:
+        raise HTTPException(status_code=404, detail="File not found")
+    ext = os.path.splitext(row.filename)[1].lower()
+    inline = ext in (".jpg", ".png", ".gif", ".webp")
+    name = row.name or f"original{ext}"
+    if not name.lower().endswith(ext):
+        name += ext
+    response = FileResponse(path, media_type=originals.MEDIA_TYPES[ext], filename=name,
+                            content_disposition_type="inline" if inline else "attachment")
+    response.headers["Cache-Control"] = "private, max-age=86400"      # its sandbox: main._security_headers
+    return response
+
+
 @router.get("/api/recipes/{recipe_id}/similar")
 def recipe_similar(recipe_id: schemas.DbId, db: Session = Depends(get_db)):
     """More like this (similar.py): up to six recipes, best first, with
@@ -414,6 +441,11 @@ def duplicate_recipe(recipe_id: schemas.DbId, db: Session = Depends(get_db)):
         for step in src.steps:
             db.add(models.Step(recipe_id=copy.id, position=step.position, text=step.text))
         _apply_tags(db, copy, [schemas.TagIn(name=t.name, category=t.category, subgroup=t.subgroup) for t in src.tags])
+        # The originals are shared, not copied: a file goes with the last
+        # recipe naming it (originals.remove_unused).
+        for f in src.originals:
+            copy.originals.append(models.RecipeFile(position=f.position, filename=f.filename, kind=f.kind,
+                                                    name=f.name, size=f.size))
         db.commit()
     except Exception:
         log.warning("duplicate_recipe: copy of %s not saved", recipe_id, exc_info=True)
@@ -503,6 +535,13 @@ def merge_recipes(payload: schemas.MergeRequest, db: Session = Depends(get_db)):
         keep.tags = list(keep.tags) + [t for t in other.tags if t not in keep.tags]
         keep.tags_text = " ".join(t.name for t in keep.tags)
         keep.needs_review = False
+        # Both recipes' originals: the other's are shared, as it keeps them
+        # in Recently deleted (originals.py).
+        have_files = {f.filename for f in keep.originals}
+        for f in other.originals:
+            if f.filename not in have_files:
+                keep.originals.append(models.RecipeFile(position=len(keep.originals), filename=f.filename,
+                                                        kind=f.kind, name=f.name, size=f.size))
         other.deleted_at = _utc_now()
         db.commit()
         picker.forget_language(keep.id)
@@ -588,6 +627,7 @@ def _delete_for_good(db: Session, recipes: list) -> int:
     for start in range(0, len(recipes), DELETE_CHUNK):
         chunk = recipes[start:start + DELETE_CHUNK]
         photos = [r.image_path for r in chunk]
+        files = [f.filename for r in chunk for f in r.originals]
         tags = [t for r in chunk for t in r.tags]
         for r in chunk:
             db.delete(r)
@@ -595,6 +635,7 @@ def _delete_for_good(db: Session, recipes: list) -> int:
         db.commit()
         for photo in photos:
             _remove_photo(db, photo, "delete_for_good")
+        originals.remove_unused(db, files, "delete_for_good")
         done += len(chunk)
     return done
 

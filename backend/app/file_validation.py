@@ -45,7 +45,11 @@ IMAGE_FORMATS = ("JPEG", "PNG", "GIF", "WEBP")
 # already renamed from validated content rather than client-supplied
 # names; this applies the same discipline to the filename fields on the
 # recipe create/update endpoints, which accept a bare string.
-STORED_FILENAME_RE = re.compile(r"^[a-z]+(?:-[a-z]+)*-[0-9a-f]{32}\.(?:jpg|png|gif|webp|pdf)$")
+STORED_FILENAME_RE = re.compile(r"^[a-z]+(?:-[a-z]+)*-[0-9a-f]{32}\.(?:jpg|png|gif|webp|pdf|docx|txt)$")
+# Photos: the only stored files served from /uploads and /tmp-preview, and
+# the only ones a recipe's photo field may name. A kept original (PDF, Word,
+# text) is served only by GET /api/recipe-files/{id} (originals.py).
+PHOTO_EXTENSIONS = (".jpg", ".png", ".gif", ".webp")
 
 
 def is_safe_stored_filename(name: str) -> bool:
