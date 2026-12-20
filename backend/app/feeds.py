@@ -20,6 +20,7 @@ untrusted: summaries and titles are reduced to plain text here, and the
 page only ever sets them as text."""
 from __future__ import annotations
 
+import functools
 import io
 import os
 import ipaddress
@@ -480,7 +481,7 @@ def candidates(parsed, feed_url: str, now: datetime) -> Candidates:
 # A word or phrase; an item whose title has it, as whole words (case and
 # accents aside, the last word's plural too), is stored dismissed. Titles
 # only: a regular post mentions a giveaway or a sponsor in passing.
-MAX_RULES = 50
+MAX_RULES = 500          # 50 until 0329 (owner: too few)
 RULE_CHARS = 60
 TOO_MANY_RULES = f"At most {MAX_RULES} rules in a list."
 RULE_TOO_LONG = f"A rule is at most {RULE_CHARS} characters."
@@ -560,22 +561,38 @@ def global_rules(db) -> list[str]:
     return active_rules(db.get(models.FeedSettings, 1))
 
 
+@functools.lru_cache(maxsize=2048)
+def _prepared_rule(rule: str) -> tuple[tuple[str, ...], frozenset] | None:
+    """A rule's leading words and the forms its last word may take, worked
+    out once: with up to MAX_RULES rules, every title checked against every
+    rule (0329)."""
+    want = _rule_words(rule)
+    if not want:
+        return None
+    *head, last = want
+    singular = _rule_singulars(last)
+    ends = singular | {f + end for f in singular for end in ("s", "es", "x") if f + end not in _NOT_PLURALS} \
+        | {f[:-1] + "ies" for f in singular if f.endswith("y")}
+    return tuple(head), frozenset(ends)
+
+
 def rule_match(rules: list[str], title: str) -> str | None:
     """The first rule the title has, as whole words; the last word in
     either number (s, es, x, ies): "roundup" finds "roundups", and
     "giveaways" finds "giveaway" (DeepSeek review of 0280); "news" doesn't
     find "new" (review-0289 #2)."""
     words = _rule_words(title)
+    present = set(words)
     for rule in rules:
-        want = _rule_words(rule)
-        if not want:
+        prepared = _prepared_rule(rule)
+        if prepared is None:
             continue
-        *head, last = want
-        singular = _rule_singulars(last)
-        ends = singular | {f + end for f in singular for end in ("s", "es", "x") if f + end not in _NOT_PLURALS} \
-            | {f[:-1] + "ies" for f in singular if f.endswith("y")}
-        for i in range(len(words) - len(want) + 1):
-            if words[i:i + len(head)] == head and words[i + len(head)] in ends:
+        head, ends = prepared
+        if present.isdisjoint(ends):
+            continue
+        n = len(head)
+        for i in range(len(words) - n):
+            if words[i + n] in ends and tuple(words[i:i + n]) == head:
                 return rule
     return None
 

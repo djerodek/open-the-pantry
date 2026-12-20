@@ -1948,11 +1948,25 @@ def test_clean_rules():
     assert feeds.clean_rules(["  meal   plan ", "", "Meal Plan", "-", "roundup"]) == ["meal plan", "roundup"]
     with pytest.raises(feeds.FeedError, match="at most 60"):
         feeds.clean_rules(["x" * 61])
-    with pytest.raises(feeds.FeedError, match="At most 50"):
-        feeds.clean_rules([f"word{n}" for n in range(51)])
-    assert len(feeds.clean_rules([f"word{n}" for n in range(50)] + ["word1"])) == 50
+    with pytest.raises(feeds.FeedError, match="At most 500"):
+        feeds.clean_rules([f"word{n}" for n in range(501)])
+    assert len(feeds.clean_rules([f"word{n}" for n in range(500)] + ["word1"])) == 500
     assert feeds.clean_rules(["news", "new", "giveaways", "giveaway"]) == ["news", "new", "giveaways"]
 
+
+def test_500_rules_check_5000_titles_quickly():
+    """0329 (owner): 500 rules a list, up from 50. Each rule is worked out
+    once (feeds._prepared_rule), so saving 500 rules against a full Feed tab
+    stays quick: 10.7 s here before, 0.3 s after."""
+    import time
+    from app import feeds
+    rules = [f"roundup{n} special" for n in range(499)] + ["weekly giveaway"]
+    titles = [f"Easy chicken soup number {n} for busy nights" for n in range(5000)]
+    start = time.monotonic()
+    assert not any(feeds.rule_match(rules, t) for t in titles)
+    assert time.monotonic() - start < 3
+    assert feeds.rule_match(rules, "Our weekly giveaways are back") == "weekly giveaway"
+    assert feeds.rule_match(rules, "A weekly treat, no giveaway") is None       # words in order
 
 def test_a_matching_item_is_stored_dismissed(client, web, no_rules):
     assert _rules(client, ["roundup"]).json() == {"rules": ["roundup"], "off": [], "dismissed": 0}
@@ -2009,12 +2023,12 @@ def test_rules_limits_and_french(client, no_rules):
     assert r.status_code == 400 and r.json()["detail"] == "A rule is at most 60 characters."
     r = client.put("/api/feed-rules", headers={**H, "X-App-Lang": "fr"}, json={"rules": ["x" * 61]})
     assert r.json()["detail"] == "Une règle a au plus 60 caractères."
-    r = client.put("/api/feed-rules", headers={**H, "X-App-Lang": "fr"}, json={"rules": [f"w{n}" for n in range(51)]})
-    assert r.status_code == 400 and r.json()["detail"] == "Au plus 50 règles par liste."
+    r = client.put("/api/feed-rules", headers={**H, "X-App-Lang": "fr"}, json={"rules": [f"w{n}" for n in range(501)]})
+    assert r.status_code == 400 and r.json()["detail"] == "Au plus 500 règles par liste."
     assert client.put("/api/feed-rules", headers=H, json={"rules": ["x" * 4001]}).status_code == 422
     assert _rules(client, ["a"], 999999).status_code == 404
     body = client.get("/api/feeds").json()
-    assert body["rules"] == [] and body["max_rules"] == 50 and body["rule_chars"] == 60
+    assert body["rules"] == [] and body["max_rules"] == 500 and body["rule_chars"] == 60
 
 
 def test_backup_keeps_rules_and_who_dismissed(client, web, no_rules):

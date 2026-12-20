@@ -534,12 +534,12 @@ class FeedRename(BaseModel):
 
 
 class FeedRules(BaseModel):
-    # Keyword rules (0275): feeds.clean_rules applies the limits (50 rules
+    # Keyword rules (0275): feeds.clean_rules applies the limits (500 rules
     # of 60 characters) with their own messages; these only bound the body.
     # One value can hold every rule, separated by commas (0303).
-    rules: list[str] = Field(default_factory=list, max_length=200)
+    rules: list[str] = Field(default_factory=list, max_length=1000)
     # Of those, the ones switched off (0308): kept, not applied.
-    off: list[str] = Field(default_factory=list, max_length=200)
+    off: list[str] = Field(default_factory=list, max_length=1000)
 
     @field_validator("rules", "off")
     @classmethod

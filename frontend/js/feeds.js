@@ -61,7 +61,7 @@ const view = {
   generation: 0,         // a page shown again: answers for the last visit are dropped
   rules: [],             // keyword rules for every feed (0275); each feed has its own in feeds[i].rules
   rulesOff: [],          // of those, the ones switched off (0308)
-  maxRules: 50,
+  maxRules: 500,
   ruleChars: 60,
   query: "",             // the search box (0274): both tabs, cleared on leaving the page
   seasonOnly: false,     // In season only (0276), while Settings' season filter is on; cleared likewise
