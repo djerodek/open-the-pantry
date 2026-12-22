@@ -195,3 +195,21 @@ def test_an_emailed_attachment_is_kept_with_its_recipe(client):
         assert kept["name"] == "mailed.txt" and client.get(f"/api/recipe-files/{kept['id']}").content == data
     finally:
         _forget(client, rid)
+
+
+def test_a_file_id_is_never_given_to_another_file(client):
+    """review-0329 #5: ids were reused, and the browser kept a file a day
+    under its id, so a new recipe's original could open as a deleted
+    recipe's. Now ids aren't reused and each opening asks the server."""
+    sfx = uuid.uuid4().hex[:6]
+    first = _save(client, _text_draft(client, f"First file {sfx}"))
+    old_id = first["originals"][0]["id"]
+    r = client.get(f"/api/recipe-files/{old_id}")
+    assert r.headers["cache-control"] == "private, no-cache"
+    _forget(client, first["id"])                       # the newest file, gone for good
+    second = _save(client, _text_draft(client, f"Second file {sfx}"))
+    try:
+        assert second["originals"][0]["id"] > old_id
+        assert client.get(f"/api/recipe-files/{old_id}").status_code == 404
+    finally:
+        _forget(client, second["id"])

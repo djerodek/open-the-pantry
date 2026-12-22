@@ -379,7 +379,10 @@ def recipe_file(file_id: schemas.DbId, db: Session = Depends(get_db)):
         name += ext
     response = FileResponse(path, media_type=originals.MEDIA_TYPES[ext], filename=name,
                             content_disposition_type="inline" if inline else "attachment")
-    response.headers["Cache-Control"] = "private, max-age=86400"      # its sandbox: main._security_headers
+    # Asked again each time (a 304 when unchanged): an id reused for another
+    # file showed the old one from the browser's cache for a day
+    # (review-0329 #5). Its sandbox: main._security_headers.
+    response.headers["Cache-Control"] = "private, no-cache"
     return response
 
 

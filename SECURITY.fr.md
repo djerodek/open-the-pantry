@@ -116,8 +116,7 @@ Son fonctionnement :
     document est lu (au plus 20 Mo, parmi au plus 2 000 parties), avec
     defusedxml (DTD et entités refusées), et son XML ne va jamais rien
     chercher ailleurs. Un fichier texte fait au plus 1 Mo, et une page Web
-    ou un SVG est refusé. Aucun de ces fichiers n'est gardé, seulement le
-    texte de la recette.
+    ou un SVG est refusé.
   - **Minuterie d'OCR** : l'OCR d'une importation s'arrête 10 minutes après
     son début, la page ou la photo en cours comprise. Elle commence à la
     première page numérisée d'un PDF (la préparation de cette page compte),

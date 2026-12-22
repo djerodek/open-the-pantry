@@ -690,6 +690,47 @@ def test_a_feed_removed_during_a_refresh_stores_nothing(client, web):
     assert _rows() == []
 
 
+
+def test_a_feed_added_while_a_removed_one_refreshes_keeps_only_its_own(client, web):
+    """review-0329 #2: feeds' ids are reused, and a refresh stores each
+    result by id. Removed during a refresh, a feed's id went to the next
+    feed added, which then got the removed feed's posts, validators and
+    address (so adding the removed feed again said it was already there).
+    A result is stored only if the feed still has the address fetched."""
+    feed = one_feed(web, client, [{"title": "Old post", "link": "https://slow.example/old", "date": recent()}],
+                    url="https://slow.example/feed")
+    started, release = threading.Event(), threading.Event()
+    body = rss([{"title": "Late post", "link": "https://slow.example/late", "date": recent()}]).encode()
+
+    def slow(headers):
+        started.set()
+        release.wait(10)
+        return 200, {"Content-Type": "application/rss+xml", "ETag": '"slow-etag"'}, body
+    web.pages["https://slow.example/feed"] = slow
+    out = {}
+    t = threading.Thread(target=lambda: out.update(r=client.post("/api/feeds/refresh", headers=H).json()))
+    t.start()
+    assert started.wait(10)
+    assert client.delete(f"/api/feeds/{feed['id']}", headers=H).status_code == 200
+    web.page("https://fresh.example/feed", rss([{"title": "Fresh post", "link": "https://fresh.example/p",
+                                                  "date": recent()}]))
+    fresh = add(client, "https://fresh.example/feed").json()
+    assert fresh["id"] == feed["id"]                         # the id reused: the case at hand
+    release.set()
+    t.join(10)
+    from app import models
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        row = db.get(models.Feed, fresh["id"])
+        assert (row.url, row.final_url, row.etag) == ("https://fresh.example/feed", "https://fresh.example/feed",
+                                                      None)
+        titles = {i.title for i in db.query(models.FeedItem).filter(models.FeedItem.feed_id == row.id)}
+    assert titles == {"Fresh post"}
+    web.page("https://slow.example/feed", rss([]))
+    assert add(client, "https://slow.example/feed").status_code == 200       # not "already in your feeds"
+    for f in client.get("/api/feeds").json()["feeds"]:
+        client.delete(f"/api/feeds/{f['id']}", headers=H)
+
 # ---------------------------------------------------------------------------
 # States
 # ---------------------------------------------------------------------------

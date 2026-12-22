@@ -833,7 +833,8 @@ def test_keyword_rules(server, page, feeds):
         status = "document.querySelector('#feed-rules-all-section .toggle-list-status').textContent"
         pg.fill("#feed-rules-all", "roundup, sponsored, Roundup ")
         pg.press("#feed-rules-all", "Enter")
-        wait_until(pg, "document.querySelector('#status-region').textContent === 'Rule saved. 1 new item dismissed.'")
+        # Several at once say how many went in (review-0329 #1).
+        wait_until(pg, "document.querySelector('#status-region').textContent === 'Added 2 of 3. 1 new item dismissed.'")
         # The rows wait in a closed "Your rules (n)" until its arrow opens it
         # (owner, 2026-12-11).
         details = "#feed-rules-all-section .toggle-list-details"
@@ -872,13 +873,22 @@ def test_keyword_rules(server, page, feeds):
                        " === 'Rules for this feed (1)'")
         assert pg.inner_text(f"#feed-settings-list .feed-setting-rules .toggle-list-status") == \
             "Rule saved. 1 new item dismissed."
+        # A long list pasted is kept whole: the box cut at 500 characters,
+        # so 60 rules pasted saved 25 (review-0329 #1).
+        pasted = ", ".join(f"pasted rule number {n}" for n in range(60))
+        assert len(pasted) > 1000
+        pg.focus("#feed-rules-all")
+        pg.keyboard.insert_text(pasted)
+        pg.press("#feed-rules-all", "Enter")
+        wait_until(pg, f"{status}.startsWith('Added 60 of 60.')")
+        assert pg.inner_text(f"{details} > summary") == "Your rules (61)"
         # Too long: said in the dialog, nothing sent, the text kept.
         pg.fill("#feed-rules-all", "x" * 61)
         pg.press("#feed-rules-all", "Enter")
         wait_until(pg, "document.querySelector('#feed-rules-all-section .toggle-list-status').textContent"
                        " === 'A rule is at most 60 characters.'")
         assert pg.input_value("#feed-rules-all") == "x" * 61
-        assert pg.locator(texts).all_inner_texts() == ["roundup"]
+        assert pg.locator(texts).all_inner_texts() == ["roundup"] + [f"pasted rule number {n}" for n in range(60)]
         pg.keyboard.press("Escape")
         pg.wait_for_selector("#feed-settings-overlay", state="hidden")
         wait_until(pg, "document.querySelectorAll('#feeds-panel-feed .feed-item').length === 1", timeout=20)

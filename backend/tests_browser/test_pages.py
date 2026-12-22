@@ -1231,12 +1231,21 @@ TIME_PHRASES = {
     "20 min ou moins": [20, ""],
     "jusqu'à 40 minutes": [40, ""],
     "≤45min": [45, ""],
+    # review-0329: in words, and minutes after a long hour unit need theirs.
+    "under an hour": [60, ""],
+    "under half an hour": [30, ""],
+    "moins d'une heure": [60, ""],
+    "moins d'1 heure": [60, ""],
+    "en une demi-heure": [30, ""],
+    "under 1 hour 2 eggs": [60, "2 eggs"],
+    "1 hr 15 max": [75, ""],
     # Not a limit: a title's "5 minute", no unit, a word left out, nothing.
     "5 minute fudge": None,
     "30 mussels": None,
     "under 30": None,
     "soup -under 30 min": None,
     "in 0 min": None,
+    "in a pinch": None,
 }
 
 

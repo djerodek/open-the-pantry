@@ -14,7 +14,7 @@ they share over the size of each. Recently deleted recipes are left out.
 
 The index is built once and kept until a recipe or tag changes (main.py
 forgets it with search's and What can I make with…'s caches), or for
-NAMES_TTL_SECONDS at most. Building it reads every ingredient line once;
+TTL_SECONDS at most. Building it reads every ingredient line once;
 read_line keeps its answers, so a rebuild after one edit is quick.
 """
 from __future__ import annotations
@@ -46,7 +46,11 @@ _TITLE_STOP = frozenset(have.word_key(w) for w in (
 ))
 
 _lock = threading.Lock()
-_index: dict = {"at": 0.0, "built": False}
+# The current index, replaced whole (never refilled: a request reading it
+# while another rebuilt it got a KeyError; review-0329 #3), and how many
+# times it has been forgotten.
+_current: dict | None = None
+_generation = 0
 
 
 @lru_cache(maxsize=50000)
@@ -133,24 +137,30 @@ def _build(db: Session) -> dict:
         norms[rid] = math.sqrt(sum(v * v for v in vec.values())) or 1.0
         for f in vec:
             postings[f].append(rid)
-    return {"at": time.monotonic(), "built": True, "titles": titles, "vectors": vectors,
+    return {"at": time.monotonic(), "titles": titles, "vectors": vectors,
             "postings": postings, "norms": norms, "labels": labels}
 
 
 def _get(db: Session) -> dict:
+    global _current
     with _lock:
-        if _index["built"] and time.monotonic() - _index["at"] < TTL_SECONDS:
-            return _index
+        if _current is not None and time.monotonic() - _current["at"] < TTL_SECONDS:
+            return _current
+        generation = _generation
     built = _build(db)
     with _lock:
-        _index.clear()
-        _index.update(built)
-        return _index
+        # A recipe changed while it was built: used for this request, not
+        # kept, as it may not have the change (review-0329 #3).
+        if _generation == generation:
+            _current = built
+    return built
 
 
 def forget():
+    global _current, _generation
     with _lock:
-        _index.update(at=0.0, built=False)
+        _current = None
+        _generation += 1
 
 
 def similar(db: Session, recipe_id: int, limit: int = MAX_SIMILAR) -> list[dict] | None:

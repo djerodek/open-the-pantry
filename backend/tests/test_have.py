@@ -393,3 +393,23 @@ def test_irregular_plurals_are_one_chosen_ingredient(client):
     assert have.stems("leaf") != have.stems("leek") and have.stems("olive") != have.stems("olf")
     r = have.score(["2 bay leaves", "1 onion"], have.clean_have(["bay leaf", "bay leaves"]), [])
     assert r.uses == ["bay leaf"] and r.of == 1
+
+
+def test_the_names_built_while_a_recipe_changed_arent_kept(client, monkeypatch):
+    """review-0329 #3: forget_names() during a build was undone when the
+    build stored its list."""
+    from app import have
+    from app.database import SessionLocal
+    rid = client.post("/api/recipes", json={"title": "Names race", "source_type": "manual", "tags": [], "steps": [],
+                                            "ingredients": [{"raw_line": "2 cups racing lentils"}]}).json()["id"]
+    real = have.read_line
+    have.forget_names()
+
+    def read_then_change(raw):
+        have.forget_names()
+        return real(raw)
+    monkeypatch.setattr(have, "read_line", read_then_change)
+    with SessionLocal() as db:
+        names = have._name_list(db)
+    assert "racing lentils" in names and have._names["list"] == []      # answered, not kept
+    client.delete(f"/api/recipes/{rid}", headers={"X-Requested-With": "OpenThePantry"})

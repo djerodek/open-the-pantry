@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from .. import have as have_mod
+from .. import similar
 from fastapi import APIRouter
 from ..logging_setup import get_logger
 
@@ -56,4 +57,5 @@ def save_staples(payload: schemas.StaplesUpdate, db: Session = Depends(get_db)):
     if payload.enabled is not None:
         row.enabled = payload.enabled
     db.commit()
+    similar.forget()            # More like this leaves staples out (review-0329 nit)
     return _staples_out(row)

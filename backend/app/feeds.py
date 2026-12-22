@@ -788,6 +788,7 @@ class Outcome:
     full: bool = False                  # a 200: the validators are replaced (or cleared)
     final_url: str | None = None        # where a 200 came from, after redirects
     new_url: str | None = None          # an imported site's address: the feed its page names (0277)
+    url: str | None = None              # the address fetched, as the feed had it then
 
 
 def _refresh_one(feed: dict, deadline: float, now: datetime) -> Outcome:
@@ -843,6 +844,20 @@ def _refresh_one(feed: dict, deadline: float, now: datetime) -> Outcome:
 
 
 def _save_outcome(db, outcome: Outcome, now: datetime) -> Stored:
+    if outcome.url is not None:
+        # Still the feed that was fetched? Removed during the refresh, its
+        # id could already be a new feed's, which got the removed one's
+        # posts, validators and address (review-0329 #2); a restore during
+        # a refresh too. Checked by a write, so the check and what follows
+        # are one transaction, which a removal can't come between.
+        same = db.execute(update(models.Feed).where(models.Feed.id == outcome.feed_id,
+                                                    models.Feed.url == outcome.url)
+                          .values(url=models.Feed.url)).rowcount
+        if not same:
+            db.rollback()
+            log.info("Feeds: feed %s was removed or changed during the refresh; its result isn't kept",
+                     outcome.feed_id)
+            return Stored()
     if outcome.new_url:
         # The feed an imported site's page names: its address from now on,
         # unless another feed already is that feed.
@@ -957,6 +972,7 @@ def _refresh_locked(now: datetime | None, skip_recent: bool = False) -> dict:
     finally:
         db.close()
     deadline = time.monotonic() + MAX_FEED_REFRESH_SECONDS
+    fetched = {f["id"]: f["url"] for f in feeds}
     outcomes: dict[int, Outcome] = {}
     added: dict[int, Stored] = {}
     db = SessionLocal()
@@ -965,6 +981,7 @@ def _refresh_locked(now: datetime | None, skip_recent: bool = False) -> dict:
         # Stored as each feed finishes, on this thread: one session, and
         # SQLite's writes one at a time anyway. The fetch threads never touch
         # db; keep every write here, or give each thread its own session.
+        outcome.url = fetched.get(outcome.feed_id)
         try:
             added[outcome.feed_id] = _save_outcome(db, outcome, now)
         except Exception:

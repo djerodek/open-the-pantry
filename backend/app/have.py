@@ -237,14 +237,21 @@ def _head(words: tuple[str, ...]) -> str | None:
 # A name cut at its comma that is only a describing word ("boneless" of
 # "boneless, skinless chicken breasts", review-0278 #2) takes the words
 # after the comma too.
-_DESCRIBING = frozenset(word_key(w) for w in (
+# By their keys as stems() gives them, accents aside: built with word_key
+# alone, "haché", "désossé", "râpé"… never matched a name's words, so
+# "oignon haché" was its own name (found with review-0329 #4).
+_DESCRIBING = frozenset(k for w in (
     "boneless", "skinless", "bone-in", "skin-on", "bone", "in", "skin", "on", "free", "range", "large", "small", "medium", "extra", "ripe", "fresh", "frozen",
     "thawed", "sliced", "chopped", "diced", "minced", "grated", "shredded", "cooked", "uncooked", "raw", "whole",
     "lean", "trimmed", "peeled", "seeded", "pitted", "halved", "quartered", "crushed", "ground", "dried", "warm",
     "cold", "softened", "melted", "organic", "free-range", "thin", "thick", "sweet", "unsalted", "salted", "plain",
     "désossé", "désossés", "sans", "peau", "gros", "grosse", "petit", "petite", "frais", "fraîche", "haché",
     "hachée", "tranché", "émincé", "râpé", "cuit", "cru", "entier", "entière", "mûr", "mûre",
-))
+    # How it's cut or measured ("¼ cup finely chopped parsley" is parsley,
+    # not "finely parsley"; review-0329 #4).
+    "finely", "freshly", "thinly", "roughly", "coarsely", "loosely", "lightly", "firmly", "packed",
+    "finement", "grossièrement", "fraîchement",
+) for k in {word_key(w), *stems(w)})
 
 
 @dataclass(frozen=True)
@@ -446,7 +453,7 @@ def active_staples(db: Session) -> list[tuple[frozenset, ...]]:
 # ---------------------------------------------------------------------------
 NAMES_TTL_SECONDS = 300
 _names_lock = threading.Lock()
-_names: dict = {"at": 0.0, "list": []}
+_names: dict = {"at": 0.0, "list": [], "generation": 0}
 
 
 _NOT_NAMES = frozenset(word_key(w) for w in ("more", "less", "pressed", "plus", "divided", "packed", "needed",
@@ -463,6 +470,7 @@ def _name_list(db: Session) -> list[str]:
     with _names_lock:
         if _names["list"] and time.monotonic() - _names["at"] < NAMES_TTL_SECONDS:
             return _names["list"]
+        generation = _names["generation"]
     recipes_with: dict[tuple, set] = {}
     forms: dict[tuple, Counter] = {}
     rows = db.query(models.Ingredient.recipe_id, models.Ingredient.raw_line).join(
@@ -492,14 +500,16 @@ def _name_list(db: Session) -> list[str]:
     ranked = sorted(recipes_with, key=lambda k: (-len(recipes_with[k]), forms[k].most_common(1)[0][0]))
     names = [forms[k].most_common(1)[0][0] for k in ranked]
     with _names_lock:
-        _names.update(at=time.monotonic(), list=names)
+        # Not kept if a recipe changed while it was built (review-0329 #3):
+        # it may not have the change.
+        if _names["generation"] == generation:
+            _names.update(at=time.monotonic(), list=names)
     return names
 
 
 def forget_names():
     with _names_lock:
-        _names["at"] = 0.0
-        _names["list"] = []
+        _names.update(at=0.0, list=[], generation=_names["generation"] + 1)
 
 
 def suggestions(db: Session, prefix: str) -> list[str]:

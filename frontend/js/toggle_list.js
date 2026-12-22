@@ -26,7 +26,10 @@ export function toggleList(opts) {
   let busy = false;
   const list = el("ul", { class: "toggle-list", role: "list", "aria-label": opts.name });
   const input = el("input", { type: "text", id: opts.id, class: "toggle-list-input", autocomplete: "off",
-    spellcheck: "false", enterkeyhint: "done", placeholder: opts.placeholder, maxlength: "500" });
+    // Long enough for a pasted list (500 rules of 60 characters, with
+    // commas): at 500 the browser cut a paste of 60 rules to 25, without a
+    // word (review-0329 #1). Each item's length is checked in add().
+    spellcheck: "false", enterkeyhint: "done", placeholder: opts.placeholder, maxlength: "32000" });
   const addButton = el("button", { type: "button", class: "btn-secondary btn-small toggle-list-add", text: tx("Add") });
   const status = el("p", { class: "field-hint toggle-list-status", role: "status" });
   const summary = opts.collapsed ? el("summary") : null;
@@ -84,8 +87,11 @@ export function toggleList(opts) {
     input.focus();
     if (!r) return;
     input.value = "";
-    if (current.length === before) report(tx(w.already));
-    else report(tx(w.saved), r);
+    const added = current.length - before;
+    if (added <= 0) report(tx(w.already));
+    else if (added === 1) report(tx(w.saved), r);
+    // Several pasted: how many, so one lost or repeated shows.
+    else report(tx("Added {1} of {2}.", { 1: added, 2: typed.length }), r);
   }
 
   async function setOn(item, on, toggle) {

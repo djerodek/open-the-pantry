@@ -75,3 +75,39 @@ def test_more_like_this_reads_names_as_what_can_i_make_with_does():
     assert labels["i:chicken breast"] == "chicken breasts"
     assert feats["t:Main dish"] == similar.TAG_WEIGHT
     assert {f for f in feats if f.startswith("w:")} == {"w:lemon", "w:chicken"}
+
+
+def test_a_change_during_a_build_isnt_lost(client, monkeypatch):
+    """review-0329 #3: an index built while a recipe changed was stored as
+    current, undoing forget() for up to five minutes; and a request reading
+    the index while another refilled it could raise KeyError. Now a build
+    replaces the index whole, and isn't kept if forget() came during it."""
+    from app import similar
+    from app.database import SessionLocal
+    real = similar._build
+
+    def build_then_change(db):
+        built = real(db)
+        similar.forget()                                  # a recipe saved meanwhile
+        return built
+    similar.forget()
+    monkeypatch.setattr(similar, "_build", build_then_change)
+    with SessionLocal() as db:
+        first = similar._get(db)
+        assert similar._current is None                   # used, not kept
+        monkeypatch.setattr(similar, "_build", real)
+        second = similar._get(db)
+        assert second is not first and similar._current is second
+        assert set(second) >= {"vectors", "postings", "norms", "titles", "labels"}
+
+
+def test_how_a_thing_is_cut_isnt_an_ingredient():
+    """review-0329 #4: "finely", "freshly"… were kept as ingredient words
+    ("finely parsley"), rare enough to weigh a lot."""
+    from app import similar
+    feats, labels = similar._features("x", [], [
+        "¼ cup finely chopped parsley", "1 tsp freshly ground black pepper", "2 cups packed brown sugar",
+        "1 oignon finement haché"])
+    ingredients = {labels[f] for f in feats if f.startswith("i:") and " " in f[2:]}
+    assert ingredients == {"black pepper", "brown sugar"}
+    assert "i:parsley" in feats and "i:oignon" in feats

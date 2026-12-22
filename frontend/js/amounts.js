@@ -585,20 +585,27 @@
   }
 
   // A time limit typed in the search box (owner's choice, 2026-12-17):
-  // "under 30 min", "less than 1 hour", "in 1h30", "45 minutes or less",
-  // « moins de 30 min », « en 1 h 15 », « 20 min ou moins ». Returns the
+  // "under 30 min", "less than an hour", "in 1h30", "45 minutes or less",
+  // « moins de 30 min », « moins d'une heure », « en 1 h 15 », « 20 min ou
+  // moins ». Returns the
   // minutes, the box's text without the phrase, and the phrase; null when
   // there's none. A bare "30 minute" isn't one ("5 minute fudge" is a
   // title), so a limit needs a word before or after it; after a "-" it's
   // a word left out. The first one found is taken.
   const LIMIT_BEFORE = "under|less\\s+than|within|in|max(?:imum)?|at\\s+most|up\\s+to|no\\s+more\\s+than|"
-    + "en\\s+moins\\s+de|moins\\s+de|en|au\\s+plus|au\\s+maximum|jusqu['\u2019]?\\s*[a\u00e0]|pas\\s+plus\\s+de|<=|\u2264|<";
+    + "en\\s+moins\\s+d(?:e|['\u2019])|moins\\s+d(?:e|['\u2019])|en|au\\s+plus|au\\s+maximum|jusqu['\u2019]?\\s*[a\u00e0]|"
+    + "pas\\s+plus\\s+d(?:e|['\u2019])|<=|\u2264|<";
   const LIMIT_AFTER = "or\\s+less|or\\s+under|max(?:imum)?|ou\\s+moins|au\\s+plus";
   const NUM = "\\d+(?:[.,]\\d+)?";
-  const HOURS = "h|hrs?|hours?|heures?";
   const MINS = "mins?|minutes?|mn|m";
-  // "1 h 30", "1h30min", "1 hour and 15 minutes", "1,5 heure", "30 min".
-  const DURATION = `(?:(${NUM})\\s*-?\\s*(?:${HOURS})\\.?(?:\\s*(?:and|et)?\\s*(\\d{1,2})(?:\\s*(?:${MINS}))?)?|(${NUM})\\s*-?\\s*(?:${MINS})\\.?)(?![\\p{L}\\p{N}])`;
+  // "1 h 30", "1h30min", "1 hr 15": after a short hour unit, minutes need
+  // no unit. "1 hour and 15 minutes", "an hour", « une heure »: after a
+  // long one they do, so "under 1 hour 2 eggs" is an hour and two eggs
+  // (review-0329). "half an hour", « une demi-heure »: 30 minutes.
+  const DURATION = `(?:(?<sh>${NUM})\\s*-?\\s*(?:h|hrs?)\\.?(?:\\s*(?<shm>\\d{1,2})(?:\\s*(?:${MINS}))?)?`
+    + `|(?<lh>${NUM}|an?|one|une?)\\s*-?\\s*(?:hours?|heures?)(?:\\s*(?:and|et)?\\s*(?<lhm>\\d{1,2})\\s*(?:${MINS}))?`
+    + `|(?<half>half\\s+(?:an?\\s+)?hour|(?:une?\\s+)?demi-?\\s*heure)`
+    + `|(?<m>${NUM})\\s*-?\\s*(?:${MINS})\\.?)(?![\\p{L}\\p{N}])`;
   const TIME_BEFORE = new RegExp(`(?<![\\p{L}\\p{N}-])(?:${LIMIT_BEFORE})\\s*${DURATION}`, "iu");
   const TIME_AFTER = new RegExp(`(?<![\\p{L}\\p{N}-])${DURATION}\\s+(?:${LIMIT_AFTER})(?![\\p{L}\\p{N}])`, "iu");
   const MAX_LIMIT_MINUTES = 60 * 24 * 60;     // time_utils.MAX_COOK_MINUTES
@@ -607,8 +614,12 @@
     const s = String(text || "");
     const found = [TIME_BEFORE.exec(s), TIME_AFTER.exec(s)].filter(Boolean).sort((a, b) => a.index - b.index)[0];
     if (!found) return null;
-    const num = (v) => Number(String(v).replace(",", "."));
-    const minutes = Math.round(found[1] !== undefined ? num(found[1]) * 60 + Number(found[2] || 0) : num(found[3]));
+    const g = found.groups;
+    const num = (v) => (/^(?:an?|one|une?)$/i.test(v) ? 1 : Number(String(v).replace(",", ".")));
+    const minutes = Math.round(
+      g.sh !== undefined ? num(g.sh) * 60 + Number(g.shm || 0)
+        : g.lh !== undefined ? num(g.lh) * 60 + Number(g.lhm || 0)
+          : g.half !== undefined ? 30 : num(g.m));
     if (!(minutes >= 1 && minutes <= MAX_LIMIT_MINUTES)) return null;
     const rest = (s.slice(0, found.index) + " " + s.slice(found.index + found[0].length)).replace(/\s+/g, " ").trim();
     return { minutes, rest, phrase: found[0].trim() };

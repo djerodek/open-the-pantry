@@ -547,6 +547,7 @@
     "Increase text size": "Augmenter la taille du texte",
     "Recipe list": "Liste des recettes",
     "{1}: left out": "{1} : exclu",
+    "Added {1} of {2}.": "{1} sur {2} ajoutés.",
     "More like this": "Dans le même genre",
     "Original photo": "Photo originale",
     "Original PDF": "PDF original",

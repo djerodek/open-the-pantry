@@ -125,8 +125,10 @@ class RecipeFile(Base):
     """A file a recipe was read from, kept in uploads/ (originals.py): every
     photo of a photo import, a PDF, Word or text file, an email's
     attachment. Two rows can name one file (Duplicate); it's removed with
-    the last."""
+    the last. AUTOINCREMENT: an id is never given to another file, as a
+    browser may still hold the old one under it (review-0329 #5)."""
     __tablename__ = "recipe_files"
+    __table_args__ = ({"sqlite_autoincrement": True},)
 
     id = Column(Integer, primary_key=True)
     recipe_id = Column(Integer, ForeignKey("recipes.id", ondelete="CASCADE"), index=True)

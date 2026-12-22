@@ -409,7 +409,11 @@ function renderFilterPanel() {
       }),
     ]));
   } else {
-    const hourBuckets = state.timeBuckets.filter((b) => b.minutes % 60 === 0);
+    // Each step's hour, the 20-minute ones rounded up: with every logged
+    // time under an hour (20 and 40 minutes) there was no whole-hour step,
+    // so no chip at all (found with review-0329).
+    const hourBuckets = [...new Set(state.timeBuckets.map((b) => Math.ceil(b.minutes / 60) * 60))]
+      .map((minutes) => ({ minutes }));
     // The hour chosen is in or out (state.timeExcluded). The finer steps
     // under it narrow "in" only: a change of mode goes back to the hour,
     // so "≤ 1h: left out" leaves out exactly that (DeepSeek review of 0215).
