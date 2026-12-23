@@ -278,6 +278,10 @@ def test_each_ignored_advisory_is_explained():
     if "CVE-2026-142694" in ci:
         feeds_py = (ROOT / "backend/app/feeds.py").read_text(encoding="utf-8")
         assert feeds_py.count("sanitize_html=False") >= 2
+    if "CVE-2026-137940" in ci:
+        # Pillow's ImageMath, where that one is: not used anywhere in the app.
+        app = ROOT / "backend/app"
+        assert not [p for p in app.rglob("*.py") if "ImageMath" in p.read_text(encoding="utf-8")]
 
 
 def test_ci_runs_ruff_pinned_and_the_app_passes_it():

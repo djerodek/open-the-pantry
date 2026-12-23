@@ -230,10 +230,12 @@ def test_opencv_is_the_patched_release():
 
 
 def test_pypdf_has_the_loop_and_memory_fixes():
-    """(3) 7 advisories in 6.21.2 (crafted PDFs: infinite loops, memory)."""
+    """(3) 7 advisories in 6.21.2 (crafted PDFs: infinite loops, memory);
+    CVE-2026-150312 (crafted CMap entries, memory) fixed in 7.2.0. 7.3.1 is
+    the newest two weeks old on 2026-12-23."""
     from pathlib import Path
 
     import pypdf
-    assert tuple(int(x) for x in pypdf.__version__.split(".")[:3]) >= (6, 21, 4)
+    assert tuple(int(x) for x in pypdf.__version__.split(".")[:3]) >= (7, 2, 0)
     req = (Path(__file__).resolve().parents[1] / "requirements.txt").read_text(encoding="utf-8")
-    assert "\npypdf==6.21.4\n" in req
+    assert "\npypdf==7.3.1\n" in req
